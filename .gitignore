@@ -8,3 +8,5 @@ runs/
 results/*
 !results/figures/
 .ipynb_checkpoints/
+.claude/settings.local.json
+.claude-flow/
