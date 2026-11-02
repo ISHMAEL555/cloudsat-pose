@@ -122,6 +122,19 @@ def test_back_lit_fraction() -> None:
     assert stats.back_lit_fraction(records()) == pytest.approx(0.25)
 
 
+def test_split_section_reports_counts_and_mismatches() -> None:
+    data = records()
+    for index, record in enumerate(data):
+        record["image"] = f"{index}.png"
+    lines = stats.split_section("train", data, {"0.png", "1.png", "2.png", "extra.png"}, ["a", "b"])
+    text = "\n".join(lines)
+    assert "## train" in text
+    assert "| 4 | 4 | 4 | 1 | 1 |" in text
+    assert "Back-lit fraction: 25.00%" in text
+    assert "| 35-40 | 2 | 50.0% |" in text
+    assert "| 2 | b | 50.0% | 25.0% | 25.0% |" in text
+
+
 def test_visibility_rates_per_keypoint() -> None:
     visible, occluded, out = stats.visibility_rates(records())
     assert visible == pytest.approx([0.75, 0.5])
