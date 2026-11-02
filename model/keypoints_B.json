@@ -184,16 +184,16 @@
     },
     {
       "id": 10,
-      "name": "dish_centre",
-      "part": "radar_dish",
+      "name": "horn_tip",
+      "part": "horn_antenna",
       "p_B": [
-        -0.060198,
-        9.5e-05,
-        1.148951
+        1.24713,
+        0.030046,
+        0.289853
       ],
       "source": {
-        "object": "AO",
-        "ray_hit": true
+        "object": "BUS",
+        "vertex_index": 1754
       }
     },
     {
@@ -212,8 +212,8 @@
     }
   ],
   "checks": {
-    "min_pairwise_distance_m": 0.9024,
+    "min_pairwise_distance_m": 0.9845,
     "best_symmetric_rotation_residual_m": 0.8903,
-    "best_symmetric_reflection_residual_m": 0.9577
+    "best_symmetric_reflection_residual_m": 0.9685
   }
 }

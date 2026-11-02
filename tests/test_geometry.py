@@ -98,12 +98,30 @@ def test_symmetry_residuals_are_positive_for_an_asymmetric_set() -> None:
     assert reflection > 0.01
 
 
+def test_silhouette_error_uses_pixel_edges() -> None:
+    mask = np.zeros((10, 10), dtype=bool)
+    mask[2:6, 3:8] = True  # columns span [3, 8), rows span [2, 6)
+    exact = np.array([[3.0, 2.0], [8.0, 6.0]])
+    assert g.silhouette_error(mask, exact) == pytest.approx(0.0)
+    assert g.silhouette_error(mask, exact + [[0.0, 0.0], [1.5, 0.0]]) == pytest.approx(1.5)
+
+
+def test_horn_tip_is_on_the_plus_x_side_and_nearer_the_dish() -> None:
+    document = json.loads((ROOT / "model" / "keypoints_B.json").read_text(encoding="utf-8"))
+    horn = next(k for k in document["keypoints"] if k["name"] == "horn_tip")
+    assert horn["id"] == 10
+    assert horn["p_B"][0] > 1.0
+    assert horn["p_B"][2] > 0.0
+
+
 def test_saved_keypoints_fix_the_pose_uniquely() -> None:
     document = json.loads((ROOT / "model" / "keypoints_B.json").read_text(encoding="utf-8"))
     keypoints = document["keypoints"]
     assert [k["id"] for k in keypoints] == list(range(1, 12))
     assert [k["part"] for k in keypoints].count("bus") == 4
     assert [k["part"] for k in keypoints].count("solar_panel") == 4
+    assert [k["name"] for k in keypoints][8:] == ["dish_rim", "horn_tip", "antenna_tip"]
+    assert all("vertex_index" in k["source"] for k in keypoints)
     points = np.array([k["p_B"] for k in keypoints])
     rotation, reflection = g.symmetry_residuals(points)
     assert rotation > 0.5

@@ -75,6 +75,18 @@ def project(points_b: ArrayLike, view: str, image_size: int, ortho_scale: float)
     return np.column_stack((u, v))
 
 
+def silhouette_error(mask: NDArray[np.bool_], pixels: FloatArray) -> float:
+    """Return the largest gap in pixels between a mask's bounds and projected points' bounds."""
+    rows = np.flatnonzero(mask.any(axis=1))
+    cols = np.flatnonzero(mask.any(axis=0))
+    # Pixel i covers [i, i + 1), so a mask's far edge is one past its last index.
+    mask_bounds = np.array([cols[0], cols[-1] + 1, rows[0], rows[-1] + 1], dtype=float)
+    point_bounds = np.array(
+        [pixels[:, 0].min(), pixels[:, 0].max(), pixels[:, 1].min(), pixels[:, 1].max()]
+    )
+    return float(np.abs(mask_bounds - point_bounds).max())
+
+
 def pick_vertex(
     vertices: FloatArray, limits: dict[str, tuple[float, float]], direction: ArrayLike
 ) -> int:
