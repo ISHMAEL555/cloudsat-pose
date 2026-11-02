@@ -1,0 +1,27 @@
+# CloudSat monocular pose estimation
+
+## Goal
+Estimate CloudSat's pose (attitude + position) relative to a chaser camera from single images.
+Pipeline: Blender (bpy) synthetic data -> YOLOv8n-pose (11 keypoints) -> EPnP + RANSAC -> LM refine -> MEKF + KF.
+Open-source only. Training runs on Google Colab; everything else runs locally in WSL.
+
+## Conventions (Schaub & Junkins)
+- Frames: C = chaser camera (OpenCV: +z boresight, +x right, +y down), B = CloudSat body.
+- Attitude: Euler parameters beta = [b0, b1, b2, b3] (scalar first), DCM [BC]. Position: r in C frame, metres.
+- Keypoints: model/keypoints_B.json, 11 points, body-frame coordinates in metres, fixed order.
+- Units: SI, angles in radians internally, degrees only in plots and logs.
+
+## Rules
+- Small functions with docstrings, type hints, and numpy-only maths in pose/ and filter/.
+- Every maths function gets a pytest in tests/ (e.g. DCM <-> beta round-trip, projection check).
+- Never commit data/, model weights, or large files.
+- One phase per branch; commit after each working step with a clear message.
+- Seed every random generator for reproducibility.
+
+## Phases
+1. Model prep + keypoints_B.json
+2. render_dataset.py (5k train / 1k val) + render_sequence.py (60 s tumble, 10 Hz)
+3. to_yolo.py + train.ipynb (kpt_shape [11,3], fliplr=0)
+4. pose/pnp_ransac.py (conf > 0.5, EPnP RANSAC 5 px, >= 6 inliers, LM refine, R = s^2 (J^T J)^-1)
+5. filter/mekf.py + kf.py (chi-square gating, NEES/NIS)
+6. run_sequence.py, plots, README
