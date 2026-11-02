@@ -34,10 +34,11 @@ from scene import BUS_LIMITS, KEYPOINTS_PATH, MODEL_PATH, ROOT, bus_origin, load
 RIM_LIMITS = {"x": (-0.84, 1.0), "z": (-1.12, -0.89)}
 FEED_BOOM_LIMITS = {"x": (-1.0, -0.4), "z": (-1.80, -1.15)}
 # The horn nearer the dish, of the two on the +X_B side. The axis is the mouth's outward
-# normal, and the slab along it selects the 42 rim vertices.
+# normal. The 42 rim vertices lie within about 1 mm of the mouth plane and the next vertices
+# are 375 mm back, so a 10 mm slab selects them without depending on the axis's exact value.
 HORN_LIMITS = {"x": (-1.3, -0.82), "z": (-0.25, 0.25)}
-HORN_AXIS = (-0.801, 0.465, -0.377)
-HORN_RIM_SLAB_M = 0.001
+HORN_AXIS = (-0.803, 0.464, -0.374)
+HORN_RIM_SLAB_M = 0.01
 
 # (name, part, object, limits, support direction). Names give the B-frame signs: mx_py_mz
 # is -x, +y, -z. Three -z corners, one +z corner and a rim point off the y = 0 plane stop

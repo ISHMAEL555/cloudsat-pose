@@ -187,14 +187,14 @@
       "name": "horn_mouth_centre",
       "part": "horn_antenna",
       "p_B": [
-        1.165045,
-        0.111457,
-        0.364977
+        1.165169,
+        0.111371,
+        0.364809
       ],
       "source": {
         "object": "BUS",
-        "circle_fit_vertices": 39,
-        "radius_m": 0.1341
+        "circle_fit_vertices": 42,
+        "radius_m": 0.1342
       }
     },
     {
