@@ -52,6 +52,22 @@ def test_trajectory_has_the_requested_length_rate_and_range() -> None:
     assert np.linalg.norm(trajectory.omegas, axis=1).max() > 0.0
 
 
+def test_tumble_rate_has_the_set_magnitude_and_avoids_the_principal_axes() -> None:
+    rng = np.random.default_rng(5)
+    inertia = seq.approximate_inertia()
+    _, axes = np.linalg.eigh(inertia)
+    for _ in range(300):
+        omega = seq.sample_tumble_rate(rng, inertia)
+        assert np.linalg.norm(omega) == pytest.approx(seq.TUMBLE_RATE_RAD_S)
+        assert np.abs(omega @ axes).max() / seq.TUMBLE_RATE_RAD_S <= seq.MAX_PRINCIPAL_ALIGNMENT + 1e-12
+
+
+def test_body_rates_change_noticeably_over_the_sequence() -> None:
+    trajectory = seq.sample_trajectory(np.random.default_rng(6))
+    change = np.linalg.norm(trajectory.omegas[-1] - trajectory.omegas[0])
+    assert change > 0.2 * seq.TUMBLE_RATE_RAD_S
+
+
 def test_trajectory_is_seeded() -> None:
     first = seq.sample_trajectory(np.random.default_rng(1), frames=20)
     second = seq.sample_trajectory(np.random.default_rng(1), frames=20)

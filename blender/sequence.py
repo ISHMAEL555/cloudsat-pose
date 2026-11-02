@@ -31,6 +31,7 @@ FRAME_RATE_HZ = 10.0
 DURATION_S = 60.0
 FRAMES = int(DURATION_S * FRAME_RATE_HZ)
 TUMBLE_RATE_RAD_S = np.deg2rad(6.0)
+MAX_PRINCIPAL_ALIGNMENT = 0.75
 RANGE_M = 20.0
 MAX_OFFSET_M = 0.5
 MAX_DRIFT_SPEED_M_S = 0.03
@@ -68,10 +69,22 @@ def relative_positions(r0: FloatArray, velocity: FloatArray, times: FloatArray) 
     return r0 + np.outer(times, velocity)
 
 
+def sample_tumble_rate(rng: np.random.Generator, inertia: FloatArray) -> FloatArray:
+    """Draw an initial omega away from every principal axis, so the motion is a real tumble.
+
+    Spin close to a principal axis stays a nearly steady, periodic rotation.
+    """
+    _, axes = np.linalg.eigh(inertia)
+    while True:
+        direction = random_unit_vector(rng)
+        if np.abs(direction @ axes).max() <= MAX_PRINCIPAL_ALIGNMENT:
+            return TUMBLE_RATE_RAD_S * direction
+
+
 def sample_trajectory(rng: np.random.Generator, frames: int = FRAMES) -> Trajectory:
     """Draw a tumble with a random start and a slow drift about the nominal range."""
     times = np.arange(frames) / FRAME_RATE_HZ
-    omega0 = TUMBLE_RATE_RAD_S * random_unit_vector(rng)
+    omega0 = sample_tumble_rate(rng, approximate_inertia())
     betas, omegas = propagate_attitude(
         random_beta(rng), omega0, approximate_inertia(), 1.0 / FRAME_RATE_HZ, frames
     )
