@@ -28,4 +28,4 @@ Open-source only. Training runs on Google Colab; everything else runs locally in
 3. to_yolo.py + train.ipynb (kpt_shape [11,3], fliplr=0, imgsz=640; add 0.5 px when normalising labels to YOLO)
 4. pose/pnp_ransac.py (conf > 0.5, EPnP RANSAC 5 px, >= 6 inliers, LM refine, R = s^2 (J^T J)^-1)
 5. filter/mekf.py + kf.py (chi-square gating, NEES/NIS)
-6. run_sequence.py, plots, README
+6. run_sequence.py, plots, README (report accuracy separately for back-lit vs normal images)
