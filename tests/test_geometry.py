@@ -106,12 +106,29 @@ def test_silhouette_error_uses_pixel_edges() -> None:
     assert g.silhouette_error(mask, exact + [[0.0, 0.0], [1.5, 0.0]]) == pytest.approx(1.5)
 
 
-def test_horn_tip_is_on_the_plus_x_side_and_nearer_the_dish() -> None:
+def test_horn_mouth_centre_is_on_the_plus_x_side_and_nearer_the_dish() -> None:
     document = json.loads((ROOT / "model" / "keypoints_B.json").read_text(encoding="utf-8"))
-    horn = next(k for k in document["keypoints"] if k["name"] == "horn_tip")
+    horn = next(k for k in document["keypoints"] if k["name"] == "horn_mouth_centre")
     assert horn["id"] == 10
     assert horn["p_B"][0] > 1.0
     assert horn["p_B"][2] > 0.0
+    assert horn["source"]["circle_fit_vertices"] == 42
+
+
+def test_extreme_slab_keeps_points_near_the_top() -> None:
+    points = np.array([[0.0, 0.0, 1.0], [5.0, 0.0, 0.9995], [0.0, 0.0, 0.5]])
+    assert len(g.extreme_slab(points, (0, 0, 1), 0.001)) == 2
+
+
+def test_fit_circle_3d_recovers_a_tilted_circle() -> None:
+    angles = np.linspace(0.0, 2.0 * np.pi, 30, endpoint=False)
+    u = np.array([1.0, 0.0, 1.0]) / np.sqrt(2.0)
+    v = np.array([0.0, 1.0, 0.0])
+    centre = np.array([1.0, -2.0, 3.0])
+    points = centre + 0.5 * (np.outer(np.cos(angles), u) + np.outer(np.sin(angles), v))
+    fitted_centre, radius = g.fit_circle_3d(points)
+    assert fitted_centre == pytest.approx(centre)
+    assert radius == pytest.approx(0.5)
 
 
 def test_saved_keypoints_fix_the_pose_uniquely() -> None:
@@ -120,8 +137,7 @@ def test_saved_keypoints_fix_the_pose_uniquely() -> None:
     assert [k["id"] for k in keypoints] == list(range(1, 12))
     assert [k["part"] for k in keypoints].count("bus") == 4
     assert [k["part"] for k in keypoints].count("solar_panel") == 4
-    assert [k["name"] for k in keypoints][8:] == ["dish_rim", "horn_tip", "antenna_tip"]
-    assert all("vertex_index" in k["source"] for k in keypoints)
+    assert [k["name"] for k in keypoints][8:] == ["dish_rim", "horn_mouth_centre", "antenna_tip"]
     points = np.array([k["p_B"] for k in keypoints])
     rotation, reflection = g.symmetry_residuals(points)
     assert rotation > 0.5

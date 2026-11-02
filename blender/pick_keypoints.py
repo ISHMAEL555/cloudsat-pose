@@ -1,7 +1,8 @@
 """Propose 11 keypoints from the mesh vertices and save them in the B frame.
 
 Each keypoint is the extreme vertex of a mesh subset along a support direction, so the
-selection is repeatable.
+selection is repeatable. The exception is the horn mouth centre, which is empty space:
+it is the centre of a circle fitted to the mouth's rim vertices.
 
 Run from the project root: .venv/bin/python blender/pick_keypoints.py
 """
@@ -19,6 +20,9 @@ from geometry import (
     DCM_B_BLENDER,
     DCM_BLENDER_GLTF,
     FloatArray,
+    extreme_slab,
+    fit_circle_3d,
+    in_box,
     pick_vertex,
     symmetry_residuals,
     to_b,
@@ -29,13 +33,15 @@ from scene import BUS_LIMITS, KEYPOINTS_PATH, MODEL_PATH, ROOT, bus_origin, load
 # The rim's x limit excludes the feed boom's foil, which shares its height range.
 RIM_LIMITS = {"x": (-0.84, 1.0), "z": (-1.12, -0.89)}
 FEED_BOOM_LIMITS = {"x": (-1.0, -0.4), "z": (-1.80, -1.15)}
-# The horn nearer the dish, of the two on the +X_B side. Its mouth is round, so the tip is
-# the mouth vertex furthest along +X_B.
-HORN_LIMITS = {"x": (-1.3, -0.95), "z": (-0.25, 0.25)}
+# The horn nearer the dish, of the two on the +X_B side. The axis is the mouth's outward
+# normal, and the slab along it selects the 42 rim vertices.
+HORN_LIMITS = {"x": (-1.3, -0.82), "z": (-0.25, 0.25)}
+HORN_AXIS = (-0.801, 0.465, -0.377)
+HORN_RIM_SLAB_M = 0.001
 
-# (name, part, object, limits, support direction), in id order. Names give the B-frame
-# signs: mx_py_mz is -x, +y, -z. Three -z corners, one +z corner and a rim point off the
-# y = 0 plane stop the set mapping onto itself.
+# (name, part, object, limits, support direction). Names give the B-frame signs: mx_py_mz
+# is -x, +y, -z. Three -z corners, one +z corner and a rim point off the y = 0 plane stop
+# the set mapping onto itself. Ids follow this order, with the horn centre inserted as 10.
 PICKS = [
     ("bus_corner_mx_py_mz", "bus", "BUS", BUS_LIMITS, (1, 1, 0.5)),
     ("bus_corner_px_py_mz", "bus", "BUS", BUS_LIMITS, (-1, 1, 0.5)),
@@ -46,7 +52,6 @@ PICKS = [
     ("panel_tip_my_px", "solar_panel", "shiny_panel", {}, (-1, -1, -0.5)),
     ("panel_tip_my_mx", "solar_panel", "shiny_panel", {}, (1, -1, 0.5)),
     ("dish_rim", "radar_dish", "foil_gold", RIM_LIMITS, (1, 1, -0.5)),
-    ("horn_tip", "horn_antenna", "BUS", HORN_LIMITS, (-1, 0, 0)),
     ("antenna_tip", "antenna", "BUS", FEED_BOOM_LIMITS, (0, 0.01, -1)),
 ]
 
@@ -57,6 +62,12 @@ def collect_picks(vertices: dict[str, FloatArray]) -> list[tuple[str, str, Float
     for name, part, obj, limits, direction in PICKS:
         index = pick_vertex(vertices[obj], limits, direction)
         picks.append((name, part, vertices[obj][index], {"object": obj, "vertex_index": index}))
+
+    horn = vertices["BUS"][in_box(vertices["BUS"], HORN_LIMITS)]
+    rim = extreme_slab(horn, HORN_AXIS, HORN_RIM_SLAB_M)
+    centre, radius = fit_circle_3d(rim)
+    source = {"object": "BUS", "circle_fit_vertices": len(rim), "radius_m": round(radius, 4)}
+    picks.insert(-1, ("horn_mouth_centre", "horn_antenna", centre, source))
     return picks
 
 

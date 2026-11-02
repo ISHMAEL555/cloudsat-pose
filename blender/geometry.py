@@ -98,6 +98,23 @@ def pick_vertex(
     return int(candidates[np.argmax(support)])
 
 
+def extreme_slab(points: FloatArray, direction: ArrayLike, thickness: float) -> FloatArray:
+    """Return the points within a thickness of the extreme point along a direction."""
+    heights = points @ np.asarray(direction, dtype=float)
+    return points[heights >= heights.max() - thickness]
+
+
+def fit_circle_3d(points: FloatArray) -> tuple[FloatArray, float]:
+    """Return the (centre, radius) of the least-squares circle through near-planar points."""
+    mean = points.mean(axis=0)
+    _, _, vt = np.linalg.svd(points - mean)
+    in_plane = (points - mean) @ vt[:2].T
+    design = np.column_stack((2.0 * in_plane, np.ones(len(points))))
+    solution, *_ = np.linalg.lstsq(design, (in_plane**2).sum(axis=1), rcond=None)
+    centre = mean + solution[:2] @ vt[:2]
+    return centre, float(np.sqrt(solution[2] + solution[0] ** 2 + solution[1] ** 2))
+
+
 def triangle_area(triangle: FloatArray) -> float:
     """Return the area of a triangle given as a (3, 3) array."""
     edges = np.cross(triangle[1] - triangle[0], triangle[2] - triangle[0])
