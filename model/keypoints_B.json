@@ -1,0 +1,219 @@
+{
+  "model": "model/cloudsat.glb",
+  "model_sha256": "335d1e3c51f25c556c89e270f540c1fc714ecb063bed39b95f5df46104020a21",
+  "units": "metres",
+  "frame_B": {
+    "definition": {
+      "origin": "centre of the bus box (geometric, not the centre of mass)",
+      "+Z_B": "radar boresight: the reflector paraboloid's axis, from the bus outward",
+      "+Y_B": "solar array axis",
+      "+X_B": "Y_B x Z_B, on the feed-boom side; not a statement about the ram direction"
+    },
+    "transform": "p_B = dcm_B_X @ (p_X - origin_X)",
+    "origin_blender": [
+      -0.00030027286624090266,
+      -7.241036087890507e-05,
+      0.30613603104814757
+    ],
+    "dcm_B_blender": [
+      [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    ],
+    "origin_gltf": [
+      -0.00030027286624090266,
+      0.30613603104814757,
+      7.241036087890507e-05
+    ],
+    "dcm_B_gltf": [
+      [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      [
+        0.0,
+        -1.0,
+        0.0
+      ]
+    ]
+  },
+  "keypoints": [
+    {
+      "id": 1,
+      "name": "bus_corner_mx_py_mz",
+      "part": "bus",
+      "p_B": [
+        -0.693656,
+        0.492359,
+        -0.816165
+      ],
+      "source": {
+        "object": "BUS",
+        "vertex_index": 952
+      }
+    },
+    {
+      "id": 2,
+      "name": "bus_corner_px_py_mz",
+      "part": "bus",
+      "p_B": [
+        0.693098,
+        0.492359,
+        -0.816165
+      ],
+      "source": {
+        "object": "BUS",
+        "vertex_index": 953
+      }
+    },
+    {
+      "id": 3,
+      "name": "bus_corner_px_my_mz",
+      "part": "bus",
+      "p_B": [
+        0.693098,
+        -0.492173,
+        -0.816165
+      ],
+      "source": {
+        "object": "BUS",
+        "vertex_index": 954
+      }
+    },
+    {
+      "id": 4,
+      "name": "bus_corner_mx_my_pz",
+      "part": "bus",
+      "p_B": [
+        -0.776445,
+        -0.489011,
+        0.899883
+      ],
+      "source": {
+        "object": "BUS",
+        "vertex_index": 230
+      }
+    },
+    {
+      "id": 5,
+      "name": "panel_tip_py_px",
+      "part": "solar_panel",
+      "p_B": [
+        1.158053,
+        2.517392,
+        -0.069416
+      ],
+      "source": {
+        "object": "shiny_panel",
+        "vertex_index": 83
+      }
+    },
+    {
+      "id": 6,
+      "name": "panel_tip_py_mx",
+      "part": "solar_panel",
+      "p_B": [
+        -1.145288,
+        2.517392,
+        -1.143521
+      ],
+      "source": {
+        "object": "shiny_panel",
+        "vertex_index": 73
+      }
+    },
+    {
+      "id": 7,
+      "name": "panel_tip_my_px",
+      "part": "solar_panel",
+      "p_B": [
+        1.158053,
+        -2.517247,
+        -0.069416
+      ],
+      "source": {
+        "object": "shiny_panel",
+        "vertex_index": 5
+      }
+    },
+    {
+      "id": 8,
+      "name": "panel_tip_my_mx",
+      "part": "solar_panel",
+      "p_B": [
+        -1.145288,
+        -2.517247,
+        -1.143521
+      ],
+      "source": {
+        "object": "shiny_panel",
+        "vertex_index": 6
+      }
+    },
+    {
+      "id": 9,
+      "name": "dish_rim",
+      "part": "radar_dish",
+      "p_B": [
+        -0.898113,
+        0.603674,
+        1.423641
+      ],
+      "source": {
+        "object": "foil_gold",
+        "vertex_index": 149
+      }
+    },
+    {
+      "id": 10,
+      "name": "horn_tip",
+      "part": "horn_antenna",
+      "p_B": [
+        1.24713,
+        0.030046,
+        0.289853
+      ],
+      "source": {
+        "object": "BUS",
+        "vertex_index": 1754
+      }
+    },
+    {
+      "id": 11,
+      "name": "antenna_tip",
+      "part": "antenna",
+      "p_B": [
+        0.521196,
+        0.03172,
+        2.060597
+      ],
+      "source": {
+        "object": "BUS",
+        "vertex_index": 146
+      }
+    }
+  ],
+  "checks": {
+    "min_pairwise_distance_m": 0.9845,
+    "best_symmetric_rotation_residual_m": 0.8903,
+    "best_symmetric_reflection_residual_m": 0.9685
+  }
+}

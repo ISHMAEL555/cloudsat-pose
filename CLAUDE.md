@@ -5,6 +5,10 @@ Estimate CloudSat's pose (attitude + position) relative to a chaser camera from 
 Pipeline: Blender (bpy) synthetic data -> YOLOv8n-pose (11 keypoints) -> EPnP + RANSAC -> LM refine -> MEKF + KF.
 Open-source only. Training runs on Google Colab; everything else runs locally in WSL.
 
+## Environment
+- The project lives only in ~/projects/cloudsat-pose (WSL).
+- Rendering uses the WSL Blender 5.0.1. Scripts run headless with .venv/bin/python (bpy 5.0.1); open the GUI with WAYLAND_DISPLAY=no-such-socket blender <file>.
+
 ## Conventions (Schaub & Junkins)
 - Frames: C = chaser camera (OpenCV: +z boresight, +x right, +y down), B = CloudSat body.
 - Attitude: Euler parameters beta = [b0, b1, b2, b3] (scalar first), DCM [BC]. Position: r in C frame, metres.
@@ -14,7 +18,7 @@ Open-source only. Training runs on Google Colab; everything else runs locally in
 ## Rules
 - Small functions with docstrings, type hints, and numpy-only maths in pose/ and filter/.
 - Every maths function gets a pytest in tests/ (e.g. DCM <-> beta round-trip, projection check).
-- Never commit data/, model weights, or large files.
+- Never commit data/ or model weights, and no files > 5 MB.
 - One phase per branch; commit after each working step with a clear message.
 - Seed every random generator for reproducibility.
 
