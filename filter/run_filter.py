@@ -23,7 +23,7 @@ from numpy.typing import NDArray
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from filter import mekf, mekf_gm  # noqa: E402
+from filter import guard, mekf, mekf_gm  # noqa: E402
 from pose.calibrate_r import lag_one_correlation, read_covariance  # noqa: E402
 
 FloatArray = NDArray[np.float64]
@@ -92,6 +92,10 @@ VARIANTS = (
 
 # The variant that goes to Phase 6: see docs/filter_eval.md.
 CHOSEN_KEY = "gauss_markov"
+# N = 20 was chosen on the tuning sequence over the starting 10: see docs/filter_eval.md.
+FROZEN_GUARD = guard.GuardSettings(restart_after=20)
+FIRST_START = "first start"
+RESTART = "restart after gate rejections"
 
 
 @dataclass
@@ -251,6 +255,61 @@ def run_gauss_markov(
         run.positions[i], run.velocities[i] = state.r, state.v
         run.covariances[i] = state.covariance[mekf_gm.BASE, mekf_gm.BASE]
     return run
+
+
+@dataclass
+class GuardedRun:
+    """A run with the start-up check and restarts: the output, each start, and the frames spent searching."""
+
+    run: FilterRun
+    events: list[guard.GuardEvent]
+    searching: BoolArray
+
+
+def run_guarded(
+    measurements: Measurements, variant: Variant, settings: guard.GuardSettings, gate: float = mekf.GATE_99_6_DOF
+) -> GuardedRun:
+    """Run the Gauss-Markov filter with the guard. While searching again, the old state coasts."""
+    count, times = measurements.times.size, measurements.times
+    run = empty_run(count)
+    searching = np.zeros(count, dtype=bool)
+    events: list[guard.GuardEvent] = []
+    check = guard.StartupCheck(settings)
+    counter = guard.RejectionCounter(settings.restart_after)
+    state, covariance = None, None
+    is_searching, reason, searching_from = True, FIRST_START, 0
+    for i in range(count):
+        valid = bool(measurements.valid[i])
+        searching[i] = is_searching
+        if valid:
+            covariance_now = measurements.covariances[i]
+        passed = False
+        if is_searching:
+            passed = check.add(times[i], measurements.betas[i], measurements.positions[i]) if valid else check.add(times[i], None, None)
+        if passed:
+            state = mekf_gm.initialise(measurements.betas[i], measurements.positions[i], covariance_now, variant.fraction)
+            covariance = covariance_now
+            events.append(guard.GuardEvent(reason, searching_from, float(times[searching_from]), i, float(times[i])))
+            is_searching, counter.in_a_row = False, 0
+            searching[i] = False
+            check.reset()
+        elif state is not None:
+            dt = float(times[i] - times[i - 1])
+            if valid and not is_searching:
+                covariance = covariance_now
+                step = mekf_gm.filter_step(state, dt, variant.q_omega, variant.q_v, variant.tau, variant.fraction, covariance, measurements.betas[i], measurements.positions[i], gate)
+            else:
+                step = mekf_gm.filter_step(state, dt, variant.q_omega, variant.q_v, variant.tau, variant.fraction, covariance)
+            state = step[0]
+            run.innovations[i], run.innovation_covariances[i], run.nis[i], run.measured[i], run.accepted[i] = step[1:]
+            if run.measured[i] and counter.record(bool(run.accepted[i])):
+                is_searching, reason, searching_from = True, RESTART, i + 1
+                check.reset()
+        if state is not None:
+            run.betas[i], run.omegas[i] = state.beta, state.omega
+            run.positions[i], run.velocities[i] = state.r, state.v
+            run.covariances[i] = state.covariance[mekf_gm.BASE, mekf_gm.BASE]
+    return GuardedRun(run, events, searching)
 
 
 def run_variant(measurements: Measurements, variant: Variant, offset: int = 0, gate: float = mekf.GATE_99_6_DOF) -> FilterRun:

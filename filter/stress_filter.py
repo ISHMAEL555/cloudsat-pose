@@ -1,7 +1,8 @@
-"""Stress the filter on the tuning sequence: gross outliers, measurement gaps, and white noise.
+"""Stress the filter on the tuning sequence: the guard, gross outliers, gaps, and white noise.
 
-Three experiments, all on data/sequence_tune/, none of which feed back into the tuning:
+Four experiments, all on data/sequence_tune/. Only the guard's N is chosen from them:
 
+- Guard: a gross first frame and runs of gross frames, with recovery time and RMS.
 - Gate test: replace about 3% of the measurements with gross errors, half 180 degree flips about a
   random axis and half 30 degrees off plus 1 m, and run with the gate on and off.
 - Coasting: remove windows of measurements, and see how the state and its bounds hold at the end.
@@ -25,10 +26,12 @@ from numpy.typing import NDArray
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from filter import mekf  # noqa: E402
+from filter import guard, mekf  # noqa: E402
 from filter.run_filter import (  # noqa: E402
     BASELINE,
     CHOSEN_KEY,
+    FIRST_START,
+    FROZEN_GUARD,
     GM_FRACTION,
     REPORT_PATH,
     RHO_10_HZ,
@@ -42,9 +45,11 @@ from filter.run_filter import (  # noqa: E402
     load_measurements,
     load_truth,
     rms,
+    run_guarded,
     run_variant,
     state_errors,
     state_nees,
+    summarise,
 )
 from pose.calibrate_r import lag_one_correlation  # noqa: E402
 
@@ -66,6 +71,21 @@ GAP_STARTS_S = np.arange(8.0, 25.0, 2.0)
 NOISE_SEEDS = 20
 PREDICTIONS = ROOT / "results" / "pnp" / "cloudsat_e100_sequence_tune.npz"
 VISIBLE = 2
+FIRST_FRAME = "Gross first frame"
+FIRST_THREE_SAME = "First 3 frames, same error"
+RUN_5 = "Run of 5, errors drawn apart"
+RUN_5_SAME = "Run of 5, same error"
+RUN_15 = "Run of 15, errors drawn apart"
+RUN_15_SAME = "Run of 15, same error"
+RUN_30 = "Run of 30, errors drawn apart"
+RUN_30_SAME = "Run of 30, same error"
+SCENARIOS = (FIRST_FRAME, FIRST_THREE_SAME, RUN_5, RUN_5_SAME, RUN_15, RUN_15_SAME, RUN_30, RUN_30_SAME)
+RESTART_CANDIDATES = (5, 10, 20)
+GUARD_SEEDS = 30
+RUN_START_FRAMES = (80, 240)
+RECOVERED_ATTITUDE_DEG = 10.0
+RECOVERED_POSITION_M = 0.3
+RECOVERED_HOLD_S = 1.0
 
 
 def random_axis(rng: np.random.Generator) -> FloatArray:
@@ -286,9 +306,178 @@ def percent(numerator: int, denominator: int) -> str:
     return f"{100.0 * numerator / denominator:.1f}% ({numerator} of {denominator})"
 
 
+def corrupt_run(measurements: Measurements, frames: NDArray[np.int64], persistent: bool, rng: np.random.Generator) -> Measurements:
+    """Return measurements with these frames gross: each error drawn apart, or one same error throughout."""
+    corrupted = copy_measurements(measurements)
+    axis, direction = random_axis(rng), random_axis(rng)
+    for position, frame in enumerate(frames):
+        if persistent:
+            corrupted.betas[frame] = mekf.apply_rotation(corrupted.betas[frame], OUTLIER_ANGLE_RAD * axis)
+            corrupted.positions[frame] = corrupted.positions[frame] + OUTLIER_OFFSET_M * direction
+        else:
+            corrupt(corrupted, int(frame), FLIP if position % 2 == 0 else OFFSET, rng)
+    return corrupted
+
+
+def recovery_time(errors: FloatArray, times: FloatArray, from_frame: int) -> float:
+    """Return the time from a frame until the error is back within the guard's limits and stays so for 1 s."""
+    good = (np.linalg.norm(errors[:, mekf.ALPHA], axis=1) <= np.deg2rad(RECOVERED_ATTITUDE_DEG)) & (
+        np.linalg.norm(errors[:, mekf.POSITION], axis=1) <= RECOVERED_POSITION_M
+    )
+    hold = int(round(RECOVERED_HOLD_S / (times[1] - times[0])))
+    for frame in range(from_frame, times.size - hold):
+        if good[frame : frame + hold].all():
+            return float(times[frame] - times[from_frame])
+    return float("inf")
+
+
+def scenario_frames(measurements: Measurements, name: str, rng: np.random.Generator) -> tuple[NDArray[np.int64], bool]:
+    """Return the gross frames of a scenario, and whether they all carry the same error."""
+    valid = np.flatnonzero(measurements.valid)
+    first = int(valid[0])
+    if name == FIRST_FRAME:
+        return np.array([first]), False
+    if name == FIRST_THREE_SAME:
+        return valid[:3], True
+    length = {RUN_5: 5, RUN_5_SAME: 5, RUN_15: 15, RUN_15_SAME: 15, RUN_30: 30, RUN_30_SAME: 30}[name]
+    start = int(rng.integers(RUN_START_FRAMES[0], RUN_START_FRAMES[1]))
+    return np.arange(start, start + length), name in (RUN_5_SAME, RUN_15_SAME, RUN_30_SAME)
+
+
+def guard_scenario(
+    measurements: Measurements, truth: Truth, variant: Variant, settings: guard.GuardSettings, frames: BoolArray, name: str, seeds: int = GUARD_SEEDS
+) -> dict:
+    """Return recovery, restarts and RMS for a scenario, with the guard and with the gate alone."""
+    recovery, restarts, attitude, position, gate_only, gate_only_recovery = [], [], [], [], [], []
+    for seed in range(seeds):
+        rng = np.random.default_rng([20266, seed])
+        gross, persistent = scenario_frames(measurements, name, rng)
+        corrupted = corrupt_run(measurements, gross, persistent, rng)
+        guarded = run_guarded(corrupted, variant, settings)
+        errors = state_errors(guarded.run, truth)
+        recovery.append(recovery_time(errors, measurements.times, int(gross[-1]) + 1))
+        restarts.append(sum(event.reason != FIRST_START for event in guarded.events))
+        attitude.append(np.rad2deg(rms(errors[frames][:, mekf.ALPHA])))
+        position.append(rms(errors[frames][:, mekf.POSITION]))
+        unguarded = run_variant(corrupted, variant)
+        plain = state_errors(unguarded, truth)
+        gate_only.append(np.rad2deg(rms(plain[frames][:, mekf.ALPHA])))
+        gate_only_recovery.append(recovery_time(plain, measurements.times, int(gross[-1]) + 1))
+    return {
+        "recovery": float(np.median(recovery)),
+        "recovery_worst": float(np.max(recovery)),
+        "restarts": float(np.median(restarts)),
+        "restarts_worst": int(np.max(restarts)),
+        "attitude": float(np.median(attitude)),
+        "attitude_worst": float(np.max(attitude)),
+        "position": float(np.median(position)),
+        "gate_only": float(np.median(gate_only)),
+        "gate_only_recovery": float(np.median(gate_only_recovery)),
+    }
+
+
+def guard_random_test(measurements: Measurements, truth: Truth, variant: Variant, settings: guard.GuardSettings, frames: BoolArray, seeds: int = GATE_SEEDS) -> dict:
+    """Return detection, false alarms, restarts and RMS for the 3% random case with the guard."""
+    hits, total, false_alarms, clean_seen, restarts, attitude, position = 0, 0, 0, 0, [], [], []
+    for seed in range(seeds):
+        corrupted, injected = inject_outliers(measurements, variant.every, np.random.default_rng([20262, seed]))
+        guarded = run_guarded(corrupted, variant, settings)
+        run = guarded.run
+        chosen = np.r_[injected[FLIP], injected[OFFSET]]
+        outlier = np.zeros(run.measured.size, dtype=bool)
+        outlier[chosen] = True
+        rejected = run.measured & ~run.accepted
+        # A corrupted frame used during start-up is judged by the check, not by the gate.
+        offered = outlier & run.measured
+        hits += int((rejected & offered).sum())
+        total += int(offered.sum())
+        false_alarms += int((rejected & ~outlier).sum())
+        clean_seen += int((run.measured & ~outlier).sum())
+        restarts.append(sum(event.reason != FIRST_START for event in guarded.events))
+        errors = state_errors(run, truth)
+        attitude.append(np.rad2deg(rms(errors[frames][:, mekf.ALPHA])))
+        position.append(rms(errors[frames][:, mekf.POSITION]))
+    return {
+        "hits": hits,
+        "total": total,
+        "false_alarms": false_alarms,
+        "clean_seen": clean_seen,
+        "restarts": int(np.sum(restarts)),
+        "attitude": float(np.median(attitude)),
+        "attitude_worst": float(np.max(attitude)),
+        "position": float(np.median(position)),
+    }
+
+
+def clean_margins(measurements: Measurements) -> dict:
+    """Return how close the clean sequence comes to the agreement limits, over all its triples."""
+    angles, distances = [], []
+    for i in range(measurements.times.size - 2):
+        if measurements.valid[i : i + 3].all():
+            angle, distance = guard.prediction_errors(measurements.betas[i : i + 3], measurements.positions[i : i + 3], measurements.times[i : i + 3])
+            angles.append(np.rad2deg(angle))
+            distances.append(distance)
+    return {
+        "failed": float(np.mean((np.array(angles) > FROZEN_GUARD.attitude_deg) | (np.array(distances) > FROZEN_GUARD.position_m))),
+        "triples": len(angles),
+        "angle_p99": float(np.percentile(angles, 99)),
+        "angle_max": float(np.max(angles)),
+        "distance_p99": float(np.percentile(distances, 99)),
+        "distance_max": float(np.max(distances)),
+    }
+
+
+def format_time(value: float) -> str:
+    """Return a recovery time, which may be never."""
+    return "never" if np.isinf(value) else f"{value:.1f}"
+
+
+def guard_lines(context: dict) -> list[str]:
+    """Return the guard's tables."""
+    margins, clean, settings = context["margins"], context["guard_clean"], context["guard_settings"]
+    lines = [
+        "### Guard",
+        "",
+        f"Settings: agreement within {settings.attitude_deg:g} deg and {settings.position_m:g} m, restart after {settings.restart_after} gate rejections in a row.",
+        "",
+        f"On the clean sequence, the {margins['triples']} triples of solutions miss their prediction by at most {margins['angle_max']:.2f} deg "
+        f"(P99 {margins['angle_p99']:.2f}) and {margins['distance_max']:.3f} m (P99 {margins['distance_p99']:.3f}). {100 * margins['failed']:.1f}% of them fail the check.",
+        "",
+        f"Clean run with the guard: started at {clean['start']:.1f} s, {clean['restarts']} restarts, attitude RMS {clean['attitude']:.2f} deg, position RMS "
+        f"{clean['position']:.3f} m, mean NEES {clean['nees']:.2f}, mean NIS {clean['nis']:.2f}, gate rejections {clean['rejected']}.",
+        "",
+        f"Recovery is the time from the end of the fault until attitude error is within {RECOVERED_ATTITUDE_DEG:.0f} deg and position error within "
+        f"{RECOVERED_POSITION_M} m, and stays there for {RECOVERED_HOLD_S:.0f} s. Over {GUARD_SEEDS} random errors, median and worst.",
+        "",
+        "| Scenario | N | Recovery (s) | Worst (s) | Restarts | Worst | Attitude RMS (deg) | Worst (deg) | Position RMS (m) | Gate alone: attitude RMS (deg) | Gate alone: recovery (s) |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for name, n, result in context["guard_scenarios"]:
+        lines.append(
+            f"| {name} | {n} | {format_time(result['recovery'])} | {format_time(result['recovery_worst'])} | {result['restarts']:.0f} | {result['restarts_worst']} "
+            f"| {result['attitude']:.2f} | {result['attitude_worst']:.2f} | {result['position']:.3f} | {result['gate_only']:.2f} | {format_time(result['gate_only_recovery'])} |"
+        )
+    lines += [
+        "",
+        f"The 3% random case with the guard, over {GATE_SEEDS} random sets:",
+        "",
+        "| N | Detected by the gate | False alarms | Restarts, all sets | Attitude RMS (deg) | Worst (deg) | Position RMS (m) |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for n, result in context["guard_random"]:
+        lines.append(
+            f"| {n} | {percent(result['hits'], result['total'])} | {percent(result['false_alarms'], result['clean_seen'])} | {result['restarts']} "
+            f"| {result['attitude']:.2f} | {result['attitude_worst']:.2f} | {result['position']:.3f} |"
+        )
+    return lines + [""]
+
+
 def report_lines(context: dict) -> list[str]:
     """Return the generated part of the stress tests."""
     lines = [
+        *guard_lines(context),
+        "### Gate, coasting and noise",
+        "",
         f"Gate test over {GATE_SEEDS} random sets of outliers. RMS is the median over the sets, for frames from "
         f"{SETTLED_FROM_S:.0f} s. Outliers keep their frame's R and exclude the first measurement.",
         "",
@@ -379,7 +568,27 @@ def main() -> None:
     by_key = {variant.key: variant for variant in VARIANTS}
     chosen, decimated = by_key[CHOSEN_KEY], by_key["decimated"]
     compared = (chosen, decimated, BASELINE)
+    settings = FROZEN_GUARD
+    clean_guarded = run_guarded(measurements, chosen, settings)
+    clean_summary = summarise(clean_guarded.run, truth, frames)
     context = {
+        "guard_settings": settings,
+        "margins": clean_margins(measurements),
+        "guard_clean": {
+            "start": clean_guarded.events[0].started_s,
+            "restarts": sum(event.reason != FIRST_START for event in clean_guarded.events),
+            "attitude": clean_summary["attitude_rms"],
+            "position": clean_summary["position_rms"],
+            "nees": clean_summary["nees"],
+            "nis": clean_summary["nis"],
+            "rejected": clean_summary["rejected"],
+        },
+        "guard_scenarios": [
+            (name, n, guard_scenario(measurements, truth, chosen, replace(settings, restart_after=n), frames, name))
+            for name in SCENARIOS
+            for n in RESTART_CANDIDATES
+        ],
+        "guard_random": [(n, guard_random_test(measurements, truth, chosen, replace(settings, restart_after=n), frames)) for n in RESTART_CANDIDATES],
         "gate": [(variant, gate_test(measurements, truth, variant, frames)) for variant in compared],
         "sizes": [(variant, angle, detection_by_size(measurements, truth, variant, frames, angle)) for variant in (chosen, decimated) for angle in OUTLIER_SIZES_DEG],
         "first": [(variant, kind, first_measurement_test(measurements, truth, variant, frames, kind)) for variant in (chosen, decimated) for kind in (FLIP, OFFSET)],

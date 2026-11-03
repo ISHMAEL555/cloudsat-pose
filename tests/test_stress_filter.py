@@ -111,6 +111,58 @@ def test_gap_test_reports_a_covariance_that_grows() -> None:
     assert result["within"] == pytest.approx(1.0)
 
 
+def test_corrupt_run_with_the_same_error_keeps_the_solutions_in_agreement() -> None:
+    measurements, _ = synthetic(20)
+    gross = np.array([5, 6, 7])
+    same = sf.corrupt_run(measurements, gross, True, np.random.default_rng(1))
+    assert same.betas[4] == pytest.approx(measurements.betas[4])
+    angle, distance = sf.guard.prediction_errors(same.betas[5:8], same.positions[5:8], same.times[5:8])
+    assert angle == pytest.approx(0.0, abs=1e-6)
+    assert distance == pytest.approx(0.0, abs=1e-6)
+    apart = sf.corrupt_run(measurements, gross, False, np.random.default_rng(1))
+    assert sf.guard.prediction_errors(apart.betas[5:8], apart.positions[5:8], apart.times[5:8])[0] > np.deg2rad(10.0)
+
+
+def test_recovery_time_needs_the_error_to_stay_small() -> None:
+    times = np.arange(100) / 10.0
+    errors = np.zeros((100, 12))
+    errors[:30, 0] = 1.0
+    errors[35:38, 0] = 1.0
+    assert sf.recovery_time(errors, times, 10) == pytest.approx(2.8)
+    errors[:, 0] = 1.0
+    assert np.isinf(sf.recovery_time(errors, times, 10))
+    assert sf.recovery_time(np.zeros((100, 12)), times, 10) == pytest.approx(0.0)
+
+
+def test_scenario_frames() -> None:
+    measurements, _ = synthetic(300)
+    measurements.valid[0] = False
+    rng = np.random.default_rng(2)
+    assert sf.scenario_frames(measurements, sf.FIRST_FRAME, rng)[0].tolist() == [1]
+    frames, same = sf.scenario_frames(measurements, sf.FIRST_THREE_SAME, rng)
+    assert frames.tolist() == [1, 2, 3] and same
+    frames, same = sf.scenario_frames(measurements, sf.RUN_15, rng)
+    assert frames.size == 15 and not same and np.all(np.diff(frames) == 1)
+    assert sf.scenario_frames(measurements, sf.RUN_5_SAME, rng)[1]
+
+
+def test_guard_recovers_where_the_gate_alone_never_does() -> None:
+    measurements, truth = synthetic(200)
+    variant = rf.Variant("gm", "GM", None, 1, 1e-5, 1e-6, 1.3, 0.4)
+    frames = measurements.times >= 6.0
+    result = sf.guard_scenario(measurements, truth, variant, rf.FROZEN_GUARD, frames, sf.FIRST_THREE_SAME, seeds=2)
+    assert result["recovery_worst"] < 3.0
+    assert result["restarts"] == 1
+    assert result["gate_only"] > 30.0
+    assert np.isinf(result["gate_only_recovery"])
+
+
+def test_clean_margins_are_within_the_limits_on_a_constant_motion() -> None:
+    margins = sf.clean_margins(synthetic(50)[0])
+    assert margins["triples"] == 48
+    assert margins["angle_max"] == pytest.approx(0.0, abs=1e-6)
+
+
 def test_correlated_series_has_the_correlation_and_unit_variance() -> None:
     series = sf.correlated_series(20000, 0.9, np.random.default_rng(4))
     assert series.var(axis=0) == pytest.approx(np.ones(6), abs=0.15)
