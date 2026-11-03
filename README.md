@@ -31,6 +31,14 @@ markers are keypoints labelled visible, and hollow ones are hidden.*
 Conventions follow Schaub & Junkins: scalar-first Euler parameters beta_BC, the camera frame C is OpenCV's,
 and r is in C. See `CLAUDE.md`.
 
+## How it works
+
+One frame through the pipeline. It is frame 539 of the final sequence, the only one of 600 with a keypoint
+rejected by RANSAC, and there only just: that keypoint misses by 6.2 px against a 5 px limit. At this one frame, the
+filter is further from the true attitude than PnP and closer on position; the statistics below are what count.
+
+![One frame through the pipeline: input, keypoints by confidence, RANSAC inliers and outliers, the PnP pose and the filter pose against the truth](results/figures/final/pipeline_walkthrough.png)
+
 ## Results
 
 The filter was tuned on a separate 30 s tuning sequence, then frozen in `configs/final.yaml` and committed
