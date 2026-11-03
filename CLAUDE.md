@@ -26,6 +26,6 @@ Open-source only. Everything runs locally in WSL, including training on the RTX 
 1. Model prep + keypoints_B.json
 2. render_dataset.py (5k train / 1k val) + render_sequence.py (60 s tumble, 10 Hz)
 3. to_yolo.py + train_local.py + pose/eval_keypoints.py (kpt_shape [11,3], fliplr=0, imgsz=640; add 0.5 px when normalising labels to YOLO)
-4. pose/pnp_ransac.py (conf > 0.5, EPnP RANSAC 5 px, >= 6 inliers, LM refine, R = s^2 (J^T J)^-1). Model keypoints are in YOLO's corner-origin pixels: subtract 0.5 px before comparing with labels or using K.
-5. filter/mekf.py + kf.py (chi-square gating, NEES/NIS)
+4. pose/pnp_ransac.py (conf > 0.5, EPnP RANSAC with threshold max(5 px, 0.02 x bbox diagonal), >= 6 inliers, LM refine, R = s^2 (J^T J)^-1; chosen on val in docs/pnp_eval.md). Model keypoints are in YOLO's corner-origin pixels: subtract 0.5 px before comparing with labels or using K.
+5. filter/mekf.py + kf.py (chi-square gating, NEES/NIS). The PnP R is overconfident (val NEES mean about 45, see docs/pnp_eval.md), so it needs calibrating before gating.
 6. run_sequence.py, plots, README (report accuracy separately for back-lit vs normal images)

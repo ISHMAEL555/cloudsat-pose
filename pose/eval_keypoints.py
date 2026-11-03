@@ -153,15 +153,20 @@ def report_lines(pred_uv: FloatArray, conf: FloatArray, labels: dict, names: lis
     return lines + [""]
 
 
-def predict(weights: Path, image_dir: Path, images: list[str]) -> tuple[FloatArray, FloatArray]:
-    """Return the predicted keypoints in OpenCV pixels and their confidences, NaN if missed."""
+def predict(
+    weights: Path, image_dir: Path, images: list[str], device: str | None = None
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """Return the keypoints and box (u_min, v_min, u_max, v_max) in OpenCV pixels, and the
+    keypoint confidences; all NaN for an image without a detection.
+    """
     from ultralytics import YOLO  # Only here, so the maths above stays numpy-only.
 
     model = YOLO(str(weights))
     index = {name: i for i, name in enumerate(images)}
+    boxes = np.full((len(images), 4), np.nan)
     pred_uv, conf = None, None
     results = model.predict(
-        source=str(image_dir), imgsz=IMGSZ, conf=DETECTION_CONF, max_det=1, stream=True, verbose=False
+        source=str(image_dir), imgsz=IMGSZ, conf=DETECTION_CONF, max_det=1, stream=True, verbose=False, device=device
     )
     for result in results:
         if pred_uv is None:
@@ -172,7 +177,8 @@ def predict(weights: Path, image_dir: Path, images: list[str]) -> tuple[FloatArr
             i = index[Path(result.path).name]
             pred_uv[i] = to_opencv_pixels(result.keypoints.xy[0].cpu().numpy().astype(float))
             conf[i] = result.keypoints.conf[0].cpu().numpy()
-    return pred_uv, conf
+            boxes[i] = to_opencv_pixels(result.boxes.xyxy[0].cpu().numpy().astype(float))
+    return pred_uv, conf, boxes
 
 
 def main() -> None:
@@ -187,7 +193,7 @@ def main() -> None:
     labels = load_labels(split_dir / "labels.jsonl")
     document = json.loads((ROOT / "model" / "keypoints_B.json").read_text(encoding="utf-8"))
     names = [point["name"] for point in document["keypoints"]]
-    pred_uv, conf = predict(args.weights, split_dir / "images", labels["images"])
+    pred_uv, conf, _ = predict(args.weights, split_dir / "images", labels["images"])
     lines = [
         "# Keypoint evaluation",
         "",
