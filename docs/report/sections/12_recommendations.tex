@@ -1,0 +1,19 @@
+\section{Recommendations and future work}
+\label{sec:recommendations}
+
+In order of priority:
+\begin{enumerate}
+\item \textbf{Hardware-in-the-loop testing} with a 3D-printed model and ArUco ground truth. This is the step that most reduces risk R-01 and the route to TRL 4. It would measure the sim-to-real gap and whether real errors share the observed correlation.
+\item \textbf{Domain randomisation} of materials, lighting, sensor effects and backgrounds in training, including Earth in the frame (R-01, R-08).
+\item \textbf{Fine-tuning on real images} from the hardware setup, keeping a separate real test set (R-01).
+\item \textbf{Embedded timing on a Raspberry Pi} or similar, which would show whether the rate is held without a GPU (R-07).
+\item \textbf{A tightly coupled filter} that updates on keypoints directly rather than on a PnP pose. It could weight individual keypoints and model their errors, which targets REQ-PE-004a at its source. This has not been prototyped.
+\end{enumerate}
+
+Supporting work at lower priority:
+\begin{itemize}
+\item Run the filter on back-lit sequences and across range and tumble rate, which also tests R-03 and R-05. New test data are required, since the present test sequence has been used.
+\item Investigate the unexplained part of the attitude error (\cref{tab:budget}), including steps when the set of keypoints changes.
+\item Record requirements in the repository before any verification run.
+\end{itemize}
+\FloatBarrier

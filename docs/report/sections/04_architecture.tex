@@ -1,0 +1,99 @@
+\section{System architecture}
+\label{sec:architecture}
+
+\subsection{Functional architecture and data flow}
+\Cref{fig:pipeline} shows the functional blocks. A frame passes through the detector, the pose solver and the covariance calibration; the guard decides whether the filter starts or restarts; and the filter gates and fuses the measurement. Without a valid measurement, the filter propagates only. \Cref{tab:interfaces} defines the interfaces.
+
+\begin{figure}[tbp]
+\centering
+\begin{adjustbox}{max width=\linewidth}
+\begin{tikzpicture}[node distance=7mm and 11mm,
+  box/.style={draw=gncblue,fill=gncband,rounded corners=1.5pt,align=center,minimum height=13mm,text width=25mm,font=\footnotesize},
+  arrow/.style={-{Latex[length=2mm]},thick,draw=black!70},
+  label/.style={font=\scriptsize,align=center}]
+\node[box] (image) {\textbf{Camera}\\640 x 480, \SI{10}{Hz}};
+\node[box,right=of image] (yolo) {\textbf{YOLOv8n-pose}\\11 keypoints, confidence, box};
+\node[box,right=of yolo] (pnp) {\textbf{EPnP, RANSAC, LM}\\conf $>$ 0.5, at least 6 inliers};
+\node[box,right=of pnp] (cov) {\textbf{Calibrated $R$}\\$\sigma_{px} = a \times$ diagonal};
+\node[box,below=14mm of cov] (gate) {\textbf{99\% gate}\\NIS $\leq$ 16.81};
+\node[box,below=14mm of pnp] (filter) {\textbf{18-state filter}\\$\delta\vb{\alpha},\delta\vb{\omega},\delta\vb{r},\delta\vb{v},\vb{c}$};
+\node[box,below=14mm of yolo] (out) {\textbf{Output}\\$\vb{\beta}_{BC},\vb{\omega},\vb{r},\vb{v},P$};
+\node[box,below=10mm of filter] (guard) {\textbf{Guard}\\3 solutions agree; restart after 20 rejections};
+\draw[arrow] (image) -- (yolo);
+\draw[arrow] (yolo) -- (pnp);
+\draw[arrow] (pnp) -- (cov);
+\draw[arrow] (cov) -- node[label,right] {pose, $R$} (gate);
+\draw[arrow] (gate) -- node[label,above] {accepted} (filter);
+\draw[arrow] (filter) -- (out);
+\draw[arrow,dashed] (gate.south) |- node[label,pos=0.75,below] {solutions, rejections} (guard.east);
+\draw[arrow,dashed] (guard) -- node[label,right] {start} (filter);
+\end{tikzpicture}
+\end{adjustbox}
+\caption{Functional block diagram of the pipeline. Dashed lines are control signals.}
+\label{fig:pipeline}
+\end{figure}
+
+\begin{table}[tbp]
+\centering
+\begin{threeparttable}
+\caption{Interfaces.}
+\label{tab:interfaces}
+\small
+\begin{tabularx}{\linewidth}{@{}L P{37mm} P{17mm} l S[table-format=2.2]@{}}
+\toprule
+Signal & Frame & Units & Rate & \h{Stage latency\\(ms)} \\
+\midrule
+Image, 640 x 480, RGB & Image & Pixel & \SI{10}{Hz} & {\NA} \\
+Keypoints, confidences, box & Image, OpenCV pixels & px & \SI{10}{Hz} & 13.61 \\
+Pose $\vb{\beta}_{BC}$, $\vb{r}$ & $\mathcal{B}$ from $\mathcal{C}$; $\mathcal{C}$ & --, m & \SI{10}{Hz} & 2.63 \\
+Measurement covariance $R$, 6 x 6 & $\mathcal{B}$ for attitude; $\mathcal{C}$ for position & rad, m & \SI{10}{Hz} & {with pose} \\
+State $\vb{\beta}_{BC}$, $\vb{\omega}$, $\vb{r}$, $\vb{v}$ and $P$ & $\mathcal{B}$ for $\vb{\omega}$; $\mathcal{C}$ for $\vb{r}$, $\vb{v}$ & --, rad/s, m, m/s & \SI{10}{Hz} & 0.25 \\
+\bottomrule
+\end{tabularx}
+\begin{tablenotes}\footnotesize
+\item Latency is the median per stage from \cref{tab:timing}, with YOLO on the GPU and including the PNG read.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+\subsection{Frames and conventions}
+The camera frame follows the OpenCV convention, and pixel coordinates have (0, 0) at the centre of the top-left pixel. YOLO measures from the corner of the image, so 0.5 px is added to labels and subtracted from predictions. A point in $\mathcal{B}$ maps to the camera as
+\begin{equation}
+\vb{p}_C = [CB]\,\vb{p}_B + \vb{r}.
+\label{eq:projection}
+\end{equation}
+\Cref{fig:frames} shows the $\mathcal{B}$ and $\mathcal{C}$ axes on a frame of the test sequence, drawn from its true pose.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.62\linewidth,height=\figheight,keepaspectratio]{figures/frames.png}
+\caption{Body axes (colour, 2 m long, at the true pose) and camera axes (white), on frame 60 of the test sequence.}
+\label{fig:frames}
+\end{figure}
+
+\subsection{Operating modes}
+\Cref{fig:modes} shows the modes, as implemented in \repofile{filter/run_filter.py} and \repofile{filter/guard.py}. In the \emph{Search} modes, three consecutive solutions must agree: the first two, extrapolated with constant $\vb{\omega}$ and $\vb{v}$, must predict the third within 10 deg and 0.3 m. During a restart, the old state coasts until the check passes. Coasting is not a separate software state: it is a frame in which no measurement is used. Every start and restart is logged.
+
+\begin{figure}[tbp]
+\centering
+\begin{adjustbox}{max width=\linewidth}
+\begin{tikzpicture}[node distance=12mm and 26mm,
+  state/.style={draw=gncblue,fill=gncband,rounded corners=4pt,align=center,minimum height=11mm,text width=24mm,font=\footnotesize},
+  arrow/.style={-{Latex[length=2mm]},thick,draw=black!70},
+  label/.style={font=\scriptsize,align=center}]
+\node[state] (init) {\textbf{Init}\\no output};
+\node[state,right=of init] (track) {\textbf{Track}\\propagate, update};
+\node[state,right=of track] (coast) {\textbf{Coast}\\propagate only};
+\node[state,below=of coast] (restart) {\textbf{Restart}\\search; old state coasts};
+\draw[arrow] (init) -- node[label,above] {3 solutions\\agree} (track);
+\draw[arrow] (track.20) -- node[label,above] {no pose, or\\gate rejects} (coast.160);
+\draw[arrow] (coast.200) -- node[label,below] {measurement\\accepted} (track.340);
+\draw[arrow] (coast) -- node[label,right] {20 rejections\\in a row} (restart);
+\draw[arrow] (restart.west) -| node[label,pos=0.3,below] {3 solutions agree: start again} (track.south);
+\draw[arrow] (init.north) ++(0,6mm) -- (init.north);
+\end{tikzpicture}
+\end{adjustbox}
+\caption{Operating modes and their transitions.}
+\label{fig:modes}
+\end{figure}
+\FloatBarrier
