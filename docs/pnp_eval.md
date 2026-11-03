@@ -33,16 +33,16 @@ This is a real trade-off, decided by what a wrong pose costs compared with a mis
 - The drop is at exactly 5 inliers. At 6 inliers the median E_q is 3.62 deg with 5 gross images
   out of 169. RANSAC samples 5 points, so a consensus of 5 can be just the sample agreeing with
   itself, with no independent point checking it.
-- The solver cannot reliably spot these images. Sigma_q is higher on the gross ones (median 5.76
-  deg, against 2.43 deg), but 7 of the 8 gross images have sigma_q under 8 deg, as do 24 of the
-  25 good ones.
-- At 10 Hz a missing image costs the filter one propagation step, while a wrong pose with a
-  plausible R can corrupt the state. So the missing image is the cheaper error.
+- The calibrated R gives only a partial warning about these images. Sigma_q is larger on the gross
+  ones (median 13.4 deg, against 7.9 deg), but the two groups overlap: a limit of 12 deg would
+  remove 5 of the 8 gross images and 4 of the 25 good ones. The 99% gate alone rejects 3 of the 8.
+- At 10 Hz a missing image costs the filter one propagation step, while a wrong pose that passes
+  the gate can corrupt the state. So the missing image is the cheaper error.
 
 24 val images have fewer than 6 visible keypoints, so min 6 cannot solve them even with perfect
 keypoints. No frame of the tumble sequence's labels falls below 6 visible (the minimum is 6). Both
-points are worth revisiting in Phase 5: if the filter's gating proves able to reject bad 5-inlier
-poses, min 5 could be reconsidered.
+points are worth revisiting in Phase 5: the large R of these images means the filter would give
+them little weight, so min 5 could be reconsidered once its gating can be tested.
 
 ## Hidden keypoints with conf > 0.5
 
@@ -61,25 +61,131 @@ At the chosen setting, 305 of the 3211 hidden keypoints pass the confidence filt
 No change is needed for now. More generally, RANSAC does little here: the inlier ratio is 98.5%,
 so with so few points the confidence filter does most of the outlier removal.
 
-## Issue for Phase 5: R is overconfident
+## Calibration of R
 
-R = s^2 (J^T J)^-1 understates the real errors. At the chosen setting NEES has a mean of 45.3 and
-a median of 26.3, where about 6 and 5.3 would be consistent, and only 31.7% of images fall inside
-the 99% gate of 16.81.
+The original R = s^2 (J^T J)^-1, with s^2 from each frame's residuals, was far too confident: on
+val its NEES had a mean of 45.3 and a median of 26.3, and only 31.7% of frames passed the 99% gate.
+With independent pixel noise a test finds the expected NEES, so the formula was not at fault. Real
+keypoint errors break its model, probably because they are correlated within an image (not tested);
+residuals cannot show an error shared across keypoints, because the pose absorbs it.
 
-The formula itself is not at fault: with independent pixel noise, a test finds the expected NEES.
-Real keypoint errors must break that model, and correlation between keypoints in one image is the
-likely reason, though this was not tested. Residuals cannot show an error shared across keypoints,
-because the pose absorbs it.
+### Method
 
-Used as it stands, R would make the Phase 5 chi-square gate reject about two thirds of the
-measurements. R is unchanged for now. Scaling it by about 5 would match the median NEES, but that
-figure is rough and should be calibrated on val, not on the sequence.
+R = sigma_px^2 (J^T J)^-1, with sigma_px = a x bbox diagonal from the predicted box, then scaled per
+block as D R D, with D = diag(s_q I, s_r I). J is kept for the geometry, and the scaling keeps its
+correlations.
+
+1. Fit a on val so the mean NEES is 6. NEES falls as 1 / a^2, so this is closed form.
+2. Check the attitude and position marginals, each against 3 degrees of freedom. They came out at
+   3.66 and 1.98, which is more than 10% off, so a separate scale per block was added:
+   s_q = sqrt(3.66 / 3) and s_r = sqrt(1.98 / 3).
+3. Refit a with those scales, because the blocks are correlated. The mean NEES returns to 6.00, with
+   both blocks at 2.85.
+
+`pose/calibrate_r.py` does the fit. The constants live in `pose/pnp_ransac.py`, and the script stops
+if they no longer match the fit, for example after a change of weights. The sequence does not enter
+the fit.
+
+### Findings
+
+The calibration fixes the gross overconfidence on val but leaves four things for Phase 5.
+
+- **The gate target is missed.** The 99% gate rejects 5.4% of val frames, against a target of 1-3%,
+  because the errors are heavy-tailed: the median NEES is 3.60, not 5.35, while the tail is too long.
+  A single scale cannot fix the shape. Reaching 3% needs a = 0.02397, which lowers the mean NEES to
+  4.06 and catches 17 gross frames instead of 23. The fit keeps mean NEES 6, as specified. The filter
+  will gate on the innovation, with P + R, so it should reject fewer than this; that is not measured.
+- **R is not flat across conditions.** Mean NEES runs from 4.49 at 20-25 m to 8.09 at 35-40 m, against
+  a consistent band of about 5.5 to 6.5 per bin. Back-lit frames reach 11.40, against 5.42 for normal
+  lighting, so R is too small for them.
+- **R is conservative on the sequence.** Without any fitting to it, mean NEES is 1.70, the median is
+  1.32 and the gate rejects nothing, so R's variance is about 3.5 times too large there. The sequence
+  is easier than val: normal lighting at about 20 m, with a median E_q of 2.05 deg against 2.73 deg
+  for val at 20-25 m. That does not fully explain it,
+  since val at 20-25 m still has a median NEES of 2.46. R was not refitted to the sequence.
+- **Sequence errors are strongly correlated in time.** The frame-to-frame correlation is 0.90 to 0.96,
+  a time constant of about 2 s at 10 Hz. This breaks a white-noise filter's assumption: averaging over
+  frames will not remove these errors as quickly as the filter expects. The conservative R may partly
+  offset this, which Phase 5's NEES and NIS will show.
+
+### Results
+
+<!-- Generated by pose/calibrate_r.py: start. -->
+
+Weights: `cloudsat/weights/best.pt`. Fitted on 963 solved val frames.
+
+| Constant | Value |
+|---|---|
+| a, in sigma_px = a x bbox diagonal | 0.01971 |
+| Attitude block scale | 1.104 |
+| Position block scale | 0.813 |
+
+### Fit steps on val
+
+| Step | Frames | Mean NEES | Median NEES | Within 95% bounds | Rejected by 99% gate | Attitude NEES (3) | Position NEES (3) |
+|---|---|---|---|---|---|---|---|
+| a alone (0.01921) | 963 | 6.00 | 3.57 | 81.2% | 5.7% | 3.66 | 1.98 |
+| Final, with block scales | 963 | 6.00 | 3.60 | 82.9% | 5.4% | 2.85 | 2.85 |
+
+### NEES on val by range and lighting
+
+For 963 independent frames, a mean NEES within 5.78 to 6.22 would be consistent; for about 165 frames, within 5.47 to 6.53. The 95% bounds on one frame's NEES are 1.2373 to 14.4494.
+
+| Set | Frames | Mean NEES | Median NEES | Within 95% bounds | Rejected by 99% gate | Attitude NEES (3) | Position NEES (3) |
+|---|---|---|---|---|---|---|---|
+| All | 963 | 6.00 | 3.60 | 82.9% | 5.4% | 2.85 | 2.85 |
+| 10-15 m | 152 | 6.38 | 3.69 | 83.6% | 3.9% | 3.10 | 2.85 |
+| 15-20 m | 164 | 4.70 | 3.23 | 83.5% | 3.7% | 2.19 | 2.18 |
+| 20-25 m | 164 | 4.49 | 2.46 | 77.4% | 4.3% | 2.01 | 2.26 |
+| 25-30 m | 151 | 5.25 | 3.58 | 82.1% | 4.6% | 2.58 | 2.61 |
+| 30-35 m | 166 | 7.02 | 4.07 | 84.9% | 7.2% | 3.32 | 3.47 |
+| 35-40 m | 166 | 8.09 | 4.96 | 85.5% | 8.4% | 3.89 | 3.70 |
+| Normal | 870 | 5.42 | 3.50 | 83.7% | 4.3% | 2.52 | 2.69 |
+| Back-lit | 93 | 11.40 | 5.45 | 75.3% | 16.1% | 5.97 | 4.34 |
+
+### Distribution against chi-square(6)
+
+![NEES distribution against chi-square(6), and the sequence's NEES over time](../results/figures/phase4_r/nees.png)
+
+| Quantile | 2.5% | 25.0% | 50.0% | 75.0% | 97.5% | 99.0% |
+|---|---|---|---|---|---|---|
+| Chi-square(6) | 1.24 | 3.45 | 5.35 | 7.84 | 14.45 | 16.81 |
+| Val | 0.65 | 2.06 | 3.60 | 6.55 | 26.18 | 42.95 |
+| Sequence | 0.39 | 0.87 | 1.32 | 2.11 | 5.58 | 7.44 |
+
+### The 99% gate on val
+
+The gate at NEES > 16.8119 rejects 5.4% of frames, against a target of 1-3%. 23 of the 52 rejected frames are gross, and the gate catches 23 of the 44 gross frames.
+
+What it would take to reach the target instead, with the block scales kept:
+
+| Rejected by the gate | a | Mean NEES | Median NEES | Within 95% bounds | Gross frames caught |
+|---|---|---|---|---|---|
+| 1% | 0.03150 | 2.35 | 1.41 | 55.8% | 7 of 44 |
+| 2% | 0.02635 | 3.36 | 2.01 | 69.8% | 13 of 44 |
+| 3% | 0.02397 | 4.06 | 2.43 | 75.3% | 17 of 44 |
+
+### Validation on the sequence (not used for fitting)
+
+| Set | Frames | Mean NEES | Median NEES | Within 95% bounds | Rejected by 99% gate | Attitude NEES (3) | Position NEES (3) |
+|---|---|---|---|---|---|---|---|
+| Sequence | 594 | 1.70 | 1.32 | 55.1% | 0.0% | 0.71 | 1.04 |
+
+For 594 independent frames, a mean NEES within 5.72 to 6.28 would be consistent; these frames are not independent.
+
+- Solved 594 of 600 frames; the longest gap is 4 frames.
+- E_q median 2.05 deg, P95 5.03 deg. E_t/|r| median 0.80%, P95 2.57%.
+- Frame-to-frame correlation of the errors (dtheta x, y, z, dr x, y, z): 0.95, 0.95, 0.90, 0.92, 0.96, 0.93.
+- `data/sequence/pnp_meas.csv` holds one row per frame: the pose and the upper triangle of R, in the order (dtheta, dr_C), in radians and metres. It is under data/, so it is not committed.
+
+<!-- Generated by pose/calibrate_r.py: end. -->
 
 ## Limits of these numbers
 
-- The setting was chosen on val, which also selected `best.pt`, so these results may be slightly
-  optimistic. The tumble sequence has not been used.
+- The setting and R were chosen on val, which also selected `best.pt`, so val results may be slightly
+  optimistic. The tumble sequence has been used only to validate R, with nothing tuned to it. Having
+  now been seen, it is no longer fully untouched for Phase 6.
+- R's constants belong to these weights, so a change of default weights needs a new fit.
 - Gross thresholds (10 deg, 5%) are this evaluation's own choice. At 30-40 m, translation alone
   causes most gross images (15 of 23); 5% at 35 m is 1.75 m. That is probably error along the
   boresight, but the components were not separated.
@@ -207,13 +313,13 @@ NEES should average about 6, and 16.81 is the 99% chi-square gate for 6 degrees 
 
 | Images | Solved | Sigma_q median (deg) | Sigma_q P95 (deg) | E_q median (deg) | NEES median | NEES mean | Within gate |
 |---|---|---|---|---|---|---|---|
-| fixed, min 6 | 927 | 1.48 | 3.22 | 3.23 | 28.0 | 47.7 | 29.9% |
-| fixed, min 5 | 990 | 1.51 | 3.61 | 3.30 | 28.9 | 47.9 | 29.4% |
-| adaptive, min 6 | 963 | 1.52 | 3.45 | 3.23 | 26.3 | 45.3 | 31.7% |
-| adaptive, min 5 | 996 | 1.54 | 3.65 | 3.27 | 26.3 | 45.0 | 32.0% |
-| Gained by min 5, adaptive | 33 | 2.68 | 7.72 | 5.84 | 34.0 | 34.6 | 42.4% |
-| Those of them gross | 8 | 5.76 | 20.43 | 15.32 | 41.3 | 49.8 | 12.5% |
-| Those of them not gross | 25 | 2.43 | 7.13 | 4.86 | 12.4 | 29.8 | 52.0% |
+| fixed, min 6 | 927 | 4.60 | 10.34 | 3.23 | 3.7 | 6.0 | 94.5% |
+| fixed, min 5 | 990 | 4.66 | 11.17 | 3.30 | 3.7 | 6.1 | 94.3% |
+| adaptive, min 6 | 963 | 4.60 | 10.31 | 3.23 | 3.6 | 6.0 | 94.6% |
+| adaptive, min 5 | 996 | 4.64 | 10.78 | 3.27 | 3.6 | 6.0 | 94.5% |
+| Gained by min 5, adaptive | 33 | 8.45 | 24.22 | 5.84 | 3.8 | 7.1 | 90.9% |
+| Those of them gross | 8 | 13.38 | 32.89 | 15.32 | 13.4 | 16.4 | 62.5% |
+| Those of them not gross | 25 | 7.94 | 14.57 | 4.86 | 3.1 | 4.2 | 100.0% |
 
 ## What makes an image gross (adaptive, min 6)
 

@@ -129,14 +129,14 @@ def test_covariance_matches_the_spread_of_estimates() -> None:
         estimate_dcm, estimate_r = p.refine_pose(POINTS_B, uv, K, dcm_bc, r_c)
         dtheta_tilde = np.eye(3) - dcm_bc @ estimate_dcm.T
         errors.append(np.r_[dtheta_tilde[2, 1], dtheta_tilde[0, 2], dtheta_tilde[1, 0], r_c - estimate_r])
-        predicted.append(p.pose_covariance(POINTS_B, uv, K, estimate_dcm, estimate_r))
+        unit = p.unit_covariance(POINTS_B, uv, K, estimate_dcm, estimate_r)
+        predicted.append(p.pose_covariance(unit, 1.0, 2.0, 1.0, 1.0))
     sample = np.cov(np.array(errors).T)
     ratio = np.diag(np.mean(predicted, axis=0)) / np.diag(sample)
     assert ratio == pytest.approx(np.ones(6), abs=0.25)
 
 
 def test_nees_is_consistent_under_independent_noise() -> None:
-    # With s^2 estimated from 16 degrees of freedom, NEES / 6 follows F(6, 16), of mean 16 / 14.
     rng = np.random.default_rng(13)
     dcm_bc, r_c = random_pose(rng)
     clean = project(POINTS_B, dcm_bc, r_c)
@@ -144,25 +144,55 @@ def test_nees_is_consistent_under_independent_noise() -> None:
     for _ in range(1000):
         uv = clean + rng.normal(0.0, 2.0, clean.shape)
         estimate_dcm, estimate_r = p.refine_pose(POINTS_B, uv, K, dcm_bc, r_c)
-        covariance = p.pose_covariance(POINTS_B, uv, K, estimate_dcm, estimate_r)
+        unit = p.unit_covariance(POINTS_B, uv, K, estimate_dcm, estimate_r)
+        covariance = p.pose_covariance(unit, 1.0, 2.0, 1.0, 1.0)
         values.append(p.nees(dcm_bc, r_c, estimate_dcm, estimate_r, covariance))
-    assert np.mean(values) == pytest.approx(6.0 * 16.0 / 14.0, rel=0.1)
+    assert np.mean(values) == pytest.approx(6.0, rel=0.1)
 
 
 def test_default_setting_is_the_one_chosen_on_val() -> None:
     assert (p.DEFAULT_MODE, p.DEFAULT_MIN_INLIERS) == (p.ADAPTIVE, 6)
 
 
-def test_covariance_is_symmetric_positive_and_grows_with_noise() -> None:
-    rng = np.random.default_rng(5)
-    dcm_bc, r_c = random_pose(rng)
-    clean = project(POINTS_B, dcm_bc, r_c)
-    noise = rng.normal(0.0, 1.0, clean.shape)
-    small = p.pose_covariance(POINTS_B, clean + noise, K, dcm_bc, r_c)
-    large = p.pose_covariance(POINTS_B, clean + 3.0 * noise, K, dcm_bc, r_c)
+def test_covariance_is_symmetric_positive_and_scales_with_the_box() -> None:
+    dcm_bc, r_c = random_pose(np.random.default_rng(5))
+    unit = p.unit_covariance(POINTS_B, project(POINTS_B, dcm_bc, r_c), K, dcm_bc, r_c)
+    small = p.pose_covariance(unit, 100.0, 0.02, 1.0, 1.0)
+    large = p.pose_covariance(unit, 300.0, 0.02, 1.0, 1.0)
     assert small == pytest.approx(small.T)
     assert (np.linalg.eigvalsh(small) > 0.0).all()
-    assert (np.diag(large) > np.diag(small) * 8.0).all()
+    assert small == pytest.approx(4.0 * unit)
+    assert large == pytest.approx(9.0 * small)
+
+
+def test_block_scales_change_variances_and_keep_correlations() -> None:
+    dcm_bc, r_c = random_pose(np.random.default_rng(14))
+    unit = p.unit_covariance(POINTS_B, project(POINTS_B, dcm_bc, r_c), K, dcm_bc, r_c)
+    scaled = p.scale_blocks(unit, 2.0, 0.5)
+    assert np.diag(scaled)[:3] == pytest.approx(4.0 * np.diag(unit)[:3])
+    assert np.diag(scaled)[3:] == pytest.approx(0.25 * np.diag(unit)[3:])
+
+    def correlation(matrix: np.ndarray) -> np.ndarray:
+        spread = np.sqrt(np.diag(matrix))
+        return matrix / np.outer(spread, spread)
+
+    assert correlation(scaled) == pytest.approx(correlation(unit))
+
+
+def test_solve_pose_reports_the_calibrated_covariance() -> None:
+    rng = np.random.default_rng(15)
+    dcm_bc, r_c = random_pose(rng)
+    uv = project(POINTS_B, dcm_bc, r_c) + rng.normal(0.0, 1.0, (len(POINTS_B), 2))
+    result = p.solve_pose(POINTS_B, uv, ALL_CONFIDENT, K, 200.0, p.ADAPTIVE, 6, np.random.default_rng(0))
+    assert result.covariance == pytest.approx(p.pose_covariance(result.unit_covariance, 200.0))
+
+
+def test_pose_error_uses_the_schaub_junkins_sign() -> None:
+    dcm_bc, r_c = random_pose(np.random.default_rng(16))
+    dtheta = np.array([1e-5, -2e-5, 3e-5])
+    # The estimate plus this error is the truth.
+    truth_dcm, truth_r = p.apply_update(dcm_bc, r_c, np.r_[dtheta, 0.1, 0.2, 0.3])
+    assert p.pose_error(truth_dcm, truth_r, dcm_bc, r_c) == pytest.approx(np.r_[dtheta, 0.1, 0.2, 0.3], abs=1e-8)
 
 
 def test_iterations_needed_falls_as_inliers_rise() -> None:

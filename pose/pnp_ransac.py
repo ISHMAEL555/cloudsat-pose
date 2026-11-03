@@ -5,7 +5,8 @@ and LM refines the pose on that set. The pose is [BC] and r_C, with p_C = [CB] p
 
 The refinement and the covariance use the attitude error of Schaub & Junkins, in B:
 [BC] = [I - tilde(dtheta)] [B^C], where B^ is the estimate. The state order is (dtheta, dr_C), in
-radians and metres, and the measurement covariance is R = s^2 (J^T J)^-1.
+radians and metres, and the measurement covariance is R = sigma_px^2 (J^T J)^-1, with sigma_px
+proportional to the predicted box's diagonal.
 
 Pixels are OpenCV pixels, so model outputs must already have had 0.5 px subtracted.
 """
@@ -28,6 +29,10 @@ ADAPTIVE = "adaptive"
 # Chosen on the val split: see docs/pnp_eval.md.
 DEFAULT_MODE = ADAPTIVE
 DEFAULT_MIN_INLIERS = 6
+# The R calibration, fitted on the val split by pose/calibrate_r.py: see docs/pnp_eval.md.
+SIGMA_PX_PER_DIAGONAL = 0.01971
+ATTITUDE_SCALE = 1.104
+POSITION_SCALE = 0.813
 SAMPLE_SIZE = 5  # One more than EPnP's minimum, because four noisy points give poor hypotheses.
 MAX_ITERATIONS = 200
 RANSAC_CONFIDENCE = 0.999
@@ -53,6 +58,7 @@ class PnpResult:
     dcm_bc: FloatArray | None = None
     r_c: FloatArray | None = None
     covariance: FloatArray | None = None
+    unit_covariance: FloatArray | None = None
 
 
 def threshold_px(mode: str, bbox_diagonal_px: float) -> float:
@@ -264,21 +270,42 @@ def refine_pose(
     return dcm_bc, r_c
 
 
-def pose_covariance(
+def unit_covariance(
     points_b: FloatArray, uv: FloatArray, k: FloatArray, dcm_bc: FloatArray, r_c: FloatArray
 ) -> FloatArray:
-    """Return R = s^2 (J^T J)^-1, the covariance of (dtheta, dr_C), from the fit's own residuals."""
-    residuals, jacobian = residuals_and_jacobian(points_b, uv, k, dcm_bc, r_c)
-    variance = residuals @ residuals / (residuals.size - 6)
-    return variance * np.linalg.pinv(jacobian.T @ jacobian)
+    """Return (J^T J)^-1, the geometry of the pose covariance for a noise of 1 px."""
+    _, jacobian = residuals_and_jacobian(points_b, uv, k, dcm_bc, r_c)
+    return np.linalg.pinv(jacobian.T @ jacobian)
+
+
+def scale_blocks(covariance: FloatArray, attitude_scale: float, position_scale: float) -> FloatArray:
+    """Return D C D with D = diag(attitude_scale I, position_scale I), which keeps the correlations."""
+    scales = np.r_[np.full(3, attitude_scale), np.full(3, position_scale)]
+    return covariance * np.outer(scales, scales)
+
+
+def pose_covariance(
+    unit: FloatArray,
+    bbox_diagonal_px: float,
+    sigma_fraction: float = SIGMA_PX_PER_DIAGONAL,
+    attitude_scale: float = ATTITUDE_SCALE,
+    position_scale: float = POSITION_SCALE,
+) -> FloatArray:
+    """Return the calibrated R = sigma_px^2 (J^T J)^-1, with sigma_px = a * bbox diagonal."""
+    return scale_blocks((sigma_fraction * bbox_diagonal_px) ** 2 * unit, attitude_scale, position_scale)
+
+
+def pose_error(dcm_true: FloatArray, r_true: FloatArray, dcm_bc: FloatArray, r_c: FloatArray) -> FloatArray:
+    """Return the error state (dtheta, dr_C) of an estimate, to first order in dtheta."""
+    tilde = np.eye(3) - dcm_true @ dcm_bc.T
+    return np.r_[tilde[2, 1], tilde[0, 2], tilde[1, 0], r_true - r_c]
 
 
 def nees(
     dcm_true: FloatArray, r_true: FloatArray, dcm_bc: FloatArray, r_c: FloatArray, covariance: FloatArray
 ) -> float:
     """Return the normalised estimation error squared of a pose: about 6 if R is honest."""
-    tilde = np.eye(3) - dcm_true @ dcm_bc.T
-    error = np.r_[tilde[2, 1], tilde[0, 2], tilde[1, 0], r_true - r_c]
+    error = pose_error(dcm_true, r_true, dcm_bc, r_c)
     return float(error @ np.linalg.pinv(covariance) @ error)
 
 
@@ -347,5 +374,6 @@ def solve_pose(
     if not np.array_equal(final, mask):
         dcm_bc, r_c = refine_pose(subset_b[final], subset_uv[final], k, dcm_bc, r_c)
     inliers[index[final]] = True
-    covariance = pose_covariance(subset_b[final], subset_uv[final], k, dcm_bc, r_c)
-    return PnpResult(True, "ok", threshold, candidates, inliers, dcm_bc, r_c, covariance)
+    unit = unit_covariance(subset_b[final], subset_uv[final], k, dcm_bc, r_c)
+    covariance = pose_covariance(unit, bbox_diagonal_px)
+    return PnpResult(True, "ok", threshold, candidates, inliers, dcm_bc, r_c, covariance, unit)

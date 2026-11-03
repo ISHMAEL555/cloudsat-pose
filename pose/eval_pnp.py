@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 from pose.attitude import beta_to_dcm, dcm_to_beta  # noqa: E402
 from pose.eval_keypoints import RANGE_EDGES_M, WEIGHTS, load_labels, predict  # noqa: E402
-from pose.pnp_ransac import ADAPTIVE, CONF_GATE, FIXED, nees, solve_pose  # noqa: E402
+from pose.pnp_ransac import ADAPTIVE, CONF_GATE, FIXED, nees, pose_error, solve_pose  # noqa: E402
 
 FloatArray = NDArray[np.float64]
 BoolArray = NDArray[np.bool_]
@@ -84,6 +84,10 @@ def run_setting(
         "thresholds": np.zeros(count),
         "nees": np.full(count, np.nan),
         "sigma_q": np.full(count, np.nan),
+        "errors": np.full((count, 6), np.nan),
+        "units": np.full((count, 6, 6), np.nan),
+        "dcm_bc": np.full((count, 3, 3), np.nan),
+        "r_c": np.full((count, 3), np.nan),
         "reasons": [],
     }
     for i in range(count):
@@ -99,6 +103,10 @@ def run_setting(
             run["e_t"][i] = np.linalg.norm(result.r_c - r_true[i]) / np.linalg.norm(r_true[i])
             run["nees"][i] = nees(dcm_true[i], r_true[i], result.dcm_bc, result.r_c, result.covariance)
             run["sigma_q"][i] = np.rad2deg(np.sqrt(np.trace(result.covariance[:3, :3])))
+            run["errors"][i] = pose_error(dcm_true[i], r_true[i], result.dcm_bc, result.r_c)
+            run["units"][i] = result.unit_covariance
+            run["dcm_bc"][i] = result.dcm_bc
+            run["r_c"][i] = result.r_c
     return run
 
 
