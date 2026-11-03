@@ -3,7 +3,7 @@
 ## Goal
 Estimate CloudSat's pose (attitude + position) relative to a chaser camera from single images.
 Pipeline: Blender (bpy) synthetic data -> YOLOv8n-pose (11 keypoints) -> EPnP + RANSAC -> LM refine -> MEKF + KF.
-Open-source only. Training runs on Google Colab; everything else runs locally in WSL.
+Open-source only. Everything runs locally in WSL, including training on the RTX 4060 (train/train_local.py). train/train.ipynb stays as the reproducible Colab option, with the same settings.
 
 ## Environment
 - The project lives only in ~/projects/cloudsat-pose (WSL).
@@ -25,7 +25,7 @@ Open-source only. Training runs on Google Colab; everything else runs locally in
 ## Phases
 1. Model prep + keypoints_B.json
 2. render_dataset.py (5k train / 1k val) + render_sequence.py (60 s tumble, 10 Hz)
-3. to_yolo.py + train.ipynb (kpt_shape [11,3], fliplr=0, imgsz=640; add 0.5 px when normalising labels to YOLO)
-4. pose/pnp_ransac.py (conf > 0.5, EPnP RANSAC 5 px, >= 6 inliers, LM refine, R = s^2 (J^T J)^-1)
+3. to_yolo.py + train_local.py + pose/eval_keypoints.py (kpt_shape [11,3], fliplr=0, imgsz=640; add 0.5 px when normalising labels to YOLO)
+4. pose/pnp_ransac.py (conf > 0.5, EPnP RANSAC 5 px, >= 6 inliers, LM refine, R = s^2 (J^T J)^-1). Model keypoints are in YOLO's corner-origin pixels: subtract 0.5 px before comparing with labels or using K.
 5. filter/mekf.py + kf.py (chi-square gating, NEES/NIS)
 6. run_sequence.py, plots, README (report accuracy separately for back-lit vs normal images)
