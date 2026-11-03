@@ -16,7 +16,8 @@ errors.
 A guard now protects the start and restarts the filter after a lock-out. One limit remains: a fault with
 the same error for more than 2 s gets adopted, as described under the stress tests below.
 
-The filter has not been run on `data/sequence/`, which stays the final test for Phase 6.
+All of this is on the tuning sequence. The one run on the final sequence is in `docs/final_results.md`: there, at a
+slower tumble, the filter does improve attitude over raw PnP (1.84 deg against 2.27 deg).
 
 ## Tuning sequence
 
