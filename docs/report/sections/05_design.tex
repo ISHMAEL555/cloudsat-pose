@@ -1,0 +1,321 @@
+\section{Design and trade studies}
+\label{sec:design}
+
+\subsection{Target model and keypoints}
+\label{sec:keypoints}
+\textbf{Design.} The target is the NASA 3D Resources CloudSat model~\cite{nasa3d}. Eleven keypoints are defined on it (\cref{fig:keypoints,tab:keypoints}): four bus corners, four solar panel tips, a dish rim point, the centre of a horn mouth and an antenna tip. The $\mathcal{B}$ origin is the centre of the bus box, not the centre of mass.
+
+\textbf{Alternatives and decision.} The original set had a dish centre point and then a horn rim vertex at point 10. Both were replaced: the final point is the centre of the horn mouth, which is defined independently of the mesh's vertices.
+
+\textbf{Rationale.} A symmetric set would make attitude ambiguous. The chosen set has a minimum pairwise distance of 0.9845 m, and the best symmetric rotation leaves a residual of 0.8903 m and the best reflection 0.9685 m (\repofile{model/keypoints_B.json}).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.6\linewidth,height=\figheight,keepaspectratio]{figures/keypoints_overview.png}
+\caption{The 11 keypoints, numbered, on orthographic views of the model.}
+\label{fig:keypoints}
+\end{figure}
+
+\begin{table}[tbp]
+\centering
+\caption{Keypoint coordinates in $\mathcal{B}$.}
+\label{tab:keypoints}
+\small
+\input{generated/keypoints_table.tex}
+\end{table}
+
+\subsection{Synthetic image generation}
+\label{sec:synthetic}
+\textbf{Design.} Blender~\cite{blender} renders the model with uniform random attitude at 10 to 40 m, composited in numpy onto a procedural space background (30\% pure black, 70\% star field), with mild Gaussian blur and noise. The camera is 640 x 480, with a 39 mm lens on a 36 mm sensor. Train and validation images are shown in \cref{fig:train-grid}, and \cref{fig:range-vis} and \cref{tab:dataset} give the statistics.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/train_grid.png}
+\caption{Sample training images over the range, with one back-lit case (bottom right).}
+\label{fig:train-grid}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/range_hist.pdf}
+\caption{Range.}\label{fig:range-hist}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/visibility.pdf}
+\caption{Keypoint visibility.}\label{fig:visibility}
+\end{subfigure}
+\caption{Dataset range distribution and per-keypoint visibility.}
+\label{fig:range-vis}
+\end{figure}
+
+\begin{table}[tbp]
+\centering
+\caption{Dataset statistics (details in \cref{app:dataset}).}
+\label{tab:dataset}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=4.0] l S[table-format=2.2] l@{}}
+\toprule
+Split & {Images} & Range (m) & {Back-lit (\%)} & Use \\
+\midrule
+Train & 5000 & 10.00 to 39.99 & 10.08 & Training \\
+Validation & 1000 & 10.07 to 39.99 & 9.70 & Selecting settings, calibrating $R$ \\
+Tuning sequence & 300 & 18.27 to 20.01 & 0.00 & Tuning the filter and the guard \\
+Test sequence & 600 & 20.00 to 21.49 & 0.00 & The frozen run \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Trade: renderer.} \Cref{tab:cycles-eevee} compares Cycles and Eevee on a batch of 20 images. Eevee is about twice as fast, but it did not finish a batch on the available graphics driver. \textbf{Decision:} Cycles, because a batch of 6000 images has to run unattended.
+
+\begin{table}[tbp]
+\centering
+\begin{threeparttable}
+\caption{Cycles against Eevee, on the 20-image check at 16 samples.}
+\label{tab:cycles-eevee}
+\small
+\begin{tabularx}{\linewidth}{@{}L l l@{}}
+\toprule
+Measure & Cycles & Eevee \\
+\midrule
+Render time per image (s) & 0.929 & 0.470\tnote{a} \\
+Images finished of 20 in the check retained & 20 & 12 \\
+Completion & Every run & Hung in 4 of 4 runs\tnote{b} \\
+Silhouette error, median and largest (px) & 0.627, 0.944 & not retained \\
+\bottomrule
+\end{tabularx}
+\begin{tablenotes}\footnotesize
+\item[a] From the file times of the 12 retained images in \repofile{data/check_eevee/}.
+\item[b] From the development session record, not a repository file. The repository holds the partial batch only.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+\textbf{Trade: lighting.} The first 20 images were too dark for a detector to learn from, so the sun strength of normal cases was raised to the range 3 to 8 and ambient to 0.1 to 0.4, while the back-lit cases stayed harsh. \Cref{fig:brightness} shows the same seeds before and after. The median of the box's P95 grey level rose from 90 to 123.5 for normal images, and stayed at 40.5 for back-lit ones. These values are measured on the check overlays and so include their markers.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/brightness.png}
+\caption{The lighting change: one image before and after, and the box's P95 grey level for all 20 images. The overlays' markers are included.}
+\label{fig:brightness}
+\end{figure}
+
+\textbf{Label accuracy.} Projected mesh bounds match the rendered silhouette to a median of 0.516 px in train and 0.521 px in validation, with largest errors of 3.684 and 2.401 px at an alpha cutoff of 0.5. Re-rendering the validation poses at a cutoff of 0.02 lowers the largest error to 1.95 px, so the tail is taken as an alpha-cutoff effect. Train was not re-rendered.
+
+\subsection{Keypoint detector}
+\label{sec:detector}
+\textbf{Design.} YOLOv8n-pose~\cite{ultralytics} at an input size of 640, batch 32, seed 0, with no flips or mosaic and with patience 10, trained locally on an RTX 4060.
+
+\textbf{Trade: visibility flags.} The alternative was to label occluded keypoints with flag 1, as is common. Inspection of the installed Ultralytics source showed that any non-zero flag counts as labelled in the location loss, the confidence target and OKS, which would teach the model to place hidden points and report them as confident. \textbf{Decision:} visible 2, occluded 0, out of frame 0. No model was trained with flag 1, so the choice rests on the source, not on a measured comparison. With this labelling, 95.7\% of visible points and 8.7\% of hidden points pass the 0.5 gate (\cref{fig:conf-hist}).
+
+\textbf{Trade: training length.} \Cref{fig:training} and \cref{tab:epochs} compare 50 and 100 epochs. The 50-epoch run was still improving when it ended; the 100-epoch run reached its best pose mAP at epoch 89 and was stopped by patience at epoch 100. \textbf{Decision:} 100 epochs, which is better on every validation measure except a small signed bias, below 0.1 px.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/training_curves.pdf}
+\caption{Training curves of the 50 and 100-epoch runs.}
+\label{fig:training}
+\end{figure}
+
+\begin{table}[tbp]
+\centering
+\caption{50 against 100 epochs on validation (full comparison in RD-2).}
+\label{tab:epochs}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=2.3] S[table-format=2.3]@{}}
+\toprule
+Measure & {50 epochs} & {100 epochs} \\
+\midrule
+Training time (min) & 29 & 58 \\
+Best pose mAP50-95 & 0.985 & 0.992 \\
+Keypoint median error (px) & 2.40 & 1.95 \\
+Keypoint mean error (px) & 3.09 & 2.52 \\
+Keypoint P95 error (px) & 7.93 & 6.51 \\
+PCK@5px, all (\%) & 84.6 & 91.1 \\
+PCK@5px, 10 to 15 m (\%) & 47.7 & 66.6 \\
+PCK@5px, back-lit (\%) & 77.0 & 84.4 \\
+PnP failed (\%) & 3.7 & 2.7 \\
+PnP gross (\%) & 4.4 & 1.9 \\
+Attitude error median (deg) & 3.23 & 2.56 \\
+Position error / range, median (\%) & 1.31 & 1.08 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Results.} \Cref{tab:per-keypoint} gives the per-keypoint errors, and \cref{fig:pck-conf} the range dependence and the confidence distribution. Panel tips have the largest errors, with PCK@5px of 85.6 to 89.5\%. Close range is the weakest bin, with PCK@5px of 66.6\% at 10 to 15 m.
+
+\begin{table}[tbp]
+\centering
+\caption{Per-keypoint error on validation, 100-epoch weights.}
+\label{tab:per-keypoint}
+\small
+\begin{tabularx}{\linewidth}{@{}c L S[table-format=3.0] S[table-format=1.2] S[table-format=1.2] S[table-format=1.2] S[table-format=2.1] S[table-format=2.1] S[table-format=2.1]@{}}
+\toprule
+ID & Keypoint & \h{Visible\\points} & \h{Median\\(px)} & \h{Mean\\(px)} & \h{P95\\(px)} & \h{PCK@5px\\(\%)} & \h{Visible\\$>$ 0.5 (\%)} & \h{Hidden\\$>$ 0.5 (\%)} \\
+\midrule
+1 & {\footnotesize\texttt{bus\_corner\_mx\_py\_mz}} & 701 & 1.48 & 1.89 & 4.74 & 95.4 & 95.4 & 14.0 \\
+2 & {\footnotesize\texttt{bus\_corner\_px\_py\_mz}} & 684 & 1.58 & 1.94 & 4.53 & 96.6 & 92.5 & 12.0 \\
+3 & {\footnotesize\texttt{bus\_corner\_px\_my\_mz}} & 686 & 1.56 & 1.95 & 4.82 & 95.6 & 92.1 & 12.4 \\
+4 & {\footnotesize\texttt{bus\_corner\_mx\_my\_pz}} & 476 & 1.70 & 2.09 & 5.37 & 94.5 & 91.8 & 5.9 \\
+5 & {\footnotesize\texttt{panel\_tip\_py\_px}} & 839 & 2.37 & 3.10 & 7.72 & 85.6 & 97.3 & 7.5 \\
+6 & {\footnotesize\texttt{panel\_tip\_py\_mx}} & 818 & 2.36 & 3.06 & 8.12 & 86.4 & 97.8 & 13.2 \\
+7 & {\footnotesize\texttt{panel\_tip\_my\_px}} & 849 & 2.29 & 2.85 & 6.81 & 89.5 & 97.2 & 7.9 \\
+8 & {\footnotesize\texttt{panel\_tip\_my\_mx}} & 826 & 2.34 & 3.03 & 7.43 & 86.2 & 97.5 & 15.5 \\
+9 & {\footnotesize\texttt{dish\_rim}} & 717 & 2.07 & 2.62 & 6.42 & 90.2 & 95.4 & 9.9 \\
+10 & {\footnotesize\texttt{horn\_mouth\_centre}} & 478 & 1.50 & 1.97 & 4.45 & 95.6 & 95.8 & 3.3 \\
+11 & {\footnotesize\texttt{antenna\_tip}} & 715 & 1.99 & 2.53 & 6.34 & 92.0 & 97.2 & 3.2 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/pck_by_range.pdf}
+\caption{PCK@5px by range.}\label{fig:pck}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/confidence_hist.pdf}
+\caption{Confidence, visible against hidden.}\label{fig:conf-hist}
+\end{subfigure}
+\caption{Keypoint accuracy by range, and the separation of visible and hidden keypoints by confidence, on validation.}
+\label{fig:pck-conf}
+\end{figure}
+
+\subsection{Pose solver and covariance calibration}
+\label{sec:pnp}
+\textbf{Design.} Keypoints above a confidence of 0.5 enter EPnP~\cite{lepetit2009} inside RANSAC~\cite{fischler1981}, with a sample size of 5, followed by Levenberg-Marquardt refinement on the inliers. The solver is numpy only and is seeded per frame. As an oracle check, with true pixels in place of the model's, median attitude error is 0.0003 deg. \Cref{fig:pnp-range} gives the chosen setting's errors by range.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/pnp_by_range.pdf}
+\caption{Raw PnP error by range on validation, with the chosen setting. Boxes span the quartiles, and whiskers the 5th to 95th percentile.}
+\label{fig:pnp-range}
+\end{figure}
+
+\textbf{Trade: threshold and inlier count.} \Cref{tab:ransac} compares a fixed 5 px threshold with an adaptive threshold, max(5 px, 0.02 x box diagonal), at 5 and 6 inliers. \textbf{Decision:} adaptive, with at least 6 inliers.
+
+\begin{table}[tbp]
+\centering
+\caption{RANSAC settings on 1000 validation images.}
+\label{tab:ransac}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=1.1] S[table-format=1.1] S[table-format=2.1] S[table-format=1.2] S[table-format=1.2] S[table-format=1.2] S[table-format=1.2]@{}}
+\toprule
+Setting & \h{Failed\\(\%)} & \h{Gross\\(\%)} & \h{Failed, 10-15\\m (\%)} & \h{$E_q$ median\\(deg)} & \h{$E_q$ P95\\(deg)} & \h{$E_t/|r|$\\median (\%)} & \h{$E_t/|r|$\\P95 (\%)} \\
+\midrule
+Fixed, min 6 & 4.2 & 1.9 & 14.4 & 2.58 & 5.95 & 1.08 & 3.50 \\
+Fixed, min 5 & 0.2 & 2.3 & 0.6 & 2.64 & 6.21 & 1.10 & 3.50 \\
+\textbf{Adaptive, min 6} & 2.7 & 1.9 & 5.4 & 2.56 & 6.04 & 1.08 & 3.49 \\
+Adaptive, min 5 & 0.1 & 2.1 & 0.0 & 2.58 & 6.19 & 1.09 & 3.50 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\emph{Adaptive over fixed} involves little trade-off. At min 6 it gains 15 images and loses none, 1 of the 15 being gross, and it reduces failures at 10 to 15 m from 14.4\% to 5.4\%. \emph{Min 6 over min 5} is a judgement call. Min 5 solves 26 more images, of which 2 are gross, about four times the base rate but from very few images. At \SI{10}{Hz} a missing image costs the filter one propagation step, while a wrong pose that passes the gate can corrupt the state, so min 6 takes the cheaper error.
+
+\textbf{Trade: measurement covariance.} The first form, with the scale from each frame's residuals,
+\begin{equation}
+R = s^2 (J^T J)^{-1},
+\label{eq:r-original}
+\end{equation}
+is far too confident. On the 100-epoch weights its mean NEES on validation is 43.47, against an expected 6, with 36.6\% of frames inside the 99\% gate. (The 50-epoch weights gave 45.3 and 31.7\%.) Residuals cannot show an error shared across keypoints, because the pose absorbs it. The calibrated form ties the pixel noise to the size of the target in the image:
+\begin{equation}
+R = D\,\big(a\,d_{\mathrm{box}}\big)^2 (J^T J)^{-1} D, \qquad D = \mathrm{diag}(s_q I_3,\ s_r I_3),
+\label{eq:r-calibrated}
+\end{equation}
+with $d_{\mathrm{box}}$ the predicted box's diagonal. Fitting on validation gives $a = 0.01660$, $s_q = 1.087$ and $s_r = 0.804$. The block scales were added because, with $a$ alone, the attitude and position blocks came out at 3.55 and 1.94 against 3. \Cref{fig:nees-cal} shows the result: mean NEES 6.00, with both blocks at 2.76.
+
+\textbf{Remaining weakness.} The 99\% gate rejects 4.0\% of validation frames rather than 1\%, because the errors are heavy-tailed: the median NEES is 3.46 rather than 5.35. $R$ is also not flat across conditions, with a mean NEES of 3.96 to 8.92 across range bins and 15.46 for back-lit frames (\cref{app:tables}). On the test sequence, where it was not fitted, $R$ is conservative by a variance factor of about 2.8.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.62\linewidth,height=\figheight,keepaspectratio]{figures/nees_calibration.pdf}
+\caption{Validation NEES against $\chi^2(6)$, before and after the calibration of $R$.}
+\label{fig:nees-cal}
+\end{figure}
+
+\subsection{Navigation filter}
+\label{sec:filter}
+\textbf{Design.} The base is a multiplicative filter~\cite{lefferts1982,markley2003,crassidis2011} with the error state $(\delta\vb{\alpha},\delta\vb{\omega},\delta\vb{r},\delta\vb{v})$ and a separate global $\vb{\beta}_{BC}$. The rate and velocity are held constant between frames, with random walks of density $q_\omega$ and $q_v$. The attitude error is the same as the PnP error, in the same frame, on the same side and with the same sign, so the full $R$ applies untransformed (\cref{app:derivations}). This is verified over 1500 PnP solves of noisy pixels, where a camera-frame or sign-flipped error fails the match.
+
+\textbf{The problem.} PnP errors are strongly correlated in time (\cref{fig:autocorr}), with a mean lag-1 correlation of 0.920 on the tuning sequence and 0.929 on the test sequence. They fall to $1/e$ in 1.24 s and 1.54 s. The keypoint pixel errors behind them have a mean lag-1 correlation of 0.92. A filter that treats them as white shrinks $P$ without removing the error: the plain filter's mean NEES is 36.59 against 12, while its mean NIS is only 0.95 against 6, because its estimate follows the slow error.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.62\linewidth,height=\figheight,keepaspectratio]{figures/pnp_autocorr.pdf}
+\caption{Mean autocorrelation of the six raw PnP error components.}
+\label{fig:autocorr}
+\end{figure}
+
+\textbf{Trade: variants.} \Cref{tab:variants} and \cref{fig:nees-variants} compare the options on the tuning sequence. Each takes the process noise on a grid where the $\vb{\omega}$ and $\vb{v}$ blocks are closest to 3. Options for coloured measurement noise go back to Bryson and Henrikson~\cite{bryson1968}; here the error is augmented into the state, as derived in \cref{app:derivations}. The acceptance test was set before the Gauss-Markov attempt: mean NEES within $12 \pm 3$, and attitude RMS no worse than the 1 Hz variant. \textbf{Decision:} Gauss-Markov at \SI{10}{Hz}, with $\tau = 1.3$ s, 0.4 $R$ correlated and 0.6 $R$ white, $q_\omega = 3 \times 10^{-5}$ and $q_v = 1 \times 10^{-8}$.
+
+\begin{table}[tbp]
+\centering
+\begin{threeparttable}
+\caption{Filter variants on the tuning sequence, frames from 6 s, without the guard.}
+\label{tab:variants}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=1.3] S[table-format=2.3] S[table-format=1.3] S[table-format=1.3] S[table-format=1.3] S[table-format=2.3]@{}}
+\toprule
+Measure & \h{Raw\\PnP} & \h{Plain,\\10 Hz} & \h{$R \times 24$,\\10 Hz} & \h{1 Hz} & \h{1 Hz,\\$R \times 2.81$} & \h{\textbf{GM,}\\\textbf{10 Hz}} \\
+\midrule
+Attitude RMS (deg) & 3.18 & 3.29 & 4.06 & 3.71 & 4.31 & 3.34 \\
+Omega RMS (deg/s) & {\NA} & 1.21 & 1.26 & 1.15 & 1.32 & 1.00 \\
+Position RMS (m) & 0.173 & 0.129 & 0.127 & 0.119 & 0.129 & 0.115 \\
+Mean NEES (target 12) & {\NA} & 36.59 & 5.66 & 9.64 & 5.67 & 10.61 \\
+Attitude block NEES (3) & {\NA} & 14.96 & 2.74 & 4.53 & 2.68 & 5.57 \\
+Mean NIS (target 6) & {\NA} & 0.95 & 0.11 & 2.06 & 0.95 & 0.65 \\
+Whitened innovation lag-1 & {\NA} & 0.80 & 0.90 & 0.43 & 0.48 & 0.60 \\
+\bottomrule
+\end{tabularx}
+\begin{tablenotes}\footnotesize
+\item $R \times 24$ is $(1+\rho)/(1-\rho)$ with $\rho = 0.920$, and $R \times 2.81$ with $\rho = 0.475$. The 1 Hz figures depend on the start frame: attitude RMS 3.44 to 3.71 deg over the ten possible starts.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/nees_variants.pdf}
+\caption{NEES over the tuning sequence per variant, with the $\chi^2(12)$ 95\% bounds shaded. Means are over frames from 6 s.}
+\label{fig:nees-variants}
+\end{figure}
+
+\textbf{Rationale and caveats.}
+\begin{itemize}
+\item \emph{R inflation} brings NEES down, but mean NIS falls to 0.11 and an outlier must be about 4.9 times larger to be rejected, so it effectively disables the gate.
+\item \emph{1 Hz} is consistent but uses a tenth of the data, and its results depend on which frames are kept.
+\item \emph{Gauss-Markov} passes with mean NEES 10.61 and attitude RMS 3.34 deg, and has the lowest position and omega RMS of the variants. The value of $\tau$ is the measured 1/e time (1.24 s, rounded to 1.3 s), not the planned 2 s; a value of 2 s also passes (NEES 9.43, attitude 3.47 deg). The fraction 0.4 is the real error variance against $R$ (raw mean NEES / 6 = 0.39).
+\item \emph{Limits of the choice:} the fraction was found after studying a first scan, and the same sequence chose it and tested it. Eight of the 9 neighbouring settings of $\tau$ and $f$ pass. The other reading of the variance split, correlated $R$ plus white $R$, fails (NEES 6.26, attitude 3.82 deg).
+\end{itemize}
+
+\textbf{Trade: guard.} Before the guard, a gross first measurement locked the filter out for the whole run, at about 123 deg attitude RMS. \Cref{tab:guard-trade} compares the restart counts of 10 and 20. \textbf{Decision:} $N = 20$. With $N = 10$, a 15-frame fault with one same error triggers a restart in mid-fault and the filter adopts the wrong pose. The cost is a slower escape from a real lock-out, 2.7 s against 1.9 s. The lengths tested influenced this choice, and no real fault lengths are available.
+
+\begin{table}[tbp]
+\centering
+\begin{threeparttable}
+\caption{Stress tests of the gate and guard on the tuning sequence: median attitude RMS (deg) over random errors.}
+\label{tab:guard-trade}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=2.2] S[table-format=2.2] S[table-format=3.2] S[table-format=1.1] S[table-format=1.1]@{}}
+\toprule
+Scenario & \h{$N=10$} & \h{$N=20$} & \h{Gate\\alone} & \h{Recovery,\\$N=10$ (s)} & \h{Recovery,\\$N=20$ (s)} \\
+\midrule
+Gross first frame & 3.33 & 3.33 & 124.71 & 0.2 & 0.2 \\
+First 3 frames, same error & 3.32 & 3.37 & 132.91 & 1.9 & 2.7 \\
+Run of 5, errors drawn apart & 3.34 & 3.34 & 3.34 & 0.0 & 0.0 \\
+Run of 5, same error & 3.34 & 3.34 & 3.34 & 0.0 & 0.0 \\
+Run of 15, errors drawn apart & 3.68 & 3.37 & 3.37 & 0.0 & 0.0 \\
+Run of 15, same error & 8.46 & 3.37 & 3.37 & 1.2 & 0.0 \\
+Run of 30, errors drawn apart & 3.73 & 3.73 & 3.54 & 0.0 & 0.0 \\
+Run of 30, same error & 11.37 & 11.42 & 3.54 & 1.2 & 2.2 \\
+3\% random gross & 3.34 & 3.34 & 3.34 & {\NA} & {\NA} \\
+\bottomrule
+\end{tabularx}
+\begin{tablenotes}\footnotesize
+\item Recovery runs from the end of the fault until attitude error stays within 10 deg and position error within 0.3 m for 1 s. The gate alone never recovers in the first two rows. Full table in \cref{app:tables}.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+\FloatBarrier

@@ -1,0 +1,51 @@
+\section{Requirements and assumptions}
+\label{sec:requirements}
+
+\subsection{Requirements}
+\Cref{tab:requirements} lists the requirements. REQ-PE-001 to REQ-PE-005 carry the project targets. REQ-PE-006 to REQ-PE-009 are derived by the author from the system's frame rate and its test definitions.
+
+{\small
+\begin{longtable}{@{}l p{62mm} p{50mm} c@{}}
+\caption{Requirements. Verification: T, test; A, analysis; I, inspection; D, demonstration.\label{tab:requirements}}\\
+\toprule
+ID & Requirement & Rationale & Method \\
+\midrule
+\endfirsthead
+\toprule
+ID & Requirement & Rationale & Method \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+REQ-PE-001 & Mean error of visible keypoints below 5 px at 640 x 480. & Pose accuracy is bounded by keypoint accuracy. & T \\
+REQ-PE-002 & Attitude error of the filter below 5 deg RMS. & Project target for relative attitude. & T \\
+REQ-PE-003 & Position error of the filter below 2\% of range, RMS. & Project target, scaled by range because monocular error grows with range. & T \\
+REQ-PE-004 & Filter RMS error at least 30\% below raw PnP: (a) attitude, (b) position. & The filter must justify its complexity. & T \\
+REQ-PE-005 & Consistent covariance: mean NEES within $12 \pm 3$, and NEES within its chi-square 95\% bounds on about 95\% of frames. & A navigation user relies on the covariance. & T, A \\
+REQ-PE-006 & A state estimate on every frame at \SI{10}{Hz} after start-up, including through PnP dropouts of up to 5 s, with errors inside the 3-sigma bounds. & PnP can fail on individual frames. & T \\
+REQ-PE-007 & Reject isolated gross measurements of 30 deg plus 1 m or larger, at a rate of about 3\%, without false alarms. & PnP can return wrong poses. & T \\
+REQ-PE-008 & Recover from a gross first measurement and from runs of gross measurements. & A wrong start must not ruin a run. & T \\
+REQ-PE-009 & Processing per frame below the 100 ms frame period. & Real-time operation at \SI{10}{Hz}. & T \\
+\end{longtable}
+}
+
+\textbf{Provenance of the targets.} The 5 px, 5 deg, 2\% and 30\% targets and the NEES criterion were supplied by the project lead as targets set at project start. They were not recorded in the repository before the final run: \repofile{configs/final.yaml} states that \repofile{CLAUDE.md} holds no numeric targets, and it fixes references instead. The statistics attached to each target (mean, RMS), and the thresholds of REQ-PE-006 to REQ-PE-009, were fixed when this report was written, after the results were known. Compliance is therefore a retrospective assessment, not a pre-registered test.
+
+
+\subsection{Assumptions}
+\begin{enumerate}[label=A-\arabic*]
+\item The target's geometry is known and rigid. The model is the NASA 3D Resources CloudSat model~\cite{nasa3d}.
+\item One target is in the frame, wholly inside the image, at a range of 10 to 40 m.
+\item The camera is a calibrated pinhole without distortion: 640 x 480, focal length 693.33 px.
+\item The chaser does not rotate during the sequence, so $\mathcal{C}$ acts as inertial, and the sun is fixed over a sequence.
+\item The relative translation is at constant velocity, and the target tumbles without external torque.
+\item Frames arrive at \SI{10}{Hz} without timing error.
+\end{enumerate}
+
+\subsection{Constraints}
+\begin{enumerate}[label=C-\arabic*]
+\item Open-source tools only, on one development laptop (\cref{sec:timing}).
+\item Numpy-only mathematics in the pose and filter modules, each function with a unit test.
+\item The filter does not use $[I]$, because the sequences are generated with it; using it would give the filter knowledge of the truth model.
+\end{enumerate}
+\FloatBarrier

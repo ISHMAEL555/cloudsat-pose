@@ -1,0 +1,14 @@
+\section{Discussion and lessons learned}
+\label{sec:discussion}
+
+\begin{itemize}
+\item \textbf{Check consistency before accuracy.} NEES revealed a filter problem that RMS alone hid. The plain filter's attitude RMS (3.29 deg) looks acceptable, while its NEES (36.59) shows that its covariance cannot be trusted.
+\item \textbf{NIS alone can mislead.} The plain filter had a low NIS and a high NEES at once. Its estimate followed the slow error, so the innovations looked small. Without truth, NIS would have suggested the opposite problem. An operational system has no truth to compute NEES, and this remains an open issue.
+\item \textbf{Correlated errors change the question.} A filter's averaging gain depends on whether the errors are white, and the same-sized white noise gives about a third of the error. The keypoint network's errors follow the pose slowly, so frames are not independent views.
+\item \textbf{Model structure beat tuning.} Inflating $R$ and decimating both improved NEES at a clear cost. Adding states for the error gave the lowest position and omega RMS, and a usable gate.
+\item \textbf{Calibrate on the right statistic.} A residual-based $R$ was wrong by a factor of about 7 in mean NEES (43.47 against 6), because residuals cannot see errors the pose absorbs.
+\item \textbf{Inject faults before trusting a design.} The stress tests found the lock-out from a gross first frame, which no clean run would show, and then found that the first restart setting ($N = 10$) made persistent faults worse.
+\item \textbf{Evidence should be fixed in advance.} The configuration was frozen before the run. The numeric targets were not recorded in the repository before it, so compliance had to be assessed retrospectively. Requirements should be recorded before any test.
+\item \textbf{Assumptions should be checked against data.} The dim stretch was expected to be weak, and it was not. The real weak stretch only appeared in the confidence plot.
+\end{itemize}
+\FloatBarrier

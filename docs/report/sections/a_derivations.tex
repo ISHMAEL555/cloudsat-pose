@@ -1,0 +1,60 @@
+\section{Derivations}
+\label{app:derivations}
+
+\subsection{Attitude error kinematics}
+The error $\delta\vb{\alpha}$ is the rotation from the estimate $\hat{\mathcal{B}}$ to the truth $\mathcal{B}$, in $\hat{\mathcal{B}}$:
+\begin{equation}
+[BC] = \exp(-[\widetilde{\delta\vb{\alpha}}])\,[\hat{B}C] \approx \big(I - [\widetilde{\delta\vb{\alpha}}]\big)[\hat{B}C].
+\label{eq:attitude-error}
+\end{equation}
+With $[\dot{BC}] = -[\tilde{\vb{\omega}}][BC]$ and $\vb{\omega} = \hat{\vb{\omega}} + \delta\vb{\omega}$, differentiating \cref{eq:attitude-error} and keeping first-order terms gives~\cite{markley2003,crassidis2011}
+\begin{equation}
+\dot{\delta\vb{\alpha}} = -[\tilde{\hat{\vb{\omega}}}]\,\delta\vb{\alpha} + \delta\vb{\omega}.
+\label{eq:attitude-rate}
+\end{equation}
+
+\subsection{Error-state propagation}
+The motion model is $\dot{\delta\vb{\omega}} = \vb{w}_\omega$, $\dot{\delta\vb{r}} = \delta\vb{v}$ and $\dot{\delta\vb{v}} = \vb{w}_v$, with white noise of spectral density $q_\omega I_3$ and $q_v I_3$. For constant $\hat{\vb{\omega}}$ and a step $\Delta t$, the transition is exact, with blocks
+\begin{align}
+\Phi_{\alpha\alpha} &= \exp(-[\tilde{\hat{\vb{\omega}}}]\Delta t), \\
+\Phi_{\alpha\omega} &= \int_0^{\Delta t} \exp(-[\tilde{\hat{\vb{\omega}}}]s)\,ds, \\
+\Phi_{rv} &= \Delta t\, I_3,
+\end{align}
+and identity on the diagonal. The process noise integrates the rate coupling, with $G(s) = \int_0^s \exp(-[\tilde{\hat{\vb{\omega}}}]u)\,du$:
+\begin{align}
+Q_{\alpha\alpha} &= q_\omega \int_0^{\Delta t} G(s)G(s)^T ds, & Q_{\alpha\omega} &= q_\omega \int_0^{\Delta t} G(s)\,ds, & Q_{\omega\omega} &= q_\omega \Delta t\, I_3,\\
+Q_{rr} &= \tfrac{1}{3} q_v \Delta t^3 I_3, & Q_{rv} &= \tfrac{1}{2} q_v \Delta t^2 I_3, & Q_{vv} &= q_v \Delta t\, I_3.
+\end{align}
+The integrals over $G$ use Simpson's rule, and the update uses the Joseph form.
+
+\subsection{Gauss-Markov augmentation}
+The measurement is the pose plus a correlated error and white noise, a formulation in the tradition of coloured-noise filtering~\cite{bryson1968}:
+\begin{equation}
+\vb{z} = \begin{bmatrix}\delta\vb{\alpha}\\ \delta\vb{r}\end{bmatrix} + \vb{c} + \vb{n}, \qquad \dot{\vb{c}} = -\frac{1}{\tau}\vb{c} + \vb{w}_c, \qquad \mathrm{cov}(\vb{c}) = fR, \qquad \mathrm{cov}(\vb{n}) = (1-f)R.
+\label{eq:gm-model}
+\end{equation}
+The total covariance stays $R$. The cross terms are retained in both parts. In discrete time, with $\phi = \exp(-\Delta t/\tau)$,
+\begin{equation}
+\vb{c}_{k+1} = \phi\,\vb{c}_k + \vb{w}_k, \qquad \mathrm{cov}(\vb{w}_k) = (1 - \phi^2)\, f R_k,
+\label{eq:gm-discrete}
+\end{equation}
+which keeps the stationary covariance $fR$. The innovation and its covariance are
+\begin{equation}
+\vb{y} = \vb{z} - \hat{\vb{c}}, \qquad H = \begin{bmatrix}H_{\mathrm{pose}} & I_6\end{bmatrix}, \qquad S = HPH^T + (1-f)R.
+\label{eq:gm-innovation}
+\end{equation}
+The first pose comes from a measurement that contains $\vb{c}$, so the initial covariance has a cross block between pose and error:
+\begin{equation}
+P_0 = \begin{bmatrix} R & -fR \\ -fR & fR \end{bmatrix} \ \text{on } (\delta\vb{\alpha},\delta\vb{r},\vb{c}),
+\label{eq:gm-initial}
+\end{equation}
+with $\sigma_\omega = 20$ deg/s and $\sigma_v = 1$ m/s on the rates. NEES is taken over the 12 shared states. A measurement is rejected when $\vb{y}^T S^{-1} \vb{y}$ exceeds 16.8119, the 99\% point of $\chi^2(6)$.
+
+\subsection{PnP covariance}
+With the state $\vb{x} = (\delta\vb{\theta},\delta\vb{r})$, each keypoint's projection $\vb{u} = \pi(\vb{p}_C)$ has the Jacobian
+\begin{equation}
+\frac{\partial\vb{u}}{\partial\vb{x}} = \frac{\partial\pi}{\partial\vb{p}_C}\begin{bmatrix} -[CB][\tilde{\vb{p}}_B] & I_3\end{bmatrix}, \qquad \frac{\partial\pi}{\partial\vb{p}_C} = \begin{bmatrix} f_x/z & 0 & -f_x x/z^2\\ 0 & f_y/z & -f_y y/z^2\end{bmatrix}.
+\label{eq:pnp-jacobian}
+\end{equation}
+Stacking over the inliers gives $J$. For independent pixel noise of variance $\sigma_{px}^2$, the least-squares solution has the covariance $\sigma_{px}^2 (J^TJ)^{-1}$, with the same $\delta\vb{\theta}$ as $\delta\vb{\alpha}$ in \cref{eq:attitude-error}. Real keypoint errors break the independence, which is why $\sigma_{px}$ and the block scales in \cref{eq:r-calibrated} are fitted. NEES falls as $1/a^2$, so the fit for mean NEES 6 has the closed form $a^2 = \overline{\mathrm{NEES}}_{a=1}/6$.
+\FloatBarrier

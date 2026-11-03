@@ -48,8 +48,8 @@ keypoint confidence is at its highest there (0.978 against 0.912), PnP solves ev
 attitude RMS is lower (1.63 deg against 1.95 deg). Brightness and confidence even correlate negatively
 (-0.71). The sequence's lighting is normal throughout, so this says nothing about back-lit images.
 
-The weak part is 44 to 47 s, in the bright stretch: mean confidence falls to about 0.75, with the lowest
-keypoint near 0.05. Only 6 keypoints stay above the gate, and the only 4 PnP failures come at 46.4 to
+The weak part is 44 to 47 s, in the bright stretch: mean confidence falls to about 0.74, with the lowest
+keypoint at 0.086. Only 6 keypoints stay above the gate, and the only 4 PnP failures come at 46.4 to
 46.8 s, too few points each time. The filter coasts through them. Raw position error also peaks here at
 about 0.7 m, while the filter stays near 0.2 m. The cause appears to be pose and visible keypoints rather
 than light, though this was not tested.

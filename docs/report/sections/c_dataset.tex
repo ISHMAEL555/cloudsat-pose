@@ -1,0 +1,47 @@
+\section{Dataset statistics}
+\label{app:dataset}
+Source: \repofile{docs/dataset_stats.md}. Visible means in frame and not blocked, by a ray cast to the camera. Back-lit images have a strong sun within 25 deg of the boresight, behind the target. \Cref{tab:ranges,tab:visibility} give the range and visibility statistics. No keypoint is out of frame in any split, as the sampler keeps the whole model in the image.
+
+\begin{table}[tbp]
+\centering
+\caption{Images per range bin.}
+\label{tab:ranges}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=3.0] S[table-format=2.1] S[table-format=3.0] S[table-format=2.1]@{}}
+\toprule
+Range (m) & {Train} & {Train (\%)} & {Validation} & {Validation (\%)} \\
+\midrule
+10-15 & 851 & 17.0 & 167 & 16.7 \\
+15-20 & 815 & 16.3 & 172 & 17.2 \\
+20-25 & 856 & 17.1 & 166 & 16.6 \\
+25-30 & 839 & 16.8 & 155 & 15.5 \\
+30-35 & 819 & 16.4 & 170 & 17.0 \\
+35-40 & 820 & 16.4 & 170 & 17.0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[tbp]
+\centering
+\caption{Share of images in which each keypoint is visible (\%).}
+\label{tab:visibility}
+\small
+\begin{tabularx}{\linewidth}{@{}c L S[table-format=2.1] S[table-format=2.1] S[table-format=3.1]@{}}
+\toprule
+ID & Keypoint & {Train} & {Validation} & {Test sequence} \\
+\midrule
+1 & {\footnotesize\texttt{bus\_corner\_mx\_py\_mz}} & 71.6 & 70.1 & 76.2 \\
+2 & {\footnotesize\texttt{bus\_corner\_px\_py\_mz}} & 67.1 & 68.4 & 65.8 \\
+3 & {\footnotesize\texttt{bus\_corner\_px\_my\_mz}} & 67.5 & 68.6 & 84.3 \\
+4 & {\footnotesize\texttt{bus\_corner\_mx\_my\_pz}} & 51.2 & 47.6 & 34.2 \\
+5 & {\footnotesize\texttt{panel\_tip\_py\_px}} & 82.9 & 83.9 & 77.8 \\
+6 & {\footnotesize\texttt{panel\_tip\_py\_mx}} & 84.1 & 81.8 & 79.0 \\
+7 & {\footnotesize\texttt{panel\_tip\_my\_px}} & 82.9 & 84.9 & 100.0 \\
+8 & {\footnotesize\texttt{panel\_tip\_my\_mx}} & 84.5 & 82.6 & 77.5 \\
+9 & {\footnotesize\texttt{dish\_rim}} & 73.9 & 71.7 & 63.5 \\
+10 & {\footnotesize\texttt{horn\_mouth\_centre}} & 44.5 & 47.8 & 51.7 \\
+11 & {\footnotesize\texttt{antenna\_tip}} & 69.4 & 71.5 & 64.2 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\FloatBarrier
