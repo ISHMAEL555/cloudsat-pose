@@ -6,7 +6,12 @@ Each image gets a text file with one line:
 
 Coordinates are normalised to [0, 1]. The renderer's labels use OpenCV pixels, where (0, 0)
 is the centre of the top-left pixel, while YOLO measures from the image's corner, so 0.5 px
-is added before normalising. Visibility keeps its meaning: 2 visible, 1 occluded, 0 absent.
+is added before normalising.
+
+Only visible keypoints are labelled: visible -> 2, occluded -> 0, out of frame -> 0. Ultralytics
+treats any non-zero flag as labelled, in the location loss, in the keypoint confidence target
+(trained towards 1) and in OKS, so a flag of 1 would teach the model to place hidden points and
+to report them as confident. Keypoints with flag 0 are written as all zeros.
 
 Images are hard-linked, so the YOLO folder takes no extra disk space. The check overlays are
 drawn from the YOLO text files, not the original labels, so they test the conversion.
@@ -36,6 +41,7 @@ HEIGHT = 480
 CLASS_ID = 0
 DIGITS = 6
 KEYPOINT_COUNT = 11
+VISIBLE = 2
 ARCHIVE_ROOT = "cloudsat_yolo"
 COLAB_PATH = f"/content/{ARCHIVE_ROOT}"
 CHECK_DIR = ROOT / "results" / "figures" / "phase3_check"
@@ -46,8 +52,13 @@ CHECK_SEED = 3
 MAX_ROUND_TRIP_ERROR_PX = 0.002
 
 
+def yolo_flag(flag: int) -> int:
+    """Return the YOLO flag of a render label's flag: 2 if visible, otherwise 0."""
+    return VISIBLE if flag == VISIBLE else 0
+
+
 def to_yolo_line(record: dict, width: int = WIDTH, height: int = HEIGHT) -> str:
-    """Return the YOLO pose line of a label; absent keypoints are all zeros."""
+    """Return the YOLO pose line of a label; keypoints that are not visible are all zeros."""
     u_min, v_min, u_max, v_max = record["bbox_uv"]
     # Edges in continuous image coordinates, clipped to the image.
     left, right = np.clip([u_min + 0.5, u_max + 0.5], 0.0, width)
@@ -60,10 +71,10 @@ def to_yolo_line(record: dict, width: int = WIDTH, height: int = HEIGHT) -> str:
     ]
     fields = [str(CLASS_ID)] + [f"{value:.{DIGITS}f}" for value in values]
     for (u, v), flag in zip(record["keypoints_uv"], record["visibility"]):
-        if flag == 0:
+        if yolo_flag(flag) == 0:
             fields += [f"{0.0:.{DIGITS}f}", f"{0.0:.{DIGITS}f}", "0"]
         else:
-            fields += [f"{(u + 0.5) / width:.{DIGITS}f}", f"{(v + 0.5) / height:.{DIGITS}f}", str(flag)]
+            fields += [f"{(u + 0.5) / width:.{DIGITS}f}", f"{(v + 0.5) / height:.{DIGITS}f}", str(VISIBLE)]
     return " ".join(fields)
 
 
@@ -92,9 +103,10 @@ def from_yolo_line(line: str, width: int = WIDTH, height: int = HEIGHT) -> dict:
 def round_trip_error_px(record: dict, line: str) -> float:
     """Return the largest pixel difference between a label and its YOLO line."""
     decoded = from_yolo_line(line)
-    if decoded["visibility"] != record["visibility"]:
+    expected = [yolo_flag(flag) for flag in record["visibility"]]
+    if decoded["visibility"] != expected:
         return float("inf")
-    flags = np.array(record["visibility"]) > 0
+    flags = np.array(expected) > 0
     differences = [np.abs(np.subtract(decoded["bbox_uv"], record["bbox_uv"])).max()]
     if flags.any():
         keypoint_gap = np.subtract(decoded["keypoints_uv"], record["keypoints_uv"])[flags]
