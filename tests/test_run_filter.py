@@ -218,12 +218,47 @@ def test_tune_noise_returns_a_grid_point() -> None:
 
 def test_check_constants_detects_a_stale_value() -> None:
     tuned = {variant.key: variant for variant in rf.VARIANTS}
-    rf.check_constants(rf.RHO_10_HZ, rf.RHO_1_HZ, tuned)
+    rf.check_constants(rf.RHO_10_HZ, rf.RHO_1_HZ, rf.GM_TAU_S, rf.GM_FRACTION, tuned)
     with pytest.raises(ValueError, match="RHO_10_HZ"):
-        rf.check_constants(rf.RHO_10_HZ + 0.1, rf.RHO_1_HZ, tuned)
+        rf.check_constants(rf.RHO_10_HZ + 0.1, rf.RHO_1_HZ, rf.GM_TAU_S, rf.GM_FRACTION, tuned)
+    with pytest.raises(ValueError, match="GM_TAU_S"):
+        rf.check_constants(rf.RHO_10_HZ, rf.RHO_1_HZ, 2.0, rf.GM_FRACTION, tuned)
+    with pytest.raises(ValueError, match="GM_FRACTION"):
+        rf.check_constants(rf.RHO_10_HZ, rf.RHO_1_HZ, rf.GM_TAU_S, 0.8, tuned)
     stale = dict(tuned, baseline=rf.Variant("baseline", "b", None, 1, 1.0, 1.0))
     with pytest.raises(ValueError, match="baseline"):
-        rf.check_constants(rf.RHO_10_HZ, rf.RHO_1_HZ, stale)
+        rf.check_constants(rf.RHO_10_HZ, rf.RHO_1_HZ, rf.GM_TAU_S, rf.GM_FRACTION, stale)
+
+
+def test_correlation_time_interpolates_the_fall_to_one_over_e() -> None:
+    curve = np.exp(-0.1 * np.arange(1, 40) / 1.5)
+    assert rf.correlation_time(curve, 0.1) == pytest.approx(1.5, abs=0.01)
+    assert rf.correlation_time(np.array([0.1, 0.05]), 0.1) == pytest.approx(0.1)
+
+
+def test_acceptance_needs_both_conditions() -> None:
+    assert rf.accepted({"nees": 12.0, "attitude_rms": 3.0}, 3.5)
+    assert not rf.accepted({"nees": 8.0, "attitude_rms": 3.0}, 3.5)
+    assert not rf.accepted({"nees": 16.0, "attitude_rms": 3.0}, 3.5)
+    assert not rf.accepted({"nees": 12.0, "attitude_rms": 3.6}, 3.5)
+
+
+def test_gauss_markov_with_no_correlated_part_matches_the_plain_filter() -> None:
+    measurements, _ = synthetic(40)
+    plain = rf.run_filter(measurements, 1e-5, 1e-5)
+    gm = rf.run_gauss_markov(measurements, 1e-5, 1e-5, 1.3, 0.0)
+    assert gm.positions[-1] == pytest.approx(plain.positions[-1])
+    assert gm.covariances[-1] == pytest.approx(plain.covariances[-1])
+    assert gm.nis[10] == pytest.approx(plain.nis[10])
+
+
+def test_gauss_markov_run_coasts_through_gaps() -> None:
+    measurements, truth = synthetic(40, invalid=(0, 20))
+    run = rf.run_gauss_markov(measurements, 1e-5, 1e-5, 1.3, 0.4)
+    assert np.isnan(run.betas[0]).all()
+    assert not run.measured[20]
+    assert run.covariances.shape == (40, 12, 12)
+    assert not np.isnan(rf.state_errors(run, truth)[1:]).any()
 
 
 def test_the_runner_never_points_at_the_final_test() -> None:

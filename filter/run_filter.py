@@ -23,7 +23,7 @@ from numpy.typing import NDArray
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from filter import mekf  # noqa: E402
+from filter import mekf, mekf_gm  # noqa: E402
 from pose.calibrate_r import lag_one_correlation, read_covariance  # noqa: E402
 
 FloatArray = NDArray[np.float64]
@@ -46,6 +46,15 @@ DECIMATION_FRAMES = 10
 RHO_10_HZ = 0.920
 RHO_1_HZ = 0.475
 RHO_TOLERANCE = 0.005
+# The Gauss-Markov error, both from the raw PnP errors: the time for their correlation to fall to 1/e,
+# and their variance relative to R (raw mean NEES / 6). The rest of R stays as white noise.
+GM_TAU_S = 1.3
+GM_FRACTION = 0.4
+GM_TOLERANCE = (0.1, 0.02)
+# The acceptance test for the Gauss-Markov filter: mean NEES within this band, and attitude RMS no
+# worse than the 1 Hz variant.
+ACCEPTED_NEES = (9.0, 15.0)
+MAX_CORRELATION_LAG = 30
 ACF_MAX_LAG = 30
 GROSS_ATTITUDE_DEG = 10.0
 GROSS_TRANSLATION = 0.05
@@ -67,6 +76,8 @@ class Variant:
     every: int
     q_omega: float
     q_v: float
+    tau: float | None = None
+    fraction: float = 0.0
 
 
 BASELINE = Variant("baseline", "Baseline (10 Hz)", None, 1, 1e-4, 3e-5)
@@ -75,7 +86,12 @@ VARIANTS = (
     Variant("inflated", "R inflated (10 Hz)", RHO_10_HZ, 1, 3e-5, 1e-8),
     Variant("decimated", "1 Hz", None, DECIMATION_FRAMES, 3e-5, 1e-8),
     Variant("decimated_inflated", "1 Hz, R inflated", RHO_1_HZ, DECIMATION_FRAMES, 3e-5, 1e-8),
+    Variant("gauss_markov", "Gauss-Markov (10 Hz)", None, 1, 3e-5, 1e-8, GM_TAU_S, GM_FRACTION),
 )
+
+
+# The variant that goes to Phase 6: see docs/filter_eval.md.
+CHOSEN_KEY = "gauss_markov"
 
 
 @dataclass
@@ -158,18 +174,9 @@ def r_factor(variant: Variant) -> float:
     return 1.0 if variant.rho is None else inflation_factor(variant.rho)
 
 
-def run_filter(
-    measurements: Measurements,
-    q_omega: float,
-    q_v: float,
-    factor: float = 1.0,
-    every: int = 1,
-    offset: int = 0,
-    gate: float = mekf.GATE_99_6_DOF,
-) -> FilterRun:
-    """Run the filter over every frame, using valid measurements from every Nth frame, with R x factor."""
-    count = measurements.times.size
-    run = FilterRun(
+def empty_run(count: int) -> FilterRun:
+    """Return a run of NaN for a number of frames."""
+    return FilterRun(
         np.full((count, 4), np.nan),
         np.full((count, 3), np.nan),
         np.full((count, 3), np.nan),
@@ -181,6 +188,20 @@ def run_filter(
         np.zeros(count, dtype=bool),
         np.zeros(count, dtype=bool),
     )
+
+
+def run_filter(
+    measurements: Measurements,
+    q_omega: float,
+    q_v: float,
+    factor: float = 1.0,
+    every: int = 1,
+    offset: int = 0,
+    gate: float = mekf.GATE_99_6_DOF,
+) -> FilterRun:
+    """Run the filter over every frame, using valid measurements from every Nth frame, with R x factor."""
+    count = measurements.times.size
+    run = empty_run(count)
     usable = measurements.valid & decimation_mask(count, every, offset)
     state = None
     for i in range(count):
@@ -204,9 +225,39 @@ def run_filter(
     return run
 
 
-def run_variant(measurements: Measurements, variant: Variant, offset: int = 0) -> FilterRun:
+def run_gauss_markov(
+    measurements: Measurements, q_omega: float, q_v: float, tau: float, fraction: float, gate: float = mekf.GATE_99_6_DOF
+) -> FilterRun:
+    """Run the filter with the Gauss-Markov states; the run keeps the covariance of the 12 shared states."""
+    count = measurements.times.size
+    run = empty_run(count)
+    state, covariance = None, None
+    for i in range(count):
+        if state is None:
+            if not measurements.valid[i]:
+                continue
+            covariance = measurements.covariances[i]
+            state = mekf_gm.initialise(measurements.betas[i], measurements.positions[i], covariance, fraction)
+        else:
+            dt = float(measurements.times[i] - measurements.times[i - 1])
+            if measurements.valid[i]:
+                covariance = measurements.covariances[i]
+                step = mekf_gm.filter_step(state, dt, q_omega, q_v, tau, fraction, covariance, measurements.betas[i], measurements.positions[i], gate)
+            else:
+                step = mekf_gm.filter_step(state, dt, q_omega, q_v, tau, fraction, covariance)
+            state = step[0]
+            run.innovations[i], run.innovation_covariances[i], run.nis[i], run.measured[i], run.accepted[i] = step[1:]
+        run.betas[i], run.omegas[i] = state.beta, state.omega
+        run.positions[i], run.velocities[i] = state.r, state.v
+        run.covariances[i] = state.covariance[mekf_gm.BASE, mekf_gm.BASE]
+    return run
+
+
+def run_variant(measurements: Measurements, variant: Variant, offset: int = 0, gate: float = mekf.GATE_99_6_DOF) -> FilterRun:
     """Run the filter with a variant's settings."""
-    return run_filter(measurements, variant.q_omega, variant.q_v, r_factor(variant), variant.every, offset)
+    if variant.tau is not None:
+        return run_gauss_markov(measurements, variant.q_omega, variant.q_v, variant.tau, variant.fraction, gate)
+    return run_filter(measurements, variant.q_omega, variant.q_v, r_factor(variant), variant.every, offset, gate)
 
 
 def state_errors(run: FilterRun, truth: Truth) -> FloatArray:
@@ -365,6 +416,21 @@ def raw_summary(raw: FloatArray, measurements: Measurements, frames: BoolArray) 
     }
 
 
+def correlation_time(correlation: FloatArray, dt: float) -> float:
+    """Return the time at which a correlation curve from lag 1 first falls to 1/e, interpolating."""
+    target = np.exp(-1.0)
+    below = int(np.flatnonzero(correlation <= target)[0])
+    if below == 0:
+        return dt
+    step = (correlation[below - 1] - target) / (correlation[below - 1] - correlation[below])
+    return dt * (below + step)
+
+
+def accepted(summary: dict, limit_attitude: float) -> bool:
+    """Return whether the Gauss-Markov filter passes its acceptance test."""
+    return bool(ACCEPTED_NEES[0] <= summary["nees"] <= ACCEPTED_NEES[1] and summary["attitude_rms"] <= limit_attitude)
+
+
 def without_cross_terms(measurements: Measurements) -> Measurements:
     """Return the measurements with the attitude-position blocks of R set to zero."""
     covariances = measurements.covariances.copy()
@@ -373,10 +439,15 @@ def without_cross_terms(measurements: Measurements) -> Measurements:
     return replace(measurements, covariances=covariances)
 
 
-def check_constants(rho_10_hz: float, rho_1_hz: float, tuned: dict[str, Variant]) -> None:
+def check_constants(rho_10_hz: float, rho_1_hz: float, tau: float, fraction: float, tuned: dict[str, Variant]) -> None:
     """Raise if the constants at the top no longer match the tuning."""
-    for name, constant, measured in (("RHO_10_HZ", RHO_10_HZ, rho_10_hz), ("RHO_1_HZ", RHO_1_HZ, rho_1_hz)):
-        if abs(constant - measured) > RHO_TOLERANCE:
+    for name, constant, measured, tolerance in (
+        ("RHO_10_HZ", RHO_10_HZ, rho_10_hz, RHO_TOLERANCE),
+        ("RHO_1_HZ", RHO_1_HZ, rho_1_hz, RHO_TOLERANCE),
+        ("GM_TAU_S", GM_TAU_S, tau, GM_TOLERANCE[0]),
+        ("GM_FRACTION", GM_FRACTION, fraction, GM_TOLERANCE[1]),
+    ):
+        if abs(constant - measured) > tolerance:
             raise ValueError(f"{name} is {constant}, but the tuning sequence gives {measured:.3f}")
     for variant in VARIANTS:
         found = tuned[variant.key]
@@ -500,6 +571,7 @@ def variant_table(raw: dict, variants: tuple[Variant, ...], summaries: dict[str,
         settings(["Factor on R", "-", *(f"{r_factor(v):.2f}" for v in variants)]),
         settings(["q_omega (rad^2/s^3)", "-", *(f"{v.q_omega:g}" for v in variants)]),
         settings(["q_v (m^2/s^3)", "-", *(f"{v.q_v:g}" for v in variants)]),
+        settings(["Gauss-Markov tau (s), fraction of R", "-", *("-" if v.tau is None else f"{v.tau:g}, {v.fraction:g}" for v in variants)]),
         row("Attitude RMS (deg)", f"{raw['attitude_rms']:.2f}", lambda s: f"{s['attitude_rms']:.2f}"),
         row("Attitude median (deg)", f"{raw['attitude_median']:.2f}", lambda s: f"{s['attitude_median']:.2f}"),
         row("Attitude P95 (deg)", f"{raw['attitude_p95']:.2f}", lambda s: f"{s['attitude_p95']:.2f}"),
@@ -575,6 +647,34 @@ def report_tables(context: dict) -> list[str]:
     ]
     for name, summary in (("Full R", summaries["baseline"]), ("Cross terms dropped", context["no_cross"])):
         lines.append(f"| {name} | {summary['attitude_rms']:.2f} | {summary['position_rms']:.3f} | {summary['nees']:.2f} | {summary['nis']:.2f} |")
+    limit = summaries["decimated"]["attitude_rms"]
+    lines += [
+        "",
+        "### Acceptance test for the Gauss-Markov filter",
+        "",
+        f"Mean NEES within {ACCEPTED_NEES[0]:.0f} to {ACCEPTED_NEES[1]:.0f}, and attitude RMS at most {limit:.2f} deg, the 1 Hz figure. "
+        f"Measured tau {context['tau_measured']:.2f} s and fraction {context['fraction_measured']:.3f}.",
+        "",
+        "| tau (s) | Fraction of R | Attitude RMS (deg) | Position RMS (m) | Mean NEES | Mean NIS | Gate rejections | Passes |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for label, fraction, summary in context["sensitivity"]:
+        lines.append(
+            f"| {label} | {fraction} | {summary['attitude_rms']:.2f} | {summary['position_rms']:.3f} | {summary['nees']:.2f} "
+            f"| {summary['nis']:.2f} | {summary['rejected']} | {'yes' if accepted(summary, limit) else 'no'} |"
+        )
+    lines += [
+        "",
+        "The two halves of the statistics window:",
+        "",
+        "| Variant | Attitude RMS, 6-18 s | Attitude RMS, 18-30 s | Position RMS, 6-18 s | Position RMS, 18-30 s | Mean NEES, 6-18 s | Mean NEES, 18-30 s |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for label, first, second in context["halves"]:
+        lines.append(
+            f"| {label} | {first['attitude_rms']:.2f} | {second['attitude_rms']:.2f} | {first['position_rms']:.3f} "
+            f"| {second['position_rms']:.3f} | {first['nees']:.2f} | {second['nees']:.2f} |"
+        )
     low_q = context["low_q"]
     lines += [
         "",
@@ -630,12 +730,15 @@ def main() -> None:
     raw = measurement_errors(measurements, truth)
     frames = (measurements.times >= SETTLED_FROM_S) & measurements.valid
     correlation = {lag: lag_one_correlation(raw, lag) for lag in (1, 2, 5, 10, 20)}
+    curve = np.array([lag_one_correlation(raw, lag).mean() for lag in range(1, MAX_CORRELATION_LAG + 1)])
+    tau_measured = correlation_time(curve, float(measurements.times[1] - measurements.times[0]))
+    fraction_measured = raw_summary(raw, measurements, frames)["nees"] / mekf.MEASUREMENT_SIZE
 
     tuned, lowest = {}, {}
     for variant in VARIANTS:
         tuned[variant.key], lowest[variant.key] = tune_noise(measurements, truth, variant, frames)
         print(variant.key, tuned[variant.key].q_omega, tuned[variant.key].q_v, flush=True)
-    check_constants(float(correlation[1].mean()), float(correlation[10].mean()), tuned)
+    check_constants(float(correlation[1].mean()), float(correlation[10].mean()), tau_measured, fraction_measured, tuned)
 
     summaries = {}
     FIGURE_DIR.mkdir(parents=True, exist_ok=True)
@@ -650,7 +753,27 @@ def main() -> None:
     decimated = next(variant for variant in VARIANTS if variant.key == "decimated")
     raw_norm = np.rad2deg(np.linalg.norm(raw[:, :3], axis=1))
     relative = np.linalg.norm(raw[:, 3:], axis=1) / np.linalg.norm(truth.positions, axis=1)
+    chosen = next(variant for variant in VARIANTS if variant.key == "gauss_markov")
+    doubled = replace(measurements, covariances=2.0 * measurements.covariances)
+    sensitivity = [
+        (f"{tau:g}", f"{fraction:g}", summarise(run_gauss_markov(measurements, chosen.q_omega, chosen.q_v, tau, fraction), truth, frames))
+        for tau in (1.0, GM_TAU_S, 2.0)
+        for fraction in (0.3, GM_FRACTION, 0.5)
+    ]
+    sensitivity += [
+        (f"{tau:g}", "1 + 1 white (total 2 R)", summarise(run_gauss_markov(doubled, chosen.q_omega, chosen.q_v, tau, 0.5), truth, frames))
+        for tau in (GM_TAU_S, 2.0)
+    ]
+    early, late = frames & (measurements.times < 18.0), frames & (measurements.times >= 18.0)
+    halves = [
+        (variant.label, summarise(run_variant(measurements, variant), truth, early), summarise(run_variant(measurements, variant), truth, late))
+        for variant in (BASELINE, decimated, chosen)
+    ]
     context = {
+        "tau_measured": tau_measured,
+        "fraction_measured": fraction_measured,
+        "sensitivity": sensitivity,
+        "halves": halves,
         "measurements": measurements,
         "truth": truth,
         "frames": frames,
