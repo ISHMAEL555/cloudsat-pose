@@ -12,6 +12,7 @@ Run from the project root:
     setsid nohup .venv/bin/python train/train_local.py >> data/train.log 2>&1 < /dev/null &
 """
 
+import argparse
 import gc
 from collections.abc import Callable
 from pathlib import Path
@@ -99,13 +100,19 @@ def train_once(batch: int, data_yaml: Path, out_dir: Path = OUT_DIR, settings: d
 
 def main() -> None:
     """Check the GPU and the labels, write the local dataset file, and train."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--epochs", type=int, default=SETTINGS["epochs"])
+    parser.add_argument("--name", default=OUT_DIR.name, help="run folder under runs/pose/")
+    args = parser.parse_args()
     if not torch.cuda.is_available():
         raise RuntimeError("No CUDA GPU; training on the CPU would take far too long")
     check_labels(DATA_DIR)
     # The zip's dataset file points at Colab, so the local run has its own.
     data_yaml = DATA_DIR / "cloudsat_local.yaml"
     data_yaml.write_text(dataset_yaml(str(DATA_DIR)), encoding="utf-8")
-    train_with_fallback(lambda batch: train_once(batch, data_yaml))
+    out_dir = OUT_DIR.parent / args.name
+    settings = {**SETTINGS, "epochs": args.epochs}
+    train_with_fallback(lambda batch: train_once(batch, data_yaml, out_dir, settings))
     print("TRAINING DONE", flush=True)
 
 
