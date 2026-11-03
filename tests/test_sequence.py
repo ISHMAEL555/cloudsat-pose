@@ -75,6 +75,20 @@ def test_trajectory_is_seeded() -> None:
     assert first.positions == pytest.approx(second.positions)
 
 
+def test_trajectory_options_set_the_rate_and_the_range_drift() -> None:
+    trajectory = seq.sample_trajectory(np.random.default_rng(7), 50, np.deg2rad(9.0), -0.06)
+    assert np.linalg.norm(trajectory.omegas[0]) == pytest.approx(np.deg2rad(9.0))
+    assert len(trajectory.times) == 50
+    assert trajectory.positions[-1, 2] - trajectory.positions[0, 2] == pytest.approx(-0.06 * trajectory.times[-1])
+
+
+def test_trajectory_options_leave_the_other_draws_unchanged() -> None:
+    plain = seq.sample_trajectory(np.random.default_rng(8), frames=20)
+    given = seq.sample_trajectory(np.random.default_rng(8), 20, seq.TUMBLE_RATE_RAD_S, -0.06)
+    assert given.betas == pytest.approx(plain.betas)
+    assert given.positions[:, :2] == pytest.approx(plain.positions[:, :2])
+
+
 def test_stays_in_frame_accepts_a_centred_tumble_and_rejects_a_close_one() -> None:
     trajectory = seq.sample_trajectory(np.random.default_rng(2), frames=30)
     assert seq.stays_in_frame(trajectory, K, 640, 480, VERTICES, 2.0)

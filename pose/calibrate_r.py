@@ -147,9 +147,9 @@ def mean_nees_bound(frames: int) -> float:
     return float(1.96 * np.sqrt(2.0 * FULL_DOF / frames))
 
 
-def lag_one_correlation(errors: FloatArray) -> FloatArray:
-    """Return the correlation of each error component between consecutive frames; NaN marks a gap."""
-    first, second = errors[:-1], errors[1:]
+def lag_one_correlation(errors: FloatArray, lag: int = 1) -> FloatArray:
+    """Return the correlation of each error component at a lag in frames; NaN marks a gap."""
+    first, second = errors[:-lag], errors[lag:]
     keep = ~(np.isnan(first).any(axis=1) | np.isnan(second).any(axis=1))
     return np.array([np.corrcoef(first[keep, i], second[keep, i])[0, 1] for i in range(errors.shape[1])])
 
