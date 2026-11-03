@@ -30,9 +30,9 @@ ADAPTIVE = "adaptive"
 DEFAULT_MODE = ADAPTIVE
 DEFAULT_MIN_INLIERS = 6
 # The R calibration, fitted on the val split by pose/calibrate_r.py: see docs/pnp_eval.md.
-SIGMA_PX_PER_DIAGONAL = 0.01971
-ATTITUDE_SCALE = 1.104
-POSITION_SCALE = 0.813
+SIGMA_PX_PER_DIAGONAL = 0.01660
+ATTITUDE_SCALE = 1.087
+POSITION_SCALE = 0.804
 SAMPLE_SIZE = 5  # One more than EPnP's minimum, because four noisy points give poor hypotheses.
 MAX_ITERATIONS = 200
 RANSAC_CONFIDENCE = 0.999

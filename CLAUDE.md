@@ -25,7 +25,7 @@ Open-source only. Everything runs locally in WSL, including training on the RTX 
 ## Phases
 1. Model prep + keypoints_B.json
 2. render_dataset.py (5k train / 1k val) + render_sequence.py (60 s tumble, 10 Hz)
-3. to_yolo.py + train_local.py + pose/eval_keypoints.py (kpt_shape [11,3], fliplr=0, imgsz=640; add 0.5 px when normalising labels to YOLO)
+3. to_yolo.py + train_local.py + pose/eval_keypoints.py (kpt_shape [11,3], fliplr=0, imgsz=640; add 0.5 px when normalising labels to YOLO). Default weights: runs/pose/cloudsat_e100/weights/best.pt (docs/weights_comparison.md)
 4. pose/pnp_ransac.py (conf > 0.5, EPnP RANSAC with threshold max(5 px, 0.02 x bbox diagonal), >= 6 inliers, LM refine; chosen on val in docs/pnp_eval.md). R = sigma_px^2 (J^T J)^-1 with sigma_px = a x bbox diagonal and block scales, fitted on val by pose/calibrate_r.py; refit if the default weights change. Model keypoints are in YOLO's corner-origin pixels: subtract 0.5 px before comparing with labels or using K.
-5. filter/mekf.py + kf.py (chi-square gating, NEES/NIS). Input: data/sequence/pnp_meas.csv. Sequence errors are correlated in time (lag-1 about 0.95) and R is conservative there (NEES mean 1.7), see docs/pnp_eval.md.
+5. filter/mekf.py + kf.py (chi-square gating, NEES/NIS). Input: data/sequence/pnp_meas.csv. Sequence errors are correlated in time (lag-1 0.90 to 0.95) and R is conservative there (NEES mean 2.15), see docs/pnp_eval.md.
 6. run_sequence.py, plots, README (report accuracy separately for back-lit vs normal images)
