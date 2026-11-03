@@ -1,10 +1,20 @@
 # Filter evaluation
 
-**On the tuning sequence, the plain 10 Hz filter is overconfident, and no variant improves attitude
-over raw PnP.** The filter reduces position RMS by about 25% (0.173 m to 0.129 m) and adds omega and
-velocity estimates, but its attitude RMS of 3.29 deg is no better than the raw 3.18 deg. Using one
-measurement per second gives the most consistent filter (mean NEES 9.64 against 12), at a cost in
-attitude RMS (3.71 deg), and is the recommended variant. The choice is still open.
+**The Gauss-Markov filter at 10 Hz goes to Phase 6.** On the tuning sequence, the filter gives a
+consistent covariance, omega and velocity estimates, outlier rejection and coasting through gaps. It
+does not improve attitude over raw PnP, because attitude accuracy is limited by time-correlated keypoint
+errors.
+
+| Measure, on frames from 6 s | Raw PnP | Plain filter, 10 Hz | 1 Hz | **Gauss-Markov, 10 Hz (chosen)** |
+|---|---|---|---|---|
+| Attitude RMS | 3.18 deg | 3.29 deg | 3.71 deg | **3.34 deg** |
+| Position RMS | 0.173 m | 0.129 m | 0.119 m | **0.115 m** |
+| Omega RMS | - | 1.21 deg/s | 1.15 deg/s | **1.00 deg/s** |
+| Velocity RMS | - | 0.0224 m/s | 0.0152 m/s | **0.0169 m/s** |
+| Mean NEES (target 12) | - | 36.6 | 9.64 | **10.61** |
+
+One limit matters for Phase 6: **a gross first measurement locks the filter out for the whole run**, as
+described under the stress tests below.
 
 The filter has not been run on `data/sequence/`, which stays the final test for Phase 6.
 
@@ -33,6 +43,9 @@ The update uses the full 6 x 6 R, a 99% gate on the 6-dof NIS (16.81) and the Jo
 valid measurement, the filter only propagates. It starts from the first valid PnP pose with P0 taken
 from R, cross terms included, with sigma_omega = 20 deg/s and sigma_v = 1 m/s.
 
+`filter/mekf_gm.py` adds six states for the PnP error c, with z = pose + c + v and c' = -c / tau + w.
+The chosen settings are below.
+
 ### Convention check: no transform of R is needed
 
 The PnP dtheta and the filter's dalpha are the same error:
@@ -55,10 +68,11 @@ The filter measures the attitude error exactly, while `pose_error` in `pose/pnp_
 order. The difference is negligible here: raw mean NEES is 2.272 exact and 2.266 first order, over all
 solved frames.
 
-### The filter is correct on the noise it assumes
+### Both filters are correct on the noise they assume
 
-On simulated constant rates with white noise and the full R, mean NEES is within 1 of 12 and mean NIS
-within 0.2 of 6, over 40 runs. So the inconsistency below comes from the data, not from the filter.
+On simulated constant rates, each filter's mean NEES is within 1.5 of 12 and its mean NIS within 0.3 of
+6, the plain filter with white noise and the full R, and the Gauss-Markov filter with the correlated
+noise it models. So the inconsistency below comes from the data, not from the filters.
 
 ## Tuning rule
 
@@ -70,81 +84,197 @@ they no longer match.
 - **q_omega:** the baseline's 1e-4 fits the truth. The rate changes by 0.104 rad/s over the 30 s, and a
   random walk needs about 1.2e-4 to do the same.
 - **q_v:** the truth has no acceleration at all, so any q_v above zero only absorbs correlated PnP
-  error. The three variants other than the baseline reach the grid's floor of 1e-8 with the velocity
-  block still below 3, meaning they would be conservative on velocity at any q_v.
+  error. Every variant except the baseline reaches the grid's floor of 1e-8 with the velocity block
+  still below 3, meaning it would be conservative on velocity at any q_v.
 
 ## Baseline: what NEES and NIS show
 
-Overconfidence is clear, so step 3 was run. Mean NEES is 36.6 against 12, and the attitude and
-position blocks are 15.0 and 12.3 against 3. Yet mean NIS is low, at 0.95 against 6.
+Overconfidence is clear in the plain filter. Mean NEES is 36.6 against 12, and the attitude and position
+blocks are 15.0 and 12.3 against 3. Yet mean NIS is low, at 0.95 against 6.
 
-Both follow from the same cause. The PnP error has a lag-1 correlation of 0.92, a time constant of
-about 1.2 s, and the tumble makes the constant-omega model reliable only over a few seconds. So the
-filter cannot average this error away, and its estimate follows it. The innovation then shows only the
-fast part of the error, so NIS is small, while P shrinks as if the measurements were independent, so
-NEES is large. NIS alone would have suggested the opposite problem. R being about 2.6 times too large
-on this sequence (raw mean NEES 2.34 against 6) lowers NIS further.
-
-The whitened innovations confirm this: their lag-1 autocorrelation is 0.80, where white noise would
-stay within 0.11.
+Both follow from the same cause. The PnP error has a lag-1 correlation of 0.92, and falls to 1/e in
+about 1.2 s. The tumble makes the constant-omega model reliable only over a few seconds, so the filter
+cannot average this error away, and its estimate follows it. The innovation then shows only the fast
+part of the error, so NIS is small, while P shrinks as if the measurements were independent, so NEES is
+large. NIS alone would have suggested the opposite problem. R being about 2.6 times too large on this
+sequence (raw mean NEES 2.34 against 6) lowers NIS further.
 
 ## Variants
 
-The table and figures are below. All four use the same frames.
+The table and figures are below. All use the same frames.
 
 - **R inflated by (1 + rho) / (1 - rho) = 24, at 10 Hz:** NEES falls to 5.66, now on the conservative
-  side, with attitude and omega blocks close to 3. Attitude RMS rises to 4.06 deg, as the filter follows
-  the measurements more slowly. NIS falls to 0.11, so it no longer measures anything, and the gate is
-  effectively off: an outlier must be about 4.9 times larger to be rejected. The factor stacks on an R
-  that is already conservative here.
-- **1 Hz, plain R:** mean NEES is 9.64 and 77.9% of frames are within the 95% bounds. The attitude block
-  is still slightly high at 4.53, the omega block is 3.29, and the position and velocity blocks are
-  conservative at 2.08 and 1.07. Mean NIS is 2.06. The gate stays meaningful, and R needs no ad hoc
-  factor. It uses a tenth of the measurements. At 1 s the errors are still correlated (rho 0.475), and
-  the whitened innovations show it, with a lag-1 of 0.43.
-- **1 Hz, R inflated by 2.81:** similar to inflating at 10 Hz (NEES 5.67), with the highest attitude
-  RMS (4.31 deg). It offers no advantage over plain 1 Hz here. This combination was added to the two
-  variants requested, because rho at 1 s is not zero.
+  side. Attitude RMS rises to 4.06 deg. NIS falls to 0.11, and an outlier must be about 4.9 times larger
+  to be rejected, so the gate is effectively off.
+- **1 Hz, plain R:** mean NEES is 9.64, at the cost of attitude RMS (3.71 deg), and it uses a tenth of
+  the measurements. Its figures depend on which frames are kept: over the ten possible starts, attitude
+  RMS is 3.44 to 3.71 deg and position RMS 0.087 to 0.144 m.
+- **1 Hz, R inflated by 2.81:** similar to inflating at 10 Hz, with the highest attitude RMS (4.31 deg).
+- **Gauss-Markov, 10 Hz (chosen):** see the next section.
 
-**Recommendation: 1 Hz with the plain R**, as the most consistent variant that keeps the gate working.
-Its cost is attitude RMS, 3.71 deg against 3.29 deg for the baseline. If attitude accuracy matters
-more than a trustworthy covariance, the baseline is better, and raw PnP is at least as good for
-attitude alone.
+## The Gauss-Markov attempt
+
+The acceptance test was set before the attempt: mean NEES within 12 +/- 3 and attitude RMS no worse
+than the 1 Hz variant's 3.71 deg. **It passes, with mean NEES 10.61 and attitude RMS 3.34 deg**, and it
+also has the lowest position and omega RMS of all the variants. The attempt took well under the one
+hour allowed.
+
+| Setting | Value | Where it comes from |
+|---|---|---|
+| tau | 1.3 s | The time for the raw errors' correlation to fall to 1/e, measured at 1.24 s |
+| Correlated part of R | 0.4 R | The real error variance against R: raw mean NEES / 6 = 0.39 |
+| White part of R | 0.6 R | The rest, so the total stays the plain R |
+| q_omega, q_v | 3e-5, 1e-8 | The tuning rule above |
+
+Three things about these settings should be known:
+
+- **tau differs from the planned 2 s.** The planned value came from a rough reading of the correlation;
+  the measured value is about 1.3 s. A tau of 2 s with the same fraction also passes (NEES 9.43, attitude
+  3.47 deg).
+- **"Variance from R, plain R" is read as a split that keeps the total at R.** The other reading,
+  correlated R plus white R, makes the total 2 R. It fails (NEES 6.26, attitude 3.82 deg), and it failed
+  at every point of the q grid.
+- **The fraction was found after looking.** A first scan with a fraction of 0.5 and above barely passed.
+  Taking the fraction from the raw errors came from studying that scan, so it was not fixed in advance.
+  The same sequence chose it and tested it. The passing region is broad, though: 8 of the 9 nearby
+  settings of tau and fraction pass, in the sensitivity table below.
+
+Not everything is consistent. The mean of 10.61 hides an attitude block at 5.57 (slightly overconfident)
+against position and velocity blocks at 2.73 and 1.91. Mean NIS is low at 0.65, with only 9.6% of frames
+within its 95% bounds, because the white 0.6 R is larger than the real white noise. So NIS cannot serve
+as a live consistency monitor. The whitened innovations are still correlated (lag-1 0.60).
+
+## Stress tests
+
+### Gate test
+
+With about 3% gross measurements, half 180 degree flips and half 30 degrees off plus 1 m, **the gate
+catches every one, with no false alarms, and the RMS stays at its clean value.** Without the gate,
+attitude RMS more than doubles, to 7.74 deg. Below about 10 degrees, detection falls away (96% at 10 deg,
+23% at 5 deg), but those errors hardly change the RMS (3.36 deg against 3.34 deg with 5 deg errors). The
+1 Hz variant detects less at 10 deg (50%), since a second of coasting widens its S.
+
+### Limit: a gross first measurement
+
+The filter starts from the first valid measurement. If that one is gross, P0 is small around the wrong
+pose, the gate rejects everything after it, and **the filter never recovers**: attitude RMS is about 123
+deg. The 1.9% gross rate on val means this is not negligible for a single run. The filter has no re-start
+logic, and none was added here. A simple guard would restart it after a run of consecutive rejections.
+
+### Coasting
+
+Over gaps up to 5 s, all components stay within their 3 sigma bounds at the end of the gap, mean NEES
+stays near 11, and nothing is rejected when the measurements return. The state does degrade: attitude
+error at the end of the gap grows from 4.25 deg after 1 s to 9.16 deg after 5 s. So coasting is honest
+rather than accurate.
+
+### What limits attitude
+
+The test uses the true trajectory with synthetic noise of the real size. With white noise, the plain
+filter cuts attitude RMS from 3.37 deg to 0.86 deg. With noise correlated at rho 0.92, it reaches only
+2.67 deg, and the Gauss-Markov filter 2.26 deg. The motion model is the same in all of these, so
+correlation, not the constant-omega model, is what holds attitude back. The keypoint pixel errors have
+the same lag-1 correlation as the PnP errors (0.92), which points to the keypoints as the source.
+
+**Correlation does not explain everything.** On the real errors, the same filters reach 3.29 and 3.34
+deg, worse than the 2.67 and 2.26 deg on synthetic correlated noise. So the real errors hold something
+a single time constant does not capture, which has not been investigated.
 
 ## Cross terms of R
 
-The full R is kept as instructed, and the check below shows what it does on this data. With the cross
-terms dropped, attitude RMS is 3.14 deg at both q_v values, so q_v reaches attitude only through those
-terms. They help when q_v is near zero (2.99 deg against 3.14 deg), which fits a position held by the
-motion model letting a position innovation correct attitude. At the tuned baseline q_v they cost a
-little (3.29 deg against 3.14 deg), and they improve NEES slightly (36.6 against 38.9).
+The full R is kept as instructed, and the check below shows what it does on this data, for the plain
+filter. With the cross terms dropped, attitude RMS is 3.14 deg at both q_v values, so q_v reaches attitude
+only through those terms. They help when q_v is near zero (2.99 deg against 3.14 deg), which fits a
+position held by the motion model letting a position innovation correct attitude. At q_v = 3e-5 they cost
+a little (3.29 deg against 3.14 deg), and they improve NEES slightly (36.6 against 38.9).
 
 ## Limits of this evaluation
 
-- **One short sequence:** with errors correlated out to about 2 s, the 24 s of statistics hold roughly
-  12 independent stretches. A rough band on mean NEES is then 12 +/- 2.8, so differences between
-  variants smaller than that are not firm. The 95% bounds in the figures apply to single frames.
-- **The 1 Hz figures depend on which frames are kept:** over the ten possible starting frames, attitude
-  RMS is 3.44 to 3.71 deg and position RMS 0.087 to 0.144 m. Attitude stays worse than the baseline at
-  every start, but the baseline's position RMS (0.129 m) sits inside the 1 Hz range, so neither is
-  clearly better on position.
-- **The gate was not tested on real outliers:** the sequence has no gross PnP frames, and no variant
-  rejected anything at its tuned noise. Unit tests cover the gate. At a far too small q_omega (1e-7), the
-  filter rejected 93 measurements and reached about 12 deg RMS, so too little process noise can lock it
-  out.
+- **One short sequence:** with errors correlated out to about 2 s, the 24 s of statistics hold roughly 12
+  independent stretches. A rough band on mean NEES is then 12 +/- 2.8, so the gap between 1 Hz (9.64) and
+  Gauss-Markov (10.61) on NEES is not firm. Attitude RMS is 3.49 and 3.18 deg in the two halves, and NEES
+  9.20 and 12.03.
+- **The outliers are isolated and synthetic:** the sequence has no real gross PnP frames, and no variant
+  rejected anything on the clean data. Runs of consecutive gross frames were not tested.
 - **Normal lighting only:** like the final test, this sequence has no back-lit frames, and val showed
   those are where R is most underestimated.
-- **The correlation used truth:** rho was measured against truth on the tuning sequence, and is now a
-  fixed constant.
-- **The tuning rule is a choice:** it targets consistency. The grid's lowest attitude RMS is 2.98 deg, at
-  q_v near zero, which is still only 6% below raw PnP, and its NEES is far from consistent.
+- **The correlation used truth:** tau, the fraction and rho were measured against truth on the tuning
+  sequence, and are now fixed constants. The final test tumbles more slowly, so they may not carry over
+  exactly.
+- **The tuning rule is a choice:** it targets consistency. The grid's lowest attitude RMS is 2.98 deg,
+  still only 6% below raw PnP, and it is not consistent there.
 
-## Possible next steps
+## Stress test tables
 
-The filter's limit on attitude appears to be that omega follows Euler's equations and the PnP error is
-slow. Two changes target that directly, and neither has been tried: propagating with the approximate
-inertia in `blender/sequence.py`, and adding the correlated PnP error to the state as a first-order
-Markov process.
+<!-- Generated by filter/stress_filter.py: start. -->
+
+Gate test over 50 random sets of outliers. RMS is the median over the sets, for frames from 6 s. Outliers keep their frame's R and exclude the first measurement.
+
+| Variant | Outliers per run | Flips detected | 30 deg + 1 m detected | False alarms |
+|---|---|---|---|---|
+| Gauss-Markov (10 Hz) | 9 | 100.0% (227 of 227) | 100.0% (223 of 223) | 0.0% (0 of 14450) |
+| 1 Hz | 1 | 100.0% (25 of 25) | 100.0% (25 of 25) | 0.0% (0 of 1350) |
+| Baseline (10 Hz) | 9 | 100.0% (227 of 227) | 100.0% (223 of 223) | 0.0% (0 of 14450) |
+
+| Variant | Case | Attitude RMS (deg) | Omega RMS (deg/s) | Position RMS (m) | Velocity RMS (m/s) | Worst set: attitude RMS (deg) |
+|---|---|---|---|---|---|---|
+| Gauss-Markov (10 Hz) | No outliers | 3.34 | 1.00 | 0.115 | 0.0169 | 3.34 |
+| Gauss-Markov (10 Hz) | Gate on | 3.34 | 1.01 | 0.115 | 0.0169 | 3.36 |
+| Gauss-Markov (10 Hz) | Gate off | 7.74 | 2.57 | 0.135 | 0.0195 | 12.15 |
+| 1 Hz | No outliers | 3.71 | 1.15 | 0.119 | 0.0152 | 3.71 |
+| 1 Hz | Gate on | 3.74 | 1.16 | 0.121 | 0.0152 | 3.89 |
+| 1 Hz | Gate off | 12.93 | 2.70 | 0.185 | 0.0197 | 106.28 |
+| Baseline (10 Hz) | No outliers | 3.29 | 1.21 | 0.129 | 0.0224 | 3.29 |
+| Baseline (10 Hz) | Gate on | 3.30 | 1.20 | 0.128 | 0.0223 | 3.33 |
+| Baseline (10 Hz) | Gate off | 8.22 | 4.72 | 0.137 | 0.0271 | 12.03 |
+
+Detection by the size of an attitude-only error, over 20 random sets:
+
+| Variant | Error (deg) | Detected | Attitude RMS, gate on (deg) |
+|---|---|---|---|
+| Gauss-Markov (10 Hz) | 2 | 0.0% (0 of 180) | 3.34 |
+| Gauss-Markov (10 Hz) | 5 | 23.3% (42 of 180) | 3.36 |
+| Gauss-Markov (10 Hz) | 10 | 95.6% (172 of 180) | 3.35 |
+| Gauss-Markov (10 Hz) | 15 | 100.0% (180 of 180) | 3.35 |
+| Gauss-Markov (10 Hz) | 20 | 100.0% (180 of 180) | 3.35 |
+| 1 Hz | 2 | 0.0% (0 of 20) | 3.72 |
+| 1 Hz | 5 | 5.0% (1 of 20) | 3.81 |
+| 1 Hz | 10 | 50.0% (10 of 20) | 3.80 |
+| 1 Hz | 15 | 85.0% (17 of 20) | 3.75 |
+| 1 Hz | 20 | 95.0% (19 of 20) | 3.72 |
+
+A gross first measurement, which starts the filter, over 10 random errors (median):
+
+| Variant | First measurement | Later measurements rejected | Attitude RMS (deg) |
+|---|---|---|---|
+| Gauss-Markov (10 Hz) | 180 deg flip | 100% | 123.2 |
+| Gauss-Markov (10 Hz) | 30 deg + 1 m | 100% | 121.5 |
+| 1 Hz | 180 deg flip | 96% | 123.7 |
+| 1 Hz | 30 deg + 1 m | 96% | 122.9 |
+
+Coasting: each window starts at one of 8 to 24 s, every 2 s. Values are at the window's last frame.
+
+| Variant | Gap (s) | Cases | Attitude error RMS (deg) | Largest (deg) | Omega error RMS (deg/s) | Position error RMS (m) | Components within 3 sigma | Mean NEES | Growth of attitude sigma | Rejected in the next 1 s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Gauss-Markov (10 Hz) | 1 | 9 | 4.25 | 5.86 | 1.20 | 0.127 | 100% | 11.6 | x1.3 | 0 |
+| Gauss-Markov (10 Hz) | 2 | 9 | 5.21 | 6.88 | 1.39 | 0.144 | 100% | 11.1 | x1.7 | 0 |
+| Gauss-Markov (10 Hz) | 5 | 9 | 9.16 | 10.40 | 1.99 | 0.196 | 100% | 10.8 | x3.1 | 0 |
+| 1 Hz | 1 | 9 | 4.79 | 6.02 | 1.36 | 0.127 | 100% | 9.3 | x1.3 | 0 |
+| 1 Hz | 2 | 9 | 5.87 | 7.08 | 1.55 | 0.142 | 100% | 9.1 | x1.6 | 0 |
+| 1 Hz | 5 | 9 | 10.15 | 11.43 | 2.16 | 0.188 | 100% | 9.3 | x2.8 | 0 |
+
+What limits attitude: synthetic noise on the true trajectory, covariance 0.4 R (the real size), mean of 20 runs.
+
+| Noise | Filter | Raw attitude RMS (deg) | Filtered attitude RMS (deg) | Filtered position RMS (m) | Mean NEES |
+|---|---|---|---|---|---|
+| Correlated (rho 0.92) | Baseline (10 Hz) | 3.26 | 2.67 | 0.150 | 33.25 |
+| Correlated (rho 0.92) | Gauss-Markov (10 Hz) | 3.26 | 2.26 | 0.136 | 9.06 |
+| White | Baseline (10 Hz) | 3.37 | 0.86 | 0.036 | 2.72 |
+| White | Gauss-Markov (10 Hz) | 3.37 | 1.28 | 0.041 | 2.04 |
+
+Keypoint pixel errors: lag-1 correlation 0.92 on average over 20 coordinates seen often enough, from 0.71 to 0.97.
+
+<!-- Generated by filter/stress_filter.py: end. -->
 
 <!-- Generated by filter/run_filter.py below this line. -->
 
@@ -175,35 +305,36 @@ All statistics cover frames from 6 s where the PnP solved, 240 of 300, so every 
 
 ### Raw PnP against the filter, and the variants
 
-| Measure | Raw PnP | Baseline (10 Hz) | R inflated (10 Hz) | 1 Hz | 1 Hz, R inflated |
-|---|---|---|---|---|---|
-| Factor on R | - | 1.00 | 24.00 | 1.00 | 2.81 |
-| q_omega (rad^2/s^3) | - | 0.0001 | 3e-05 | 3e-05 | 3e-05 |
-| q_v (m^2/s^3) | - | 3e-05 | 1e-08 | 1e-08 | 1e-08 |
-| Attitude RMS (deg) | 3.18 | 3.29 | 4.06 | 3.71 | 4.31 |
-| Attitude median (deg) | 2.95 | 3.19 | 4.08 | 3.45 | 4.10 |
-| Attitude P95 (deg) | 5.03 | 5.07 | 5.34 | 5.24 | 5.86 |
-| Omega RMS (deg/s) | - | 1.21 | 1.26 | 1.15 | 1.32 |
-| Position RMS (m) | 0.173 | 0.129 | 0.127 | 0.119 | 0.129 |
-| Position median (m) | 0.135 | 0.114 | 0.126 | 0.111 | 0.123 |
-| Position P95 (m) | 0.294 | 0.207 | 0.175 | 0.169 | 0.182 |
-| Velocity RMS (m/s) | - | 0.0224 | 0.0169 | 0.0152 | 0.0154 |
-| Mean NEES (12 dof; raw: 6 dof) | 2.34 | 36.59 | 5.66 | 9.64 | 5.67 |
-| Median NEES (chi-square(12): 11.34) | 1.82 | 27.68 | 5.44 | 8.02 | 5.83 |
-| NEES within 95% bounds | - | 33.8% | 62.9% | 77.9% | 62.5% |
-| Attitude block NEES (3 dof) | - | 14.96 | 2.74 | 4.53 | 2.68 |
-| Omega block NEES (3 dof) | - | 2.81 | 3.12 | 3.29 | 3.22 |
-| Position block NEES (3 dof) | - | 12.26 | 0.99 | 2.08 | 0.77 |
-| Velocity block NEES (3 dof) | - | 3.41 | 0.64 | 1.07 | 0.46 |
-| Mean NIS (6 dof) | - | 0.95 | 0.11 | 2.06 | 0.95 |
-| Median NIS (chi-square(6): 5.35) | - | 0.81 | 0.09 | 1.70 | 0.71 |
-| NIS within 95% bounds | - | 20.8% | 0.0% | 66.7% | 25.0% |
-| Measurements used / offered | - | 298 / 298 | 298 / 298 | 28 / 28 | 28 / 28 |
-| Gate rejections | - | 0 | 0 | 0 | 0 |
-| NIS lag-1 autocorrelation | - | 0.44 (white: within 0.11) | 0.79 (white: within 0.11) | -0.03 (white: within 0.37) | 0.21 (white: within 0.37) |
-| Whitened innovation lag-1 | - | 0.80 | 0.90 | 0.43 | 0.48 |
+| Measure | Raw PnP | Baseline (10 Hz) | R inflated (10 Hz) | 1 Hz | 1 Hz, R inflated | Gauss-Markov (10 Hz) |
+|---|---|---|---|---|---|---|
+| Factor on R | - | 1.00 | 24.00 | 1.00 | 2.81 | 1.00 |
+| q_omega (rad^2/s^3) | - | 0.0001 | 3e-05 | 3e-05 | 3e-05 | 3e-05 |
+| q_v (m^2/s^3) | - | 3e-05 | 1e-08 | 1e-08 | 1e-08 | 1e-08 |
+| Gauss-Markov tau (s), fraction of R | - | - | - | - | - | 1.3, 0.4 |
+| Attitude RMS (deg) | 3.18 | 3.29 | 4.06 | 3.71 | 4.31 | 3.34 |
+| Attitude median (deg) | 2.95 | 3.19 | 4.08 | 3.45 | 4.10 | 3.18 |
+| Attitude P95 (deg) | 5.03 | 5.07 | 5.34 | 5.24 | 5.86 | 4.86 |
+| Omega RMS (deg/s) | - | 1.21 | 1.26 | 1.15 | 1.32 | 1.00 |
+| Position RMS (m) | 0.173 | 0.129 | 0.127 | 0.119 | 0.129 | 0.115 |
+| Position median (m) | 0.135 | 0.114 | 0.126 | 0.111 | 0.123 | 0.111 |
+| Position P95 (m) | 0.294 | 0.207 | 0.175 | 0.169 | 0.182 | 0.162 |
+| Velocity RMS (m/s) | - | 0.0224 | 0.0169 | 0.0152 | 0.0154 | 0.0169 |
+| Mean NEES (12 dof; raw: 6 dof) | 2.34 | 36.59 | 5.66 | 9.64 | 5.67 | 10.61 |
+| Median NEES (chi-square(12): 11.34) | 1.82 | 27.68 | 5.44 | 8.02 | 5.83 | 8.45 |
+| NEES within 95% bounds | - | 33.8% | 62.9% | 77.9% | 62.5% | 88.3% |
+| Attitude block NEES (3 dof) | - | 14.96 | 2.74 | 4.53 | 2.68 | 5.57 |
+| Omega block NEES (3 dof) | - | 2.81 | 3.12 | 3.29 | 3.22 | 3.16 |
+| Position block NEES (3 dof) | - | 12.26 | 0.99 | 2.08 | 0.77 | 2.73 |
+| Velocity block NEES (3 dof) | - | 3.41 | 0.64 | 1.07 | 0.46 | 1.91 |
+| Mean NIS (6 dof) | - | 0.95 | 0.11 | 2.06 | 0.95 | 0.65 |
+| Median NIS (chi-square(6): 5.35) | - | 0.81 | 0.09 | 1.70 | 0.71 | 0.50 |
+| NIS within 95% bounds | - | 20.8% | 0.0% | 66.7% | 25.0% | 9.6% |
+| Measurements used / offered | - | 298 / 298 | 298 / 298 | 28 / 28 | 28 / 28 | 298 / 298 |
+| Gate rejections | - | 0 | 0 | 0 | 0 | 0 |
+| NIS lag-1 autocorrelation | - | 0.44 (white: within 0.11) | 0.79 (white: within 0.11) | -0.03 (white: within 0.37) | 0.21 (white: within 0.37) | 0.30 (white: within 0.11) |
+| Whitened innovation lag-1 | - | 0.80 | 0.90 | 0.43 | 0.48 | 0.60 |
 
-The whole grid's lowest attitude RMS, whatever its consistency: Baseline (10 Hz) 2.98 deg; R inflated (10 Hz) 2.98 deg; 1 Hz 3.27 deg; 1 Hz, R inflated 3.27 deg. Raw PnP: 3.18 deg.
+The whole grid's lowest attitude RMS, whatever its consistency: Baseline (10 Hz) 2.98 deg; R inflated (10 Hz) 2.98 deg; 1 Hz 3.27 deg; 1 Hz, R inflated 3.27 deg; Gauss-Markov (10 Hz) 2.98 deg. Raw PnP: 3.18 deg.
 
 ### Cross terms of R
 
@@ -211,6 +342,32 @@ The whole grid's lowest attitude RMS, whatever its consistency: Baseline (10 Hz)
 |---|---|---|---|---|
 | Full R | 3.29 | 0.129 | 36.59 | 0.95 |
 | Cross terms dropped | 3.14 | 0.131 | 38.90 | 0.95 |
+
+### Acceptance test for the Gauss-Markov filter
+
+Mean NEES within 9 to 15, and attitude RMS at most 3.71 deg, the 1 Hz figure. Measured tau 1.24 s and fraction 0.390.
+
+| tau (s) | Fraction of R | Attitude RMS (deg) | Position RMS (m) | Mean NEES | Mean NIS | Gate rejections | Passes |
+|---|---|---|---|---|---|---|---|
+| 1 | 0.3 | 3.20 | 0.113 | 13.93 | 0.67 | 0 | yes |
+| 1 | 0.4 | 3.26 | 0.113 | 11.75 | 0.63 | 0 | yes |
+| 1 | 0.5 | 3.33 | 0.114 | 10.33 | 0.61 | 0 | yes |
+| 1.3 | 0.3 | 3.26 | 0.114 | 12.55 | 0.68 | 0 | yes |
+| 1.3 | 0.4 | 3.34 | 0.115 | 10.61 | 0.65 | 0 | yes |
+| 1.3 | 0.5 | 3.41 | 0.116 | 9.36 | 0.64 | 0 | yes |
+| 2 | 0.3 | 3.37 | 0.118 | 11.07 | 0.74 | 0 | yes |
+| 2 | 0.4 | 3.47 | 0.120 | 9.43 | 0.71 | 0 | yes |
+| 2 | 0.5 | 3.55 | 0.122 | 8.38 | 0.70 | 0 | no |
+| 1.3 | 1 + 1 white (total 2 R) | 3.82 | 0.122 | 6.26 | 0.34 | 0 | no |
+| 2 | 1 + 1 white (total 2 R) | 4.00 | 0.131 | 5.78 | 0.37 | 0 | no |
+
+The two halves of the statistics window:
+
+| Variant | Attitude RMS, 6-18 s | Attitude RMS, 18-30 s | Position RMS, 6-18 s | Position RMS, 18-30 s | Mean NEES, 6-18 s | Mean NEES, 18-30 s |
+|---|---|---|---|---|---|---|
+| Baseline (10 Hz) | 3.28 | 3.31 | 0.116 | 0.140 | 36.12 | 37.07 |
+| 1 Hz | 3.63 | 3.79 | 0.103 | 0.133 | 6.78 | 12.49 |
+| Gauss-Markov (10 Hz) | 3.49 | 3.18 | 0.091 | 0.135 | 9.20 | 12.03 |
 
 With a near-zero q_v (1e-08), where position is held by the motion model, so a position innovation can inform attitude:
 
@@ -260,3 +417,9 @@ Grid: q_omega 1e-06, 3e-06, 1e-05, 3e-05, 0.0001, 0.0003, 0.001; q_v 1e-08, 1e-0
 ![1 Hz, R inflated: errors with 3 sigma bounds](../results/figures/phase5/decimated_inflated_errors.png)
 
 ![1 Hz, R inflated: NEES, NIS and autocorrelation of the NIS](../results/figures/phase5/decimated_inflated_consistency.png)
+
+**Gauss-Markov (10 Hz)**
+
+![Gauss-Markov (10 Hz): errors with 3 sigma bounds](../results/figures/phase5/gauss_markov_errors.png)
+
+![Gauss-Markov (10 Hz): NEES, NIS and autocorrelation of the NIS](../results/figures/phase5/gauss_markov_consistency.png)
