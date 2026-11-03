@@ -16,7 +16,8 @@ errors.
 A guard now protects the start and restarts the filter after a lock-out. One limit remains: a fault with
 the same error for more than 2 s gets adopted, as described under the stress tests below.
 
-The filter has not been run on `data/sequence/`, which stays the final test for Phase 6.
+All of this is on the tuning sequence. The one run on the final sequence is in `docs/final_results.md`: there, at a
+slower tumble, the filter does improve attitude over raw PnP (1.84 deg against 2.27 deg).
 
 ## Tuning sequence
 
@@ -174,14 +175,14 @@ The results, on the tuning sequence (tables below):
 | Gross first frame | 0.2 s | 3.33 deg | 124.71 deg |
 | First 3 frames, same error | 2.7 s | 3.37 deg | 132.91 deg |
 | Run of 5, either kind | 0 s | 3.34 deg | 3.34 deg |
-| Run of 15, either kind | 0 s | 3.36 deg | 3.37 deg |
+| Run of 15, either kind | 0 s | 3.37 deg | 3.37 deg |
 | Run of 30, errors drawn apart | 0 s, worst 1.5 s | 3.73 deg | 3.54 deg |
 | Run of 30, same error | 2.2 s, worst 3.8 s | 11.42 deg | 3.54 deg |
 | 3% random | - | 3.34 deg | 3.34 deg |
 
 **N is 20 (2 s), not the starting 10.** With N = 10, a 15-frame fault with one same error triggers a
-restart in the middle of the fault, and the filter adopts the wrong pose: attitude RMS 8.26 deg, against
-3.36 deg with N = 20. The cost is a slower escape from a real lock-out, 2.7 s against 1.9 s. The lengths
+restart in the middle of the fault, and the filter adopts the wrong pose: attitude RMS 8.46 deg, against
+3.37 deg with N = 20. The cost is a slower escape from a real lock-out, 2.7 s against 1.9 s. The lengths
 tested influenced this choice, so it is only as good as they are representative; no real fault lengths are
 available.
 
