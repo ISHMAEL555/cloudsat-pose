@@ -184,16 +184,17 @@
     },
     {
       "id": 10,
-      "name": "horn_tip",
+      "name": "horn_mouth_centre",
       "part": "horn_antenna",
       "p_B": [
-        1.24713,
-        0.030046,
-        0.289853
+        1.165169,
+        0.111371,
+        0.364809
       ],
       "source": {
         "object": "BUS",
-        "vertex_index": 1754
+        "circle_fit_vertices": 42,
+        "radius_m": 0.1342
       }
     },
     {
