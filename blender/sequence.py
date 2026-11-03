@@ -69,7 +69,9 @@ def relative_positions(r0: FloatArray, velocity: FloatArray, times: FloatArray) 
     return r0 + np.outer(times, velocity)
 
 
-def sample_tumble_rate(rng: np.random.Generator, inertia: FloatArray) -> FloatArray:
+def sample_tumble_rate(
+    rng: np.random.Generator, inertia: FloatArray, rate_rad_s: float = TUMBLE_RATE_RAD_S
+) -> FloatArray:
     """Draw an initial omega away from every principal axis, so the motion is a real tumble.
 
     Spin close to a principal axis stays a nearly steady, periodic rotation.
@@ -78,19 +80,29 @@ def sample_tumble_rate(rng: np.random.Generator, inertia: FloatArray) -> FloatAr
     while True:
         direction = random_unit_vector(rng)
         if np.abs(direction @ axes).max() <= MAX_PRINCIPAL_ALIGNMENT:
-            return TUMBLE_RATE_RAD_S * direction
+            return rate_rad_s * direction
 
 
-def sample_trajectory(rng: np.random.Generator, frames: int = FRAMES) -> Trajectory:
-    """Draw a tumble with a random start and a slow drift about the nominal range."""
+def sample_trajectory(
+    rng: np.random.Generator,
+    frames: int = FRAMES,
+    tumble_rate_rad_s: float = TUMBLE_RATE_RAD_S,
+    range_rate_m_s: float | None = None,
+) -> Trajectory:
+    """Draw a tumble with a random start and a slow drift about the nominal range.
+
+    A given range rate replaces the drawn z drift, and the draws stay in the same order.
+    """
     times = np.arange(frames) / FRAME_RATE_HZ
-    omega0 = sample_tumble_rate(rng, approximate_inertia())
+    omega0 = sample_tumble_rate(rng, approximate_inertia(), tumble_rate_rad_s)
     betas, omegas = propagate_attitude(
         random_beta(rng), omega0, approximate_inertia(), 1.0 / FRAME_RATE_HZ, frames
     )
     offset = rng.uniform(-MAX_OFFSET_M, MAX_OFFSET_M, 2)
     r0 = np.array([offset[0], offset[1], RANGE_M])
     velocity = rng.uniform(-MAX_DRIFT_SPEED_M_S, MAX_DRIFT_SPEED_M_S, 3)
+    if range_rate_m_s is not None:
+        velocity[2] = range_rate_m_s
     return Trajectory(times, betas, omegas, relative_positions(r0, velocity, times))
 
 

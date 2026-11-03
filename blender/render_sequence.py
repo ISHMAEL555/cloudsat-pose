@@ -4,6 +4,10 @@ The chaser does not rotate, so the star field and sun stay fixed for the whole s
 Only the sensor noise and blur change per frame. Existing frames are skipped.
 
 Run from the project root: .venv/bin/python blender/render_sequence.py
+
+The Phase 5 tuning sequence, kept apart from the final test in data/sequence/:
+    .venv/bin/python blender/render_sequence.py --out sequence_tune --seed 20261 \\
+        --duration 30 --tumble-deg-s 9 --range-rate -0.06
 """
 
 import argparse
@@ -39,7 +43,15 @@ from render_dataset import (
 )
 from sampling import FRAME_MARGIN_PX
 from scene import KEYPOINTS_PATH, bus_origin, load_model, world_vertices
-from sequence import FRAMES, sample_fixed_sun, sample_trajectory, stays_in_frame, write_truth
+from sequence import (
+    DURATION_S,
+    FRAME_RATE_HZ,
+    TUMBLE_RATE_RAD_S,
+    sample_fixed_sun,
+    sample_trajectory,
+    stays_in_frame,
+    write_truth,
+)
 
 SEED = 20260
 RENDER_SAMPLES = 16
@@ -58,9 +70,15 @@ def static_star_field(rng: np.random.Generator) -> np.ndarray:
 def main() -> None:
     """Write the truth table, then render the frames that do not exist yet."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--frames", type=int, default=FRAMES, help="Render only the first N frames")
+    parser.add_argument("--frames", type=int, default=None, help="Render only the first N frames")
     parser.add_argument("--out", default="sequence", help="Folder under data/")
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--duration", type=float, default=DURATION_S, help="Length of the sequence in seconds")
+    parser.add_argument("--tumble-deg-s", type=float, default=np.rad2deg(TUMBLE_RATE_RAD_S))
+    parser.add_argument("--range-rate", type=float, default=None, help="z drift in m/s; drawn if not given")
     args = parser.parse_args()
+    total_frames = int(args.duration * FRAME_RATE_HZ)
+    frames_to_render = total_frames if args.frames is None else args.frames
 
     out_dir = DATA_DIR / args.out
     images_dir = out_dir / "images"
@@ -77,9 +95,9 @@ def main() -> None:
     keypoints_blender = from_b(keypoints_b, origin)
     k = intrinsics_from_blender(LENS_MM, SENSOR_WIDTH_MM, WIDTH, HEIGHT)
 
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(args.seed)
     for _ in range(MAX_TRAJECTORY_TRIES):
-        trajectory = sample_trajectory(rng)
+        trajectory = sample_trajectory(rng, total_frames, np.deg2rad(args.tumble_deg_s), args.range_rate)
         if stays_in_frame(trajectory, k, WIDTH, HEIGHT, vertices_b, FRAME_MARGIN_PX):
             break
     else:
@@ -93,7 +111,7 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory() as temporary_dir, labels_path.open("a", encoding="utf-8") as labels_file:
         temporary = Path(temporary_dir) / "render.png"
-        for frame in range(args.frames):
+        for frame in range(frames_to_render):
             name = f"{frame:06d}.png"
             image_path = images_dir / name
             if image_path.exists() and name in labels:
@@ -108,7 +126,7 @@ def main() -> None:
             if not image_path.exists():
                 scene.cycles.seed = frame
                 rgba = render_rgba(scene, temporary)
-                noise_rng = np.random.default_rng([SEED, frame])
+                noise_rng = np.random.default_rng([args.seed, frame])
                 write_image(apply_sensor_effects(composite(rgba, background), noise_rng), image_path)
 
             if name not in labels:
@@ -129,8 +147,8 @@ def main() -> None:
                 labels[name] = record
 
             if (frame + 1) % LOG_EVERY == 0:
-                print(f"{frame + 1}/{args.frames}", flush=True)
-    print(f"Saved {args.frames} frames and truth.csv to {out_dir}", flush=True)
+                print(f"{frame + 1}/{frames_to_render}", flush=True)
+    print(f"Saved {frames_to_render} frames and truth.csv to {out_dir}", flush=True)
 
 
 if __name__ == "__main__":
