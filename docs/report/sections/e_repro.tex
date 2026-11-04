@@ -1,0 +1,51 @@
+\section{Reproducibility and repository map}
+\label{app:repro}
+
+\Cref{tab:repo} gives the repository layout. The automated tests number 326 in 22 files, with the largest being \repofile{test_pnp_ransac.py} (62), \repofile{test_run_filter.py} (28) and \repofile{test_mekf.py} (26). Images, weights and caches are not in the repository. The repository has no configured remote at this baseline. Versions: Ultralytics 8.4.198, PyTorch 2.15.0, NumPy 1.26.4, Blender (bpy) 5.0.1.
+
+\begin{table}[tbp]
+\centering
+\caption{Repository map.}
+\label{tab:repo}
+\small
+\begin{tabularx}{\linewidth}{@{}l L@{}}
+\toprule
+Path & Content \\
+\midrule
+\repofile{blender/} & Model inspection, keypoint selection, dataset and sequence renderers. \\
+\repofile{train/} & Conversion to YOLO labels, local training, Colab notebook. \\
+\repofile{pose/} & Attitude, camera and dynamics maths; PnP; evaluations; calibration of $R$. \\
+\repofile{filter/} & \repofile{mekf.py}, \repofile{mekf_gm.py}, \repofile{guard.py}, \repofile{run_filter.py}, \repofile{stress_filter.py}. \\
+\repofile{configs/final.yaml} & The frozen settings (\cref{app:config}). \\
+\repofile{run_sequence.py}, \repofile{timing.py} & The final run and its timing. \\
+\repofile{walkthrough.py} & The walkthrough figure. \\
+\repofile{tests/} & 326 tests in 22 files. \\
+\repofile{docs/} & Source reports RD-1 to RD-5. \\
+\repofile{docs/report/} & This report, \repofile{make_figures.py} and \repofile{check_numbers.py}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+
+Reproduction, from the project root in WSL Ubuntu with Python 3.11:
+\begin{lstlisting}[language=bash]
+python3.11 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pytest -q
+.venv/bin/python blender/render_dataset.py --split train --count 5000
+.venv/bin/python blender/render_dataset.py --split val --count 1000
+.venv/bin/python blender/render_sequence.py
+.venv/bin/python blender/render_sequence.py --out sequence_tune --seed 20261 \
+    --duration 30 --tumble-deg-s 9 --range-rate -0.06
+.venv/bin/python train/to_yolo.py
+.venv/bin/python train/train_local.py --epochs 100 --name cloudsat_e100
+.venv/bin/python pose/eval_keypoints.py
+export OPENBLAS_NUM_THREADS=1
+.venv/bin/python pose/eval_pnp.py && .venv/bin/python pose/calibrate_r.py
+.venv/bin/python pose/make_measurements.py --split sequence_tune
+.venv/bin/python filter/run_filter.py && .venv/bin/python filter/stress_filter.py
+.venv/bin/python run_sequence.py && .venv/bin/python timing.py
+.venv/bin/python docs/report/make_figures.py
+cd docs/report && latexmk -pdf report.tex
+\end{lstlisting}
+A retrained model has a different hash, so the frozen value would need updating, and the numbers would differ.
+\FloatBarrier

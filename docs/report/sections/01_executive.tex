@@ -1,0 +1,44 @@
+\section{Executive summary}
+\label{sec:executive}
+
+\textbf{Purpose.} This report records the design and verification of a pipeline that estimates the pose of a non-cooperative spacecraft from a monocular camera, using CloudSat as the target. It states which requirements the design meets, on what evidence, and where the evidence stops.
+
+\textbf{Architecture.} YOLOv8n-pose finds 11 keypoints. EPnP inside RANSAC, with Levenberg-Marquardt refinement, gives a pose and a calibrated covariance. An 18-state multiplicative filter with Gauss-Markov states for the PnP error tracks attitude, angular rate, position and velocity at \SI{10}{Hz}, behind a chi-square gate and a start-up and restart guard.
+
+\textbf{Compliance.} \Cref{tab:exec-compliance} summarises the result on the 60 s test sequence, with the full matrix in \cref{sec:compliance}. Of 10 requirement lines, 6 are compliant, 3 partially compliant and 1 non-compliant.
+
+\begin{table}[tbp]
+\centering
+\caption{Compliance summary.}
+\label{tab:exec-compliance}
+\small
+\begin{tabularx}{\linewidth}{@{}l L l l@{}}
+\toprule
+ID & Requirement & Result & Status \\
+\midrule
+REQ-PE-001 & Keypoint error below 5 px & Mean 2.52 px, P95 6.51 px & Partial \\
+REQ-PE-002 & Attitude error below 5 deg & RMS 1.84 deg, largest 3.52 deg & Compliant \\
+REQ-PE-003 & Position error below 2\% of range & RMS 0.73\%, largest 1.75\% & Compliant \\
+REQ-PE-004a & Filter at least 30\% better than raw PnP, attitude & 19.3\% & Non-compliant \\
+REQ-PE-004b & Filter at least 30\% better than raw PnP, position & 41.2\% & Compliant \\
+REQ-PE-005 & Consistent covariance & Mean NEES 8.15, 93.8\% within bounds & Partial \\
+REQ-PE-006 & Availability & Every frame after start-up & Compliant \\
+REQ-PE-007 & Outlier rejection & 448 of 448, no false alarms (injected) & Compliant \\
+REQ-PE-008 & Recovery from faults & Fails to protect beyond 2 s of one same error & Partial \\
+REQ-PE-009 & Latency below the 100 ms frame period & 16.49 ms GPU, 40.36 ms CPU & Compliant \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Key findings.}
+\begin{itemize}
+\item The filter meets the position improvement target but not the attitude one. On the test sequence it improves attitude RMS by 19.3\%; on the faster tuning sequence it does not improve attitude at all.
+\item Attitude accuracy is limited mainly by time-correlated keypoint errors, with a lag-1 correlation of about 0.92. With white noise of the same size, the plain filter would reach 0.86 deg rather than 2.67 deg.
+\item Modelling that correlation brought mean NEES on the tuning sequence from 36.59 to 10.61. Mean NIS remains far too low to serve as a live health check.
+\item The gate caught every injected gross measurement. A fault carrying the same error for more than 2 s is adopted, and no real fault has been observed in the data.
+\end{itemize}
+
+\textbf{TRL.} TRL 3 is assessed: critical functions are shown in simulation only (\cref{sec:risk}).
+
+\textbf{Recommendations.} In order of priority: hardware-in-the-loop testing with a 3D-printed model and ArUco ground truth; domain randomisation; fine-tuning on real images; timing on embedded hardware; and a tightly coupled filter (\cref{sec:recommendations}).
+\FloatBarrier

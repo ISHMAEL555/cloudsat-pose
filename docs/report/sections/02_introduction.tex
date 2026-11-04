@@ -1,0 +1,23 @@
+\section{Introduction}
+\label{sec:introduction}
+
+\subsection{Background}
+Rendezvous with a non-cooperative target requires relative navigation without fiducial markers, without communication, and often without a known attitude. A monocular camera is attractive for this task because of its low mass, power and cost, but it observes range only through the target's known geometry. Keypoint detection followed by a geometric pose solver is an established approach in the literature~\cite{chen2019,sharma2020}. The SPEED and SPEED+ datasets and the associated competitions~\cite{kisantal2020,park2022,park2023,kelvins} show both its accuracy on synthetic images and the difficulty of crossing to real ones.
+
+For an orbital transfer vehicle (OTV), such a capability is relevant to proximity operations such as inspection or servicing, where a target may be uncooperative and a low-cost sensor preferable. This report does not address any specific OTV mission, sensor or orbit.
+
+\subsection{Purpose}
+The purpose of this document is to record the design decisions, the verification performed and the compliance of the pipeline with its requirements, with traceable evidence, and to state plainly what has not been shown.
+
+\subsection{Scope}
+The scope covers the following:
+\begin{itemize}
+\item A target model with 11 keypoints, and a synthetic data generator.
+\item A trained keypoint detector, a pose solver and a calibrated measurement covariance.
+\item A navigation filter with outlier gating and a start-up and restart guard.
+\item Verification by test on synthetic data, including one frozen run on a test sequence.
+\end{itemize}
+
+\subsection{Exclusions}
+The following are outside the scope: real imagery and hardware testing; Earth or other non-space backgrounds; target acquisition and detection at long range; guidance and control; flight software and radiation-tolerant hardware; and orbital dynamics of the chaser.
+\FloatBarrier

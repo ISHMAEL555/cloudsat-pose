@@ -69,7 +69,7 @@ def pose_errors(beta_true: FloatArray, r_true: FloatArray, beta: FloatArray, r: 
     return float(np.rad2deg(np.linalg.norm(mekf.attitude_error(beta_true, beta)))), float(np.linalg.norm(r_true - r))
 
 
-def show_crop(axis, image: np.ndarray, limits: tuple[float, float, float, float], title: str) -> None:
+def show_crop(axis, image: np.ndarray, limits: tuple[float, float, float, float], title: str, font_size: float = 11.5) -> None:
     """Show the image's crop, in OpenCV pixels, where integers are pixel centres."""
     axis.imshow(image, cmap="gray", vmin=0, vmax=255)
     axis.set_xlim(limits[0], limits[1])
@@ -78,7 +78,7 @@ def show_crop(axis, image: np.ndarray, limits: tuple[float, float, float, float]
     axis.set_anchor("N")
     axis.set_xticks([])
     axis.set_yticks([])
-    axis.set_title(title, loc="left", fontsize=11.5, color=TEXT)
+    axis.set_title(title, loc="left", fontsize=font_size, color=TEXT)
 
 
 def draw_pose(axis, edges: FloatArray, beta: FloatArray, r: FloatArray, points_b: FloatArray, k: FloatArray, colour: str, width: float) -> None:
@@ -93,7 +93,7 @@ def draw_pose(axis, edges: FloatArray, beta: FloatArray, r: FloatArray, points_b
         axis.annotate(name, end, xytext=(4, 4), textcoords="offset points", color=rgb, fontsize=11, fontweight="bold")
 
 
-def main() -> None:
+def main(output: Path = OUTPUT_PATH, figure_size: tuple[float, float] = (15.0, 10.0), dpi: float = 120.0, font_scale: float = 1.0) -> None:
     """Draw the figure."""
     import matplotlib
 
@@ -147,8 +147,9 @@ def main() -> None:
     edges_filter = project_edges(edges_b, beta_to_dcm(beta_filter), r_filter, k)
     edges_true = project_edges(edges_b, beta_to_dcm(beta_true), r_true, k)
 
-    plt.rcParams.update({"font.size": 10, "text.color": TEXT})
-    figure, axes = plt.subplots(2, 3, figsize=(15.0, 10.0), facecolor=SURFACE)
+    plt.rcParams.update({"font.size": 10 * font_scale, "text.color": TEXT})
+    title_size, note_size = 11.5 * font_scale, 10.5 * font_scale
+    figure, axes = plt.subplots(2, 3, figsize=figure_size, facecolor=SURFACE)
     (input_axis, keypoint_axis, ransac_axis), (pnp_axis, filter_axis, key_axis) = axes
 
     input_axis.imshow(image, cmap="gray", vmin=0, vmax=255)
@@ -156,9 +157,9 @@ def main() -> None:
     input_axis.add_patch(Rectangle((limits[0], limits[2]), limits[1] - limits[0], limits[3] - limits[2], fill=False, edgecolor=BOX_COLOUR, linewidth=0.9, linestyle=(0, (3, 3))))
     input_axis.set_xticks([])
     input_axis.set_yticks([])
-    input_axis.set_title(f"1. Input image, frame {frame} (dashed: the crop below)", loc="left", fontsize=11.5)
+    input_axis.set_title(f"1. Input image, frame {frame} (dashed: the crop)", loc="left", fontsize=title_size)
 
-    show_crop(keypoint_axis, image, limits, "2. YOLO box and 11 keypoints, by confidence")
+    show_crop(keypoint_axis, image, limits, "2. YOLO box and 11 keypoints, by confidence", title_size)
     left, top, right, bottom = boxes[frame]
     keypoint_axis.add_patch(Rectangle((left, top), right - left, bottom - top, fill=False, edgecolor=BOX_COLOUR, linewidth=1.2))
     ramp = LinearSegmentedColormap.from_list("confidence", [CONFIDENCE_LOW, CONFIDENCE_HIGH])
@@ -169,24 +170,24 @@ def main() -> None:
         keypoint_axis.scatter(*point, s=92.0, facecolors=[colour] if filled else "none", edgecolors=[colour] if not filled else "#0b0b0b", linewidths=2.0 if not filled else 0.6, zorder=3)
         label = keypoint_axis.annotate(str(index + 1), point, xytext=(6, 5), textcoords="offset points", color="#ffffff", fontsize=9, zorder=4)
         label.set_path_effects([patheffects.withStroke(linewidth=2.2, foreground="#0b0b0b")])
-    bar_axis = key_axis.inset_axes([0.03, 0.49, 0.72, 0.035])
+    bar_axis = key_axis.inset_axes([0.03, 0.47, 0.72, 0.035])
     bar = figure.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=ramp), cax=bar_axis, orientation="horizontal")
-    bar.set_label("Panel 2: keypoint confidence (hollow: below 0.5)", color=MUTED, fontsize=9.5)
-    bar.ax.tick_params(colors=MUTED, labelsize=9, length=0)
+    bar.set_label("Panel 2: keypoint confidence (hollow: below 0.5)", color=MUTED, fontsize=9.5 * font_scale)
+    bar.ax.tick_params(colors=MUTED, labelsize=9 * font_scale, length=0)
     bar.outline.set_visible(False)
 
-    show_crop(ransac_axis, image, limits, f"3. RANSAC: {int(inliers.sum())} inliers, {int(outliers.sum())} outlier")
+    show_crop(ransac_axis, image, limits, f"3. RANSAC: {int(inliers.sum())} inliers, {int(outliers.sum())} outlier", title_size)
     for mask, colour in ((inliers, INLIER_COLOUR), (outliers, OUTLIER_COLOUR)):
         ransac_axis.scatter(uv[mask, 0], uv[mask, 1], s=92.0, facecolors=colour, edgecolors="#0b0b0b", linewidths=0.6, zorder=3)
     gated = ~candidates
     ransac_axis.scatter(uv[gated, 0], uv[gated, 1], s=78.0, facecolors="none", edgecolors=BELOW_GATE_COLOUR, linewidths=1.3, zorder=3)
     for index in np.flatnonzero(outliers):
-        ransac_axis.annotate(f"{residuals[index]:.1f} px, limit {result.threshold_px:.1f} px", uv[index], xytext=(9, -13), textcoords="offset points", color=OUTLIER_COLOUR, fontsize=10, fontweight="bold")
+        ransac_axis.annotate(f"{residuals[index]:.1f} px, limit {result.threshold_px:.1f} px", uv[index], xytext=(-34, -15), textcoords="offset points", color=OUTLIER_COLOUR, fontsize=10, fontweight="bold")
 
-    show_crop(pnp_axis, image, limits, f"4. PnP pose: {pnp_angle:.2f} deg, {pnp_distance:.3f} m from truth")
+    show_crop(pnp_axis, image, limits, f"4. PnP pose: {pnp_angle:.2f} deg, {pnp_distance:.3f} m from truth", title_size)
     draw_pose(pnp_axis, edges_pnp, beta_pnp, result.r_c, points_b, k, ESTIMATE_COLOUR, 0.7)
 
-    show_crop(filter_axis, image, limits, f"5. Filter pose: {filter_angle:.2f} deg, {filter_distance:.3f} m from truth")
+    show_crop(filter_axis, image, limits, f"5. Filter pose: {filter_angle:.2f} deg, {filter_distance:.3f} m from truth", title_size)
     filter_axis.add_collection(LineCollection(edges_true, colors=TRUTH_COLOUR, linewidths=0.35, alpha=0.9, zorder=4))
     draw_pose(filter_axis, edges_filter, beta_filter, r_filter, points_b, k, ESTIMATE_COLOUR, 0.7)
 
@@ -199,7 +200,7 @@ def main() -> None:
         Line2D([], [], color=MUTED, linewidth=0.7, label="Panel 5: true pose, as thin white edges"),
         *(Line2D([], [], color=tuple(value / 255.0 for value in AXIS_COLOURS[name]), linewidth=2.4, label=f"Body {name} axis, 2 m") for name in ("x", "y", "z")),
     ]
-    key_axis.legend(handles=handles, frameon=False, loc="upper left", fontsize=10.5, bbox_to_anchor=(0.0, 1.0))
+    key_axis.legend(handles=handles, frameon=False, loc="upper left", fontsize=note_size, bbox_to_anchor=(0.0, 1.03))
     outlier_names = ", ".join(names[index] for index in np.flatnonzero(outliers))
     notes = (
         f"t = {measurements.times[frame]:.1f} s, range {np.linalg.norm(r_true):.1f} m\n\n"
@@ -207,12 +208,12 @@ def main() -> None:
         f"(confidence {confidence[outliers][0]:.2f}).\n\n"
         f"Below the gate: {int(gated.sum())} keypoints. Model edges\nare drawn without hidden-line removal."
     )
-    key_axis.text(0.02, 0.34, notes, transform=key_axis.transAxes, va="top", fontsize=10.5, color=MUTED, linespacing=1.35)
+    key_axis.text(0.02, 0.31, notes, transform=key_axis.transAxes, va="top", fontsize=note_size, color=MUTED, linespacing=1.3)
 
     figure.tight_layout()
-    figure.savefig(OUTPUT_PATH, dpi=120, facecolor=SURFACE)
+    figure.savefig(output, dpi=dpi, facecolor=SURFACE)
     plt.close(figure)
-    print(f"frame {frame}, PnP {pnp_angle:.2f} deg {pnp_distance:.3f} m, filter {filter_angle:.2f} deg {filter_distance:.3f} m, {OUTPUT_PATH.stat().st_size / 1e3:.0f} kB")
+    print(f"frame {frame}, PnP {pnp_angle:.2f} deg {pnp_distance:.3f} m, filter {filter_angle:.2f} deg {filter_distance:.3f} m, {output.stat().st_size / 1e3:.0f} kB")
 
 
 if __name__ == "__main__":

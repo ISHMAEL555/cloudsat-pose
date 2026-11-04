@@ -1,0 +1,227 @@
+\section{Performance results}
+\label{sec:results}
+
+\subsection{Component performance}
+\label{sec:component}
+\Cref{tab:component} gives the detector and pose solver on validation, with the frozen settings. A gross pose is more than 10 deg or more than 5\% of range off. These thresholds are this evaluation's own choice.
+
+\begin{table}[tbp]
+\centering
+\caption{Component performance on 1000 validation images, by lighting.}
+\label{tab:component}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=1.2] S[table-format=1.2] S[table-format=2.1] S[table-format=1.1] S[table-format=1.1] S[table-format=1.2] S[table-format=2.2] S[table-format=1.2] S[table-format=1.2]@{}}
+\toprule
+& \multicolumn{3}{c}{Keypoints} & \multicolumn{6}{c}{Raw PnP} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-10}
+Images & \h{Mean\\(px)} & \h{P95\\(px)} & \h{PCK@5px\\(\%)} & \h{Failed\\(\%)} & \h{Gross\\(\%)} & \h{$E_q$ med.\\(deg)} & \h{$E_q$ P95\\(deg)} & \h{$E_t/|r|$\\med. (\%)} & \h{$E_t/|r|$\\P95 (\%)} \\
+\midrule
+All (1000) & 2.52 & 6.51 & 91.1 & 2.7 & 1.9 & 2.56 & 6.04 & 1.08 & 3.49 \\
+Normal (903) & 2.45 & 6.31 & 91.8 & 2.5 & 1.3 & 2.53 & 5.63 & 1.05 & 3.24 \\
+Back-lit (97) & 3.18 & 8.50 & 84.4 & 4.1 & 7.2 & 3.04 & 10.04 & 1.34 & 4.33 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{End-to-end test sequence}
+\label{sec:end-to-end}
+The frozen pipeline ran once on the test sequence: 60 s at \SI{10}{Hz}, range 20.00 to 21.49 m, tumble rate 5.96 to 6.00 deg/s and normal lighting. PnP solved 596 of 600 frames with no gross frame, and the filter started at 0.2 s and never restarted or rejected a measurement. \Cref{tab:end-to-end} gives the results with the tuning sequence for comparison, \cref{fig:final-errors} the errors against the filter's bounds, and \cref{fig:raw-filter} the comparison with raw PnP. Statistics cover 536 frames, from 6 s where PnP solved.
+
+\begin{table}[tbp]
+\centering
+\begin{threeparttable}
+\caption{End-to-end results, raw PnP against the filter.}
+\label{tab:end-to-end}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=1.4] S[table-format=1.4] S[table-format=-2.1] S[table-format=1.4] S[table-format=1.4] S[table-format=-2.1]@{}}
+\toprule
+& \multicolumn{3}{c}{Test sequence (6 deg/s)} & \multicolumn{3}{c}{Tuning sequence (9 deg/s)} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Measure & {Raw} & {Filter} & {Gain (\%)} & {Raw} & {Filter} & {Gain (\%)} \\
+\midrule
+Attitude RMS (deg) & 2.27 & 1.84 & 19.3 & 3.18 & 3.34 & -5.0 \\
+Position RMS (m) & 0.259 & 0.153 & 41.2 & 0.173 & 0.116 & 32.9 \\
+Omega RMS (deg/s) & {\NA} & 0.50 & {\NA} & {\NA} & 1.00 & {\NA} \\
+Velocity RMS (m/s) & {\NA} & 0.0130 & {\NA} & {\NA} & 0.0177 & {\NA} \\
+\bottomrule
+\end{tabularx}
+\begin{tablenotes}\footnotesize
+\item Gain is one minus filter RMS over raw RMS. The tuning-sequence filter values include the guard. Without it they are 0.115 m and 0.0169 m/s.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/final_errors.pdf}
+\caption{Test sequence: errors per axis (blue) with the filter's 3-sigma bounds (shaded), for attitude, $\vb{\omega}$, $\vb{r}$ and $\vb{v}$.}
+\label{fig:final-errors}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/raw_vs_filter.pdf}
+\caption{Test sequence: attitude and position error of raw PnP and the filter.}
+\label{fig:raw-filter}
+\end{figure}
+
+\Cref{fig:walkthrough} follows frame 539, the only one of the 600 with a keypoint rejected by RANSAC, through the pipeline, and \cref{fig:gif-strip} shows the filter estimate reprojected on four frames. At frame 539 the filter is further from the true attitude than PnP (2.15 deg against 1.97 deg) and closer on position (0.188 m against 0.250 m), so that frame is an illustration, not a typical result.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/pipeline_walkthrough.png}
+\caption{Pipeline walkthrough for frame 539 of the test sequence.}
+\label{fig:walkthrough}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/gif_strip.png}
+\caption{Keypoints and body axes reprojected from the filter estimate, on four frames of the test sequence, cropped to the target.}
+\label{fig:gif-strip}
+\end{figure}
+
+\subsection{Statistics}
+\label{sec:statistics}
+\Cref{tab:percentiles} gives the distribution of the errors. The 3-sigma column is the empirical 99.73rd percentile. With 536 correlated frames it rests on very few independent samples, and it is reported as a description of this run rather than as an estimate of a population value. The filter reduces the tails more than the centre: for position, the gain is 22.7\% at the median and 54.1\% at P95.
+
+\begin{table}[tbp]
+\centering
+\caption{Error statistics on the test sequence, over 536 frames.}
+\label{tab:percentiles}
+\small
+\input{generated/percentiles_table.tex}
+\end{table}
+
+\subsection{Error budget}
+\label{sec:budget}
+\Cref{tab:budget} estimates the contributions to attitude RMS, from noise tests in which synthetic noise of the real size (0.4 $R$) is added to the true trajectory of the tuning sequence, over 20 runs. All entries are \emph{estimates}, with these limits:
+\begin{itemize}
+\item The terms assume independent contributions that add in quadrature. Only the rows marked \emph{measured} are direct results.
+\item \emph{Keypoint noise} is the error with white noise. It also includes the filter's lag from its motion model, which cannot be separated in this test.
+\item \emph{Temporal correlation} is the increase from white noise to noise with $\rho = 0.92$.
+\item \emph{Model and other} is a remainder: the real error less the correlated synthetic one. It is not measured directly. It may include correlation that a single time constant does not capture, such as steps when the set of keypoints changes. It has not been investigated.
+\item The budget belongs to the tuning sequence at 9 deg/s. Noise tests were not run on the test sequence, in order to keep the filter's single run, so no budget exists for it.
+\end{itemize}
+
+\begin{table}[tbp]
+\centering
+\begin{threeparttable}
+\caption{Estimated attitude error budget on the tuning sequence.}
+\label{tab:budget}
+\small
+\begin{tabularx}{\linewidth}{@{}L l S[table-format=1.2] S[table-format=3.0] S[table-format=1.2] S[table-format=3.0]@{}}
+\toprule
+& & \multicolumn{2}{c}{Plain filter} & \multicolumn{2}{c}{Gauss-Markov filter} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Contribution & Basis & {RMS (deg)} & {Share (\%)} & {RMS (deg)} & {Share (\%)} \\
+\midrule
+Keypoint noise (white) & Measured, synthetic & 0.86 & 7 & 1.28 & 15 \\
+Temporal correlation & Estimated, RSS difference & 2.53 & 59 & 1.86 & 31 \\
+Model and other & Estimated, remainder & 1.92 & 34 & 2.46 & 54 \\
+\midrule
+Correlated synthetic noise, total & Measured, synthetic & 2.67 & {\NA} & 2.26 & {\NA} \\
+Real errors, total & Measured & 3.29 & 100 & 3.34 & 100 \\
+\bottomrule
+\end{tabularx}
+\begin{tablenotes}\footnotesize
+\item Shares are of the variance, so they add to about 100\%. The total of the Gauss-Markov filter includes no guard.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+\subsection{Consistency}
+\label{sec:consistency}
+\Cref{tab:consistency} and \cref{fig:nees-nis} give the consistency measures. The chi-square 95\% bounds are 4.40 to 23.34 for NEES at 12 degrees of freedom, and 1.24 to 14.45 for NIS at 6. Three points stand out.
+\begin{itemize}
+\item \textbf{Mean NEES is 8.15, on the conservative side.} This is below the acceptance band. Taking about 2 s between independent stretches, a rough band for this run is $12 \pm 1.85$, so the conservative bias is probably real rather than sampling noise, although 93.8\% of frames lie within the 95\% bounds.
+\item \textbf{Consistency varies with the tumble.} The attitude block is 1.94 here and 5.56 at the faster tumble, so the same settings are conservative at 6 deg/s and overconfident at 9 deg/s.
+\item \textbf{NIS is uninformative.} Mean NIS is 0.54 and only 8.4\% of frames are within its bounds, because the white 0.6 $R$ is larger than the real white noise. Innovations remain correlated, with a lag-1 of 0.62, so the correlation is reduced but not removed.
+\end{itemize}
+
+\begin{table}[tbp]
+\centering
+\caption{Consistency measures of the chosen filter, with the guard.}
+\label{tab:consistency}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=2.2] S[table-format=2.2] l@{}}
+\toprule
+Measure & {Test sequence} & {Tuning sequence} & Consistent value \\
+\midrule
+Mean NEES, 12 dof & 8.15 & 10.61 & 12 \\
+Median NEES & 7.03 & 8.51 & 11.34 \\
+NEES within 95\% bounds (\%) & 93.8 & 88.3 & 95 \\
+Attitude block NEES, 3 dof & 1.94 & 5.56 & 3 \\
+Omega block NEES, 3 dof & 0.90 & 3.16 & 3 \\
+Position block NEES, 3 dof & 3.52 & 2.70 & 3 \\
+Velocity block NEES, 3 dof & 2.74 & 1.87 & 3 \\
+Mean NIS, 6 dof & 0.54 & 0.65 & 6 \\
+NIS within 95\% bounds (\%) & 8.4 & 9.6 & 95 \\
+NIS lag-1 autocorrelation & 0.52 & 0.28 & about 0 \\
+Whitened innovation lag-1 & 0.62 & 0.60 & about 0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/nees_nis.pdf}
+\caption{Test sequence: NEES and NIS with their chi-square 95\% bounds. No measurement crossed the gate.}
+\label{fig:nees-nis}
+\end{figure}
+
+\subsection{Robustness and fault tolerance}
+\label{sec:robustness}
+All faults are injected on the tuning sequence. No sequence contains real gross PnP frames, and the test sequence exercised neither the gate nor the restart. \Cref{tab:guard-trade} gives the guard scenarios, and \cref{tab:robustness} the gate and coasting results.
+
+\begin{itemize}
+\item \textbf{Gate.} With about 3\% gross measurements, half 180 deg flips and half 30 deg plus 1 m, all 448 offered to the gate were rejected, with no false alarm in 14347 clean measurements, and no restarts. Attitude RMS stays at 3.34 deg, against 7.74 deg with the gate off and without the guard (worst set 12.15 deg).
+\item \textbf{Size of detectable error.} For attitude-only errors, detection is 100\% at 15 deg, 95.6\% at 10 deg, 23.3\% at 5 deg and 0\% at 2 deg. The undetected 5 deg errors hardly change attitude RMS (3.36 deg).
+\item \textbf{Start-up check.} It rejects a gross first frame at a cost of 0.2 s, but 3.0\% of clean triples also fail it, because extrapolating range amplifies noise (the largest miss is 0.503 m against the 0.3 m limit). From any clean frame, it passes within 0.4 s.
+\item \textbf{Persistent faults.} One same error lasting more than 2 s passes the agreement check, and the restart adopts it: attitude RMS 11.42 deg, with recovery 2.2 s (worst 3.8 s) after the fault ends. Here the gate alone is better, at 3.54 deg.
+\item \textbf{Coasting.} All components stay within their 3-sigma bounds at the end of gaps of up to 5 s, and no measurement is rejected on return, but attitude error grows from 4.25 deg after 1 s to 9.16 deg after 5 s.
+\end{itemize}
+
+\begin{table}[tbp]
+\centering
+\caption{Gate and coasting results for the chosen filter on the tuning sequence.}
+\label{tab:robustness}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=1.2] S[table-format=1.2] S[table-format=1.3] S[table-format=3.0]@{}}
+\toprule
+Case & {Attitude RMS (deg)} & {Omega RMS (deg/s)} & {Position RMS (m)} & {Within 3-sigma (\%)} \\
+\midrule
+No outliers & 3.34 & 1.00 & 0.115 & {\NA} \\
+3\% gross, gate on & 3.34 & 1.01 & 0.115 & {\NA} \\
+3\% gross, gate off & 7.74 & 2.57 & 0.135 & {\NA} \\
+Gap of 1 s, at its end & 4.25 & 1.20 & 0.127 & 100 \\
+Gap of 2 s, at its end & 5.21 & 1.39 & 0.144 & 100 \\
+Gap of 5 s, at its end & 9.16 & 1.99 & 0.196 & 100 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Computational performance}
+\label{sec:timing}
+\Cref{tab:timing} gives the time per frame over 600 frames, leaving out the first 10 for YOLO, under WSL on an NVIDIA GeForce RTX 4060 Laptop GPU and an AMD Ryzen 9 8945HS. YOLO used 8 PyTorch threads on the CPU, and PnP and the filter one thread, since they are numpy code. The YOLO time includes the PNG read. Even the sum of the largest stage times (31.95 ms with the GPU, 66.17 ms with the CPU) is below the 100 ms frame period. These measurements come from one pass on a development laptop. No embedded or flight-representative processor has been measured.
+
+\begin{table}[tbp]
+\centering
+\caption{Timing per frame.}
+\label{tab:timing}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=2.2] S[table-format=2.2] S[table-format=2.2]@{}}
+\toprule
+Stage & {Median (ms)} & {P95 (ms)} & {Largest (ms)} \\
+\midrule
+YOLO, GPU & 13.61 & 15.16 & 17.94 \\
+YOLO, CPU & 37.48 & 42.46 & 52.16 \\
+PnP, CPU & 2.63 & 4.73 & 9.68 \\
+Filter, CPU & 0.25 & 0.37 & 4.33 \\
+\midrule
+Total, YOLO on the GPU (61 frames/s) & 16.49 & {\NA} & {\NA} \\
+Total, YOLO on the CPU (25 frames/s) & 40.36 & {\NA} & {\NA} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\FloatBarrier
