@@ -1,0 +1,118 @@
+\begin{titlepage}
+\thispagestyle{plain}
+\centering
+\vspace*{18mm}
+{\large\bfseries Stardour Aerospace\par}
+\vspace{22mm}
+{\LARGE\bfseries Monocular Pose Estimation of a\\[3pt] Non-Cooperative Spacecraft (CloudSat):\par}
+\vspace{6mm}
+{\Large Learned Keypoints, Robust PnP and a Gauss-Markov MEKF\par}
+\vspace{6mm}
+{\Large Design and Verification Report\par}
+\vspace{22mm}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Document ID & SDA-GNC-RPT-XXX \\
+Version & 1.0 \\
+Date & 3 November 2026 \\
+Author & K ISHMAEL, Associate GNC Engineer, Stardour Aerospace \\
+Classification & Stardour Aerospace - Internal \\
+Software baseline & Repository tag \texttt{v1.0}; settings frozen in \repofile{configs/final.yaml} \\
+\bottomrule
+\end{tabular}
+\vfill
+\begin{minipage}{0.86\linewidth}
+\small
+\textbf{Status of the results.} All results come from synthetic imagery of a simulated target. No real image, flight data or hardware has been used. The requirement targets were not recorded in the repository before the final run, and their statistics were fixed when this report was written; see \cref{sec:requirements}.
+\end{minipage}
+\vspace{10mm}
+\end{titlepage}
+\setcounter{page}{2}
+
+\section*{Document control}
+\addcontentsline{toc}{section}{Document control}
+
+\subsection*{Change record}
+\begin{tabularx}{\linewidth}{@{}l l l L@{}}
+\toprule
+Version & Date & Author & Change \\
+\midrule
+1.0 & 3 November 2026 & K ISHMAEL & First issue. \\
+\bottomrule
+\end{tabularx}
+
+\subsection*{Applicable and reference documents}
+\begin{tabularx}{\linewidth}{@{}l L@{}}
+\toprule
+Reference & Document \\
+\midrule
+AD-1 & \repofile{CLAUDE.md}: project conventions and phase definitions. \\
+AD-2 & \repofile{configs/final.yaml}: frozen settings for the final run (\cref{app:config}). \\
+RD-1 & \repofile{docs/dataset_stats.md}: dataset statistics. \\
+RD-2 & \repofile{docs/keypoint_eval.md}, \repofile{docs/keypoint_eval_e50.md} and \repofile{docs/weights_comparison.md}: keypoint evaluation. \\
+RD-3 & \repofile{docs/pnp_eval.md}: pose solver trade study and calibration of the measurement covariance. \\
+RD-4 & \repofile{docs/filter_eval.md}: filter tuning, variants and stress tests. \\
+RD-5 & \repofile{docs/final_results.md}: the final run and timing. \\
+RD-6 & ECSS-E-ST-10-02C Rev.1, Space engineering: Verification~\cite{ecss1002}. This report follows its verification terms. It does not claim conformance to the standard. \\
+\bottomrule
+\end{tabularx}
+
+\subsection*{Acronyms}
+{\small
+\begin{longtable}{@{}l p{0.78\linewidth}@{}}
+\toprule
+Acronym & Meaning \\
+\midrule
+\endhead
+ArUco & Augmented-reality fiducial marker family \\
+CPU, GPU & Central and graphics processing unit \\
+DCM & Direction cosine matrix \\
+EPnP & Efficient Perspective-n-Point~\cite{lepetit2009} \\
+GM & Gauss-Markov \\
+GNC & Guidance, navigation and control \\
+LM & Levenberg-Marquardt \\
+mAP & Mean average precision \\
+MEKF & Multiplicative extended Kalman filter~\cite{lefferts1982,markley2003} \\
+NEES & Normalised estimation error squared \\
+NIS & Normalised innovation squared \\
+OTV & Orbital transfer vehicle \\
+P95, P99 & 95th and 99th percentile \\
+PCK & Percentage of correct keypoints; PCK@5px counts errors of at most 5 px \\
+PnP & Perspective-n-Point \\
+RANSAC & Random sample consensus~\cite{fischler1981} \\
+RMS & Root mean square \\
+RSS & Root sum of squares \\
+TRL & Technology readiness level~\cite{nasatrl} \\
+YOLO & You Only Look Once detector family~\cite{ultralytics} \\
+\bottomrule
+\end{longtable}
+}
+
+\clearpage
+\subsection*{Notation}
+Notation follows Schaub and Junkins~\cite{schaub2018}.
+{\small
+\begin{longtable}{@{}l p{0.78\linewidth}@{}}
+\toprule
+Symbol & Meaning \\
+\midrule
+\endhead
+$\mathcal{N}$ & Inertial frame. The chaser camera is taken as non-rotating, so $\mathcal{C}$ serves as the inertial reference in this work. \\
+$\mathcal{B}$ & CloudSat body frame: origin at the bus box centre, $+\hat{b}_z$ along the radar boresight, $+\hat{b}_y$ along the solar array axis. \\
+$\mathcal{C}$ & Chaser camera frame, OpenCV convention: $+\hat{c}_z$ boresight, $+\hat{c}_x$ right, $+\hat{c}_y$ down. \\
+$\vb{\beta}_{BC}$ & Euler parameters of $\mathcal{B}$ relative to $\mathcal{C}$, scalar first. \\
+$[BC]$ & DCM of $\vb{\beta}_{BC}$, with $\vb{v}_B = [BC]\vb{v}_C$. \\
+$\vb{r}$ & Position of the $\mathcal{B}$ origin relative to the camera, in $\mathcal{C}$, in metres. \\
+$\vb{v}$ & Rate of $\vb{r}$, in $\mathcal{C}$, in metres per second. \\
+$\vb{\omega}$ & Angular velocity of $\mathcal{B}$ relative to $\mathcal{C}$, in $\mathcal{B}$. \\
+$[I]$ & Inertia matrix of the target. It generates the simulated tumble and is not used by the filter. \\
+$\delta\vb{\alpha}$ & Attitude error: $[BC] = \exp(-[\widetilde{\delta\vb{\alpha}}])[\hat{B}C]$. \\
+$[\tilde{\vb{x}}]$ & Cross-product matrix of $\vb{x}$. \\
+$\vb{c}$ & Time-correlated PnP measurement error. \\
+$\tau$, $f$ & Correlation time of $\vb{c}$, and its share of $R$. \\
+$R$, $P$, $S$ & Measurement, state and innovation covariance. \\
+$q_\omega$, $q_v$ & Spectral densities of the random walks on $\vb{\omega}$ and $\vb{v}$. \\
+$a$, $s_q$, $s_r$ & Calibration constants of $R$. \\
+\bottomrule
+\end{longtable}
+}

@@ -1,0 +1,42 @@
+\section{Verification and validation strategy}
+\label{sec:vv}
+
+\subsection{Verification matrix}
+\Cref{tab:vmatrix} maps each requirement to its test, data and results. Verification terms follow ECSS-E-ST-10-02C~\cite{ecss1002} as a guide. This work verifies in simulation only, so no validation against real conditions has been performed.
+
+\begin{table}[tbp]
+\centering
+\caption{Verification matrix.}
+\label{tab:vmatrix}
+\small
+\begin{tabularx}{\linewidth}{@{}l L L l@{}}
+\toprule
+Requirement & Test & Data & Results \\
+\midrule
+REQ-PE-001 & \repofile{pose/eval_keypoints.py} & Validation, 1000 images & \cref{sec:component} \\
+REQ-PE-002 & \repofile{run_sequence.py} & Test sequence, 600 frames & \cref{sec:end-to-end} \\
+REQ-PE-003 & \repofile{run_sequence.py} & Test sequence & \cref{sec:end-to-end} \\
+REQ-PE-004 & \repofile{run_sequence.py} & Test sequence, tuning sequence & \cref{sec:end-to-end} \\
+REQ-PE-005 & \repofile{run_sequence.py} & Test sequence, tuning sequence & \cref{sec:consistency} \\
+REQ-PE-006 & \repofile{run_sequence.py}, \repofile{filter/stress_filter.py} & Test sequence; gaps on the tuning sequence & \cref{sec:robustness} \\
+REQ-PE-007 & \repofile{filter/stress_filter.py} & Injected errors, tuning sequence & \cref{sec:robustness} \\
+REQ-PE-008 & \repofile{filter/stress_filter.py} & Injected errors, tuning sequence & \cref{sec:robustness} \\
+REQ-PE-009 & \repofile{timing.py} & Test sequence images & \cref{sec:timing} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Test levels}
+\begin{itemize}
+\item \textbf{Unit:} 326 automated tests, all passing at this baseline, cover the mathematics of every module (\cref{app:repro}). Examples are DCM round-trips, numerical Jacobians, the transition matrix against nonlinear propagation, and chi-square constants against SciPy.
+\item \textbf{Component:} the detector and the pose solver against rendered labels. The filters are also tested on simulated noise of the kind they assume, where mean NEES is within 1.5 of 12 and mean NIS within 0.3 of 6, which isolates filter defects from data effects.
+\item \textbf{End-to-end:} the frozen pipeline from image to state on the test sequence.
+\item \textbf{Fault injection:} gross measurements and gaps injected on the tuning sequence.
+\end{itemize}
+
+\subsection{Data separation}
+\Cref{tab:dataset} defines the splits. Validation chose the PnP settings, calibrated $R$ and selected the checkpoint, so its results are slightly optimistic. The tuning sequence chose the filter's settings and the guard's $N$, and was then reused for the stress tests. The test sequence was not used for tuning. It is not entirely unseen, however: an earlier stage ran PnP on it to validate $R$, without fitting to it, and those results were known before the filter was designed.
+
+\subsection{Configuration freeze}
+Before the final run, \repofile{configs/final.yaml} (\cref{app:config}) was committed, in commit 5da908b, holding the weights' hash, the PnP settings, the $R$ constants, the Gauss-Markov settings, the process noise, and the gate and guard settings. \repofile{run_sequence.py} stops if the code or the weights differ from it, and once it has saved a run, later calls only redraw from that run. The script was rehearsed on the tuning sequence first. The regenerated PnP measurements match the stored file byte for byte, and a fresh pass of the model over the images matches the cached keypoints to at most 0.00 px on the GPU and 0.02 px on the CPU.
+\FloatBarrier

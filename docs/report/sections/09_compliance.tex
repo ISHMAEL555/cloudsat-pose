@@ -1,0 +1,34 @@
+\section{Requirements compliance matrix}
+\label{sec:compliance}
+
+\Cref{tab:compliance} gives the compliance status. Compliance holds only within the tested envelope: 18 to 21 m, normal lighting, synthetic images and injected faults. The status is assessed retrospectively (\cref{sec:requirements}).
+
+{\small
+\begin{longtable}{@{}l p{84mm} p{20mm} p{22mm}@{}}
+\caption{Requirements compliance matrix.\label{tab:compliance}}\\
+\toprule
+ID & Evidence & Status & Reference \\
+\midrule
+\endfirsthead
+\toprule
+ID & Evidence & Status & Reference \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+REQ-PE-001 & Mean 2.52 px and median 1.95 px on validation, with the mean below 5 px in every range bin and lighting case. But P95 is 6.51 px, PCK@5px is 91.1\%, and P95 is 10.82 px at 10 to 15 m. The requirement holds for the mean but not the tail. & Partially compliant & \cref{tab:per-keypoint,tab:envelope} \\
+REQ-PE-002 & Filter RMS 1.84 deg, largest 3.52 deg on the test sequence, and RMS 3.34 deg on the tuning sequence. Not shown beyond the tested envelope. & Compliant & \cref{tab:end-to-end,tab:percentiles} \\
+REQ-PE-003 & RMS 0.73\%, largest 1.75\% of range on the test sequence. Not shown beyond the tested envelope. & Compliant & \cref{tab:percentiles} \\
+REQ-PE-004a & Attitude gain 19.3\% on the test sequence and -5.0\% on the tuning sequence, against 30\%. & Non-compliant & \cref{tab:end-to-end} \\
+REQ-PE-004b & Position gain 41.2\% on the test sequence and 32.9\% on the tuning sequence. & Compliant & \cref{tab:end-to-end} \\
+REQ-PE-005 & Mean NEES 8.15 is outside $12 \pm 3$, on the conservative side, while 93.8\% of frames are within the 95\% bounds. Attitude block 1.94 on the test sequence and 5.56 on the tuning sequence. & Partially compliant & \cref{tab:consistency} \\
+REQ-PE-006 & An estimate on 598 of 600 frames, every frame from the start at 0.2 s. All components within 3 sigma at the end of gaps up to 5 s (injected), with error growing to 9.16 deg. & Compliant & \cref{sec:end-to-end,tab:robustness} \\
+REQ-PE-007 & 448 of 448 injected gross measurements rejected, and 0 false alarms in 14347. Not shown on real gross poses. & Compliant & \cref{sec:robustness} \\
+REQ-PE-008 & Recovery from a gross first frame in 0.2 s, and from runs up to 15 frames. A run of 30 with one same error is adopted (11.42 deg), then recovers in 2.2 s. & Partially compliant & \cref{tab:guard-trade} \\
+REQ-PE-009 & 16.49 ms with the GPU and 40.36 ms with the CPU, against 100 ms, on a development laptop only. & Compliant & \cref{tab:timing} \\
+\end{longtable}
+}
+
+
+\textbf{Non-compliance.} REQ-PE-004a is not met, and the analysis in \cref{sec:budget} indicates why: the attitude error is dominated by slow errors that a filter cannot average out. Closing it needs better keypoints or a different measurement model (\cref{sec:recommendations}), not filter tuning. On the tuning sequence, no point of the process-noise grid gives more than a 6\% gain (2.98 deg against 3.18 deg), and the attitude there exceeds the raw PnP value at the chosen setting.
+\FloatBarrier

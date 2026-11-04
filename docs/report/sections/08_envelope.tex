@@ -1,0 +1,59 @@
+\section{Operating envelope and sensitivity}
+\label{sec:envelope}
+
+\subsection{Range and lighting}
+\Cref{tab:envelope} and \cref{fig:range-lighting} show how the keypoint and PnP stages vary across the training envelope. The filter has been tested only at about 18 to 21 m, in normal lighting. Its performance at other ranges and in back-lit conditions is not known, and the figures here describe its input only.
+
+\begin{table}[tbp]
+\centering
+\caption{Sensitivity to range and lighting on validation, with the frozen settings.}
+\label{tab:envelope}
+\small
+\begin{tabularx}{\linewidth}{@{}L S[table-format=1.2] S[table-format=2.1] S[table-format=1.1] S[table-format=1.1] S[table-format=1.2] S[table-format=2.2] S[table-format=1.2] S[table-format=2.2]@{}}
+\toprule
+Set & \h{Keypoint\\mean (px)} & \h{PCK@5px\\(\%)} & \h{Failed\\(\%)} & \h{Gross\\(\%)} & \h{$E_q$ med.\\(deg)} & \h{$E_q$ P95\\(deg)} & \h{$E_t/|r|$\\med. (\%)} & \h{Mean\\NEES (6)} \\
+\midrule
+10-15 m & 4.56 & 66.6 & 5.4 & 1.8 & 2.62 & 6.45 & 1.16 & 5.58 \\
+15-20 m & 2.80 & 90.3 & 2.9 & 0.6 & 2.20 & 5.17 & 0.93 & 3.96 \\
+20-25 m & 2.19 & 96.5 & 0.6 & 0.6 & 2.41 & 4.96 & 0.96 & 4.35 \\
+25-30 m & 2.11 & 96.9 & 1.3 & 1.3 & 2.38 & 6.02 & 1.02 & 6.91 \\
+30-35 m & 1.87 & 97.2 & 2.9 & 4.7 & 2.95 & 5.97 & 1.04 & 6.36 \\
+35-40 m & 1.66 & 98.2 & 2.9 & 2.4 & 3.13 & 6.18 & 1.38 & 8.92 \\
+\midrule
+Normal & 2.45 & 91.8 & 2.5 & 1.3 & 2.53 & 5.63 & 1.05 & 5.00 \\
+Back-lit & 3.18 & 84.4 & 4.1 & 7.2 & 3.04 & 10.04 & 1.34 & 15.46 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/errors_range_lighting.pdf}
+\caption{Raw PnP errors by lighting on validation (boxes as in \cref{fig:pnp-range}), and the images without a pose or with a gross pose, by range.}
+\label{fig:range-lighting}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Close range (10 to 15 m).} Keypoint error is largest here, at a mean of 4.56 px and P95 of 10.82 px, since the target fills more of the image. PnP stays usable because the adaptive threshold scales with the target. Failures fall from 14.4\% with a fixed threshold to 5.4\%.
+\item \textbf{Long range (30 to 40 m).} Pixel error is small, but attitude and range sensitivity are poorer, and translation alone causes most gross images at 30 to 40 m (8 of 12). $R$ is underestimated at 35 to 40 m, with mean NEES 8.92.
+\item \textbf{Back-lit.} This is the weakest condition: 7.2\% gross against 1.3\% for normal lighting, from only 97 images, and $R$ is too small (mean NEES 15.46). No filter result exists for it.
+\end{itemize}
+
+\subsection{Tumble rate}
+Only two rates have been run through the filter, so this is an indication rather than a sensitivity. The attitude gain over raw PnP is -5.0\% at 9 deg/s and 19.3\% at 6 deg/s, and the attitude block NEES is 5.56 and 1.94. A slower tumble lets the constant-rate model hold for longer, which is a plausible cause. The two sequences also differ in seed, pose history and range, so one pair cannot separate those effects. The process noise was tuned at the faster rate, where $\vb{\omega}$ changes more quickly, so it should err on the large side at 6 deg/s.
+
+\subsection{Known weak cases on the test sequence}
+\Cref{fig:confidence} shows the keypoint confidence over the test sequence.
+\begin{itemize}
+\item \textbf{The 44 to 47 s stretch} is the weak case. Mean visible confidence falls to a low of 0.74, with the lowest keypoint at 0.086, and only 6 keypoints remain above the gate. The only 4 PnP failures occur here, at 46.4 to 46.8 s (frames 464, 466, 467 and 468), each for too few points. Raw position RMS over this stretch is 0.644 m with a peak of 0.746 m, while the filter holds 0.158 m. The image is bright at this time, so the cause appears to be pose and visible keypoints rather than light, which has not been tested.
+\item \textbf{The dim stretch, 10.3 to 30.7 s,} is not a weak case. Its grey level is about 15 against about 50 elsewhere, yet mean confidence is higher (0.978 against 0.912), PnP solves every frame, and filter attitude RMS is lower (1.63 deg against 1.95 deg).
+\item \textbf{Slow position correction.} After 47 s, range error stays near 0.2 m to the end of the run, so position RMS there (0.19 m) matches raw PnP. This fits $q_v = 1 \times 10^{-8}$, which trusts the constant velocity.
+\end{itemize}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth,height=\figheight,keepaspectratio]{figures/confidence_sequence.pdf}
+\caption{Keypoint confidence, keypoint count and box grey level over the test sequence. Grey shading: the dim stretch. Red shading: the 44 to 47 s stretch.}
+\label{fig:confidence}
+\end{figure}
+\FloatBarrier

@@ -1,0 +1,37 @@
+\section{Development decision log}
+\label{app:log}
+\Cref{tab:log} records the chronological history, from the repository's commits. All work took place on 2 and 3 November 2026.
+
+\begin{longtable}{@{}l l p{0.70\linewidth}@{}}
+\caption{Decision log.\label{tab:log}}\\
+\toprule
+Date & Commit & Decision or event \\
+\midrule
+\endfirsthead
+\toprule
+Date & Commit & Decision or event \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+2 Nov & 35be807 & CloudSat model and $\mathcal{B}$ frame geometry added. \\
+2 Nov & 3a82567 & Dish centre keypoint replaced with a horn antenna tip. \\
+2 Nov & 8bb0765 & Point 10 moved to the centre of the horn mouth. \\
+2 Nov & 9d8a80c & Dataset renderer and 20-image check. Cycles chosen over Eevee after Eevee hung. \\
+2 Nov & 454f018 & Normally lit images brightened: sun 3 to 8, ambient 0.1 to 0.4. Back-lit kept harsh. \\
+3 Nov & 42fdb21 & Only visible keypoints labelled, after inspecting the Ultralytics source. \\
+3 Nov & 7dbb3ee & Training moved from Colab to the local RTX 4060, keeping the notebook as an option. \\
+3 Nov & 7ad4222 & PnP settings chosen on validation: adaptive threshold, 6 inliers. \\
+3 Nov & 91b26aa & $R$ calibrated from the box size. An early estimate of about 2 s for the correlation time was recorded from the lag-1 range alone; it was later measured as 1.24 and 1.54 s. \\
+3 Nov & 9e04a06 & 100-epoch weights made the default, and $R$ refitted to them. \\
+3 Nov & 7854a6b & Separate tuning sequence rendered: seed 20261, 30 s, 9 deg/s, range rate -0.06 m/s. \\
+3 Nov & 1718906 & 12-state filter added, with the convention check against PnP. \\
+3 Nov & 04b70a9 & Variants compared. Plain filter found overconfident. \\
+3 Nov & 9b4d27d & Gauss-Markov states accepted, after a time-boxed attempt of one hour at most. Inertia propagation declined, because the sequences were generated with the same $[I]$. \\
+3 Nov & 219ac2c & Stress tests. Lock-out from a gross first frame found. \\
+3 Nov & ac0e7e7 & Start-up check and restart added. $N = 20$ chosen over the starting 10. \\
+3 Nov & 5da908b & Settings frozen in \repofile{configs/final.yaml}, before the run on the test sequence. \\
+3 Nov & 5821afc & The one run on the test sequence, with figures and timing. \\
+3 Nov & aa2b89d & README written; tag \texttt{v1.0}. \\
+\end{longtable}
+\FloatBarrier

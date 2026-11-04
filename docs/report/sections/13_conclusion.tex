@@ -1,0 +1,9 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+A monocular pose estimation pipeline for a non-cooperative spacecraft has been designed and verified in simulation. On the frozen test run, the filter tracks attitude to 1.84 deg RMS and position to 0.153 m RMS (0.73\% of range), at about 61 frames/s with YOLO on a GPU. It gives angular rate and velocity estimates, a usable though approximate covariance, rejection of the injected gross measurements, and coasting through gaps.
+
+The design does not meet its target of a 30\% attitude improvement over raw PnP, achieving 19.3\% at 6 deg/s and none at 9 deg/s. Attitude accuracy is limited mainly by time-correlated keypoint errors. Covariance consistency varies with the tumble rate, NIS cannot serve as a health check, and persistent faults over 2 s are adopted.
+
+The assessed maturity is TRL 3. All evidence is synthetic, and the next step that adds real evidence is hardware-in-the-loop testing.
+\FloatBarrier
