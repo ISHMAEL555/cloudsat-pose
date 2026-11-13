@@ -21,6 +21,8 @@ class Configs:
     vehicle: dict[str, Any]
     gnc: dict[str, Any]
     scenario: dict[str, Any]
+    errors: dict[str, Any] | None = None  # 7b measurement-error model, with the scenario's overrides applied
+    nav: dict[str, Any] | None = None  # 7b navigation filters
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -35,11 +37,24 @@ def load_configs(
     scenario: Path | str = CONFIG_DIR / "scenario_7a.yaml",
     vehicle: Path | str = CONFIG_DIR / "vehicle.yaml",
     gnc: Path | str = CONFIG_DIR / "gnc.yaml",
+    errors: Path | str = CONFIG_DIR / "errors.yaml",
+    nav: Path | str = CONFIG_DIR / "nav.yaml",
 ) -> Configs:
-    """Load and validate the configs of one run."""
-    configs = Configs(load_yaml(Path(vehicle)), load_yaml(Path(gnc)), load_yaml(Path(scenario)))
+    """Load and validate the configs of one run; the scenario's `errors:` block overrides errors.yaml."""
+    scenario_cfg = load_yaml(Path(scenario))
+    errors_cfg = merged(load_yaml(Path(errors)), scenario_cfg.get("errors")) if Path(errors).exists() else None
+    nav_cfg = load_yaml(Path(nav)) if Path(nav).exists() else None
+    configs = Configs(load_yaml(Path(vehicle)), load_yaml(Path(gnc)), scenario_cfg, errors_cfg, nav_cfg)
     validate(configs)
     return configs
+
+
+def merged(base: dict[str, Any], override: dict[str, Any] | None) -> dict[str, Any]:
+    """Return base with the override's keys replaced, recursively."""
+    out = dict(base)
+    for key, value in (override or {}).items():
+        out[key] = merged(base[key], value) if isinstance(value, dict) and isinstance(base.get(key), dict) else value
+    return out
 
 
 def validate(configs: Configs) -> None:
@@ -89,7 +104,9 @@ def config_hash(configs: Configs) -> str:
 def write_provenance(run_dir: Path, configs: Configs, seed: int) -> None:
     """Save the configs as used, the seed and the git state into the run directory."""
     run_dir.mkdir(parents=True, exist_ok=True)
-    for name, data in (("vehicle", configs.vehicle), ("gnc", configs.gnc), ("scenario", configs.scenario)):
-        (run_dir / f"{name}.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    files = (("vehicle", configs.vehicle), ("gnc", configs.gnc), ("scenario", configs.scenario), ("errors", configs.errors), ("nav", configs.nav))
+    for name, data in files:
+        if data is not None:
+            (run_dir / f"{name}.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     provenance = {"seed": seed, "config_sha256": config_hash(configs), **git_state()}
     (run_dir / "provenance.json").write_text(json.dumps(provenance, indent=1), encoding="utf-8")
