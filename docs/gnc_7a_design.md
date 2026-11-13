@@ -97,7 +97,8 @@ With u_H the thruster acceleration in H:
 
 State xi = (rho_H, v_H). Propagation uses the closed-form state transition matrix Phi(dt) and input
 matrix Gamma(dt) with a zero-order hold on u_H over each truth step. The CW closed form gives an
-analytic test: Phi(dt) against RK4 of the continuous equations, and Phi(T) = I for one orbital period.
+analytic test: Phi(dt) against RK4 of the continuous equations, and over one period Phi(T) returns every
+state except the along-track position, which moves by the secular drift -(6 n x_0 + 3 y'_0) T.
 
 u_H = [HN] [NA] F_A / m, where F_A is the thruster force in A.
 
@@ -146,9 +147,10 @@ sqrt(mu) I]. This is NNLS with the upper bound added; plain NNLS would have to c
 
 - W weights torque above force (config), so pointing is kept when the wrench is not achievable.
 - Since f >= 0, 1ᵀ f is the total thrust and so the propellant rate; penalising its square picks
-  the minimum-fuel solution among those that reproduce the wrench. lambda = 1e-4 relative to the
-  wrench weights, small enough not to disturb the wrench by more than 1e-6 of its norm.
-- mu = 1e-8 makes the problem strictly convex, so the solution is unique even where the fuel term
+  the minimum-fuel solution among those that reproduce the wrench. lambda = 1e-7 relative to the
+  wrench weights: 1e-4 was tried first and moved the wrench by 1.5e-4 N, 1e-7 keeps it under 1e-6 N
+  while the total thrust still matches the exact minimum-fuel LP (test).
+- mu = 1e-9 makes the problem strictly convex, so the solution is unique even where the fuel term
   is flat (opposing pairs cancelling).
 
 Output: f, the achieved wrench B f, the residual, and the on-times t_i = f_i / f_max x dt that 7d
@@ -232,11 +234,13 @@ roll. The desired rate omega_d comes from the finite difference of successive [A
 Error Euler parameters beta_e = beta_AN (x) beta_NA_d, written with the existing `compose`, and
 delta_omega = omega_AN - [A A_d] omega_d. The control torque (Schaub & Junkins, quaternion feedback):
 
-    tau = -K sign(b_e0) eps_e - P delta_omega + omega x (I omega)
+    tau = -K (2 sign(b_e0) eps_e) - P delta_omega + omega x (I omega)
 
-with eps_e the vector part of beta_e. K = I omega_n², P = 2 zeta omega_n I, omega_n = 0.1 rad/s,
-zeta = 0.7 (config). The gyroscopic term is small at these rates but is the correct feedforward and
-costs nothing. Tests: a 20 deg step settles to under 0.1 deg in 60 s with no overshoot above 5%;
+with eps_e the vector part of beta_e; 2 eps_e is the rotation vector to first order, so K acts on
+the angle. K = I omega_n², P = 2 zeta omega_n I, omega_n = 0.1 rad/s, zeta = 0.7 (config), so the
+2% settling time is about 4 / (zeta omega_n) = 57 s. The gyroscopic term is small at these rates
+but is the correct feedforward and costs nothing. Tests: a 20 deg step settles to under 0.1 deg in
+100 s and to 2% in 57 s, with no overshoot above 5%;
 tracking a slowly rotating target direction gives an error below 0.1 deg; the sign term avoids
 the long way round.
 
@@ -495,7 +499,7 @@ Success-rate intervals in 7d use the two-sided 95% interval. Both are stated wit
 
 | Test | Check |
 |---|---|
-| `test_cw.py` | Phi(dt) against RK4 of the continuous CW equations; Phi(2 pi / n) = I; Gamma against the integral of Phi |
+| `test_cw.py` | Phi(dt) against RK4 of the continuous CW equations; Phi(2 pi / n) is the identity plus the secular drift terms, and the identity on a periodic state; Gamma against the integral of Phi |
 | `test_rigid_body.py` | beta norm = 1; energy and angular momentum conserved with zero torque; a known torque gives the expected rate change |
 | `test_allocation.py` | rank(B) = 6; random admissible wrenches reproduced to 1e-9 with total thrust equal to the LP minimum to 1e-6; torque priority outside the set; pair behaviour; determinism; a_abort attainable in all 26 directions with a 0.2 N m reserve on every axis |
 | `test_pointing.py` | [A_d N] puts +z_A on -rho_hat; roll choice is as specified; omega_d matches the analytic rate for a circular target motion |

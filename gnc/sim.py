@@ -1,0 +1,278 @@
+"""The closed-loop simulation: a thin orchestrator over the gnc modules (design note, section 10).
+
+Rates: the truth integrates at truth_hz; navigation, pointing, attitude control, FDIR, the mode
+manager and the allocation run at control_hz; the MPC at guidance_hz. Everything is logged per
+control step; the run directory holds the configs, seed, git state, log and summary.
+"""
+
+import json
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import polars as pl
+from numpy.typing import NDArray
+
+from gnc import abort, allocation, control, dynamics, fdir, guidance, mode_manager, navigation, pointing, sensors
+from gnc.config import Configs, mean_motion, write_provenance
+from gnc.cw import hill_dcm
+from gnc.types import GuidanceCommand, Mode, ModeState, NavEstimate, ThrusterCommand, TruthState, Wrench, zero_wrench
+from pose.attitude import beta_to_dcm, canonical_beta, dcm_to_beta, random_beta
+from pose.dynamics import propagate_attitude
+
+FloatArray = NDArray[np.float64]
+STAGES = ("navigation", "guidance", "pointing", "control", "allocation", "abort", "truth")
+
+
+@dataclass
+class Log:
+    """Per-control-step records, as columns."""
+
+    rows: list[dict[str, Any]] = field(default_factory=list)
+
+    def add(self, **values: Any) -> None:
+        """Append one record."""
+        self.rows.append(values)
+
+    def frame(self) -> pl.DataFrame:
+        """Return the log as a DataFrame."""
+        return pl.DataFrame(self.rows)
+
+
+def initial_truth(configs: Configs, rng: np.random.Generator, n: float) -> TruthState:
+    """Draw the initial truth: chaser near the pointing attitude, target tumbling from the seed."""
+    scenario = configs.scenario
+    rho0 = np.asarray(scenario["chaser"]["rho0_H_m"], dtype=float)
+    v0 = np.asarray(scenario["chaser"]["v0_H_m_s"], dtype=float)
+    roll_reference = np.asarray(configs.gnc["pointing"]["roll_reference_H"], dtype=float)
+    dcm_ad = pointing.desired_dcm(rho0, hill_dcm(n, 0.0), roll_reference)
+    error_angle = np.deg2rad(scenario["chaser"]["initial_pointing_error_deg"])
+    axis = rng.normal(size=3)
+    axis /= np.linalg.norm(axis)
+    beta_err = np.concatenate(([np.cos(error_angle / 2.0)], np.sin(error_angle / 2.0) * axis))
+    beta_an = canonical_beta(dcm_to_beta(beta_to_dcm(beta_err) @ dcm_ad))
+    target = scenario["target"]
+    inertia_b = np.asarray(target["inertia_kg_m2"], dtype=float)
+    omega_bn = tumble_rate(rng, inertia_b, np.deg2rad(target["spin_deg_s"]), target["max_principal_alignment"])
+    return TruthState(0.0, rho0, v0, beta_an, np.asarray(scenario["chaser"]["omega0_AN_rad_s"], dtype=float), random_beta(rng), omega_bn)
+
+
+def tumble_rate(rng: np.random.Generator, inertia: FloatArray, rate: float, max_alignment: float) -> FloatArray:
+    """Draw omega away from the principal axes, as blender/sequence.py does."""
+    if rate == 0.0:
+        return np.zeros(3)
+    _, axes = np.linalg.eigh(inertia)
+    while True:
+        direction = rng.normal(size=3)
+        direction /= np.linalg.norm(direction)
+        if np.abs(direction @ axes).max() <= max_alignment:
+            return rate * direction
+
+
+@dataclass
+class Simulation:
+    """Everything one run holds between steps."""
+
+    configs: Configs
+    seed: int
+    n: float
+    bodies: dynamics.Bodies
+    dcm_CA: FloatArray
+    allocator: allocation.Allocator
+    gains: control.AttitudeGains
+    mpc: guidance.MpcProblem
+    modes: mode_manager.ModeManager
+    accel: sensors.Accelerometer
+    burn: abort.AbortBurn
+    rng: np.random.Generator
+    truth: TruthState
+    log: Log = field(default_factory=Log)
+    latency: dict[str, list[float]] = field(default_factory=lambda: {stage: [] for stage in STAGES})
+    guidance_cmd: GuidanceCommand | None = None
+    impulse: dict[str, float] = field(default_factory=lambda: {"total": 0.0, "trans": 0.0})
+
+
+def build(configs: Configs, seed: int | None = None) -> Simulation:
+    """Set up one run from the configs and a seed."""
+    seed = int(configs.scenario["seed"] if seed is None else seed)
+    rng = np.random.default_rng(seed)
+    n = mean_motion(configs.scenario)
+    vehicle = configs.vehicle
+    inertia_a = np.asarray(vehicle["inertia_kg_m2"], dtype=float)
+    bodies = dynamics.Bodies(n, float(vehicle["mass_kg"]), inertia_a, np.asarray(configs.scenario["target"]["inertia_kg_m2"], dtype=float))
+    control_cfg = configs.gnc["attitude_control"]
+    return Simulation(
+        configs=configs,
+        seed=seed,
+        n=n,
+        bodies=bodies,
+        dcm_CA=np.asarray(vehicle["dcm_CA"], dtype=float),
+        allocator=allocation.from_config(vehicle, configs.gnc["allocation"]),
+        gains=control.gains(inertia_a, control_cfg["omega_n_rad_s"], control_cfg["zeta"]),
+        mpc=guidance.from_config(configs.gnc, configs.scenario, n),
+        modes=mode_manager.from_config(configs.gnc, configs.scenario),
+        accel=sensors.from_config(vehicle["accelerometer"], rng),
+        burn=abort.from_config(configs.gnc, n),
+        rng=rng,
+        truth=initial_truth(configs, rng, n),
+    )
+
+
+def timed(sim: Simulation, stage: str, start: float) -> None:
+    """Record the wall time of a stage."""
+    sim.latency[stage].append(time.perf_counter() - start)
+
+
+def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tuple[ThrusterCommand, ModeState, NavEstimate]:
+    """Run one control step: navigation, modes, guidance, pointing, control, abort, allocation."""
+    t0 = time.perf_counter()
+    nav = navigation.update(sim.truth, sim.dcm_CA)
+    timed(sim, "navigation", t0)
+    truth_distance = float(np.linalg.norm(sim.truth.rho_H))
+    thrusting = sim.impulse["last_thrust"] > 0.0 if "last_thrust" in sim.impulse else False
+    mode = mode_manager.update(sim.modes, nav, truth_distance, thrusting)
+    for event in mode.events:
+        if event.startswith("abort"):
+            abort.start(sim.burn, nav, sim.accel, mode_manager.calibration_available(sim.modes, nav.t))
+            guidance.reset(sim.mpc)
+        elif "-> HOLD" in event:
+            guidance.reset(sim.mpc)
+
+    t0 = time.perf_counter()
+    if mode.mode in (Mode.APPROACH, Mode.HOLD) and guidance_due:
+        sim.guidance_cmd = guidance.plan(sim.mpc, nav, mode)
+    elif mode.mode not in (Mode.APPROACH, Mode.HOLD):
+        sim.guidance_cmd = None
+    timed(sim, "guidance", t0)
+
+    t0 = time.perf_counter()
+    roll_reference = np.asarray(sim.configs.gnc["pointing"]["roll_reference_H"], dtype=float)
+    attitude_cmd = pointing.command(nav, sim.n, dt_control, roll_reference)
+    timed(sim, "pointing", t0)
+
+    t0 = time.perf_counter()
+    wrench = control.wrench(nav, sim.guidance_cmd, attitude_cmd, sim.gains, sim.n, sim.bodies.chaser_mass)
+    timed(sim, "control", t0)
+
+    t0 = time.perf_counter()
+    if mode.mode == Mode.ABORT:
+        force_A = abort.force(sim.burn, nav, sim.accel, sim.bodies.chaser_mass)
+        wrench = Wrench(nav.t, force_A, wrench.torque_A)
+    timed(sim, "abort", t0)
+
+    t0 = time.perf_counter()
+    command = allocation.allocate(sim.allocator, wrench, dt_control)
+    timed(sim, "allocation", t0)
+    events = fdir.check(nav, sim.guidance_cmd, command, slack_limit=1e-3)
+    record(sim, nav, mode, command, wrench, attitude_cmd, events, dt_control)
+    return command, mode, nav
+
+
+def record(sim: Simulation, nav: NavEstimate, mode: ModeState, command: ThrusterCommand, wrench: Wrench, attitude_cmd, events: fdir.FdirEvents, dt: float) -> None:
+    """Append one log row and update the propellant counters."""
+    truth = sim.truth
+    sim.impulse["total"] += float(command.thrust_n.sum()) * dt
+    sim.impulse["trans"] += float(np.linalg.norm(command.achieved.force_A)) * dt
+    sim.impulse["last_thrust"] = float(command.thrust_n.sum())
+    dcm_hn = hill_dcm(sim.n, truth.t)
+    pointing_err = pointing.pointing_error_rad(truth.beta_AN, truth.rho_H, dcm_hn, sim.dcm_CA)
+    g = sim.guidance_cmd
+    sim.log.add(
+        t=truth.t, mode=mode.mode.value, x=truth.rho_H[0], y=truth.rho_H[1], z=truth.rho_H[2],
+        vx=truth.v_H[0], vy=truth.v_H[1], vz=truth.v_H[2], range_m=float(np.linalg.norm(truth.rho_H)),
+        pointing_err_deg=float(np.rad2deg(pointing_err)),
+        ux=g.u_H[0] if g else 0.0, uy=g.u_H[1] if g else 0.0, uz=g.u_H[2] if g else 0.0,
+        ref_y=g.rho_ref_H[1] if g else np.nan, slack=g.slack_max if g else 0.0, solve_ms=1e3 * g.solve_time_s if g else 0.0,
+        force_cmd=float(np.linalg.norm(wrench.force_A)), torque_cmd=float(np.linalg.norm(wrench.torque_A)),
+        thrust_total=float(command.thrust_n.sum()), residual=events.allocation_residual,
+        dv_total=sim.impulse["total"] / sim.bodies.chaser_mass, dv_trans=sim.impulse["trans"] / sim.bodies.chaser_mass,
+        burn_active=sim.burn.active, burn_remaining=float(np.linalg.norm(sim.burn.remaining)) if sim.burn.active else 0.0,
+        events="; ".join(mode.events),
+    )
+
+
+def run(configs: Configs, seed: int | None = None, run_dir: Path | None = None) -> dict[str, Any]:
+    """Run the scenario to its end and return the summary; write the run directory if given."""
+    sim = build(configs, seed)
+    rates = configs.gnc["rates"]
+    dt_truth = 1.0 / rates["truth_hz"]
+    dt_control = 1.0 / rates["control_hz"]
+    truth_per_control = rates["truth_hz"] // rates["control_hz"]
+    control_per_guidance = rates["control_hz"] // rates["guidance_hz"]
+    duration = float(configs.scenario["duration_s"])
+    hold_duration = float(configs.scenario["hold"]["hold_duration_s"])
+    hold_entered: float | None = None
+    abort_entered: float | None = None
+    steps = int(round(duration / dt_control))
+    for k in range(steps):
+        command, mode, nav = control_step(sim, dt_control, guidance_due=(k % control_per_guidance == 0))
+        if mode.mode == Mode.HOLD and hold_entered is None:
+            hold_entered = sim.truth.t
+        if mode.mode == Mode.ABORT and abort_entered is None:
+            abort_entered = sim.truth.t
+        t0 = time.perf_counter()
+        for _ in range(truth_per_control):
+            specific_force = command.achieved.force_A / sim.bodies.chaser_mass
+            sensors.measure(sim.accel, specific_force, dt_truth, sim.rng)
+            sim.truth = dynamics.step(sim.truth, command, sim.bodies, dt_truth)
+        timed(sim, "truth", t0)
+        if hold_entered is not None and sim.truth.t - hold_entered >= hold_duration:
+            break
+        if abort_entered is not None and not sim.burn.active and sim.truth.t - abort_entered >= configs.gnc["abort"]["post_burn_log_s"]:
+            break
+    summary = summarise(sim, hold_entered, abort_entered)
+    if run_dir is not None:
+        write_provenance(run_dir, configs, sim.seed)
+        sim.log.frame().write_parquet(run_dir / "log.parquet")
+        (run_dir / "summary.json").write_text(json.dumps(summary, indent=1, default=float), encoding="utf-8")
+    return summary
+
+
+def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float | None) -> dict[str, Any]:
+    """Compute the requirement measurements of the run."""
+    frame = sim.log.frame()
+    scenario = sim.configs.scenario
+    rho_hold = np.asarray(scenario["hold"]["rho_hold_H_m"], dtype=float)
+    tan_c = np.tan(np.deg2rad(scenario["constraints"]["corridor_half_angle_deg"]))
+    r_ko = scenario["constraints"]["keep_out_radius_m"]
+    pos = frame.select(["x", "y", "z"]).to_numpy()
+    vel = frame.select(["vx", "vy", "vz"]).to_numpy()
+    modes = frame["mode"].to_numpy()
+    guided = np.isin(modes, [Mode.APPROACH.value, Mode.HOLD.value])
+    corridor = (np.maximum(np.abs(pos[:, 0]), np.abs(pos[:, 2])) - (-pos[:, 1]) * tan_c)[guided]
+    keep_out_all = r_ko - np.linalg.norm(pos, axis=1)
+    hold = modes == Mode.HOLD.value
+    hold_err = np.linalg.norm(pos[hold] - rho_hold, axis=1) if hold.any() else np.array([np.nan])
+    hold_speed = np.linalg.norm(vel[hold], axis=1) if hold.any() else np.array([np.nan])
+    dv_total = float(frame["dv_total"][-1])
+    dv_trans = float(frame["dv_trans"][-1])
+    latency = {stage: {"mean_ms": 1e3 * float(np.mean(v)), "max_ms": 1e3 * float(np.max(v))} for stage, v in sim.latency.items() if v}
+    return {
+        "seed": sim.seed,
+        "duration_s": float(frame["t"][-1]),
+        "final_mode": str(modes[-1]),
+        "hold_entered_s": hold_entered,
+        "abort_entered_s": abort_entered,
+        "abort_reason": sim.modes.abort_reason,
+        "corridor_violations": int((corridor > 0.0).sum()),
+        "corridor_max_violation_m": float(max(corridor.max(), 0.0)) if corridor.size else 0.0,
+        "keep_out_violations": int((keep_out_all > 0.0).sum()),
+        "min_distance_m": float(np.linalg.norm(pos, axis=1).min()),
+        "hold_error_max_m": float(hold_err.max()),
+        "hold_speed_max_m_s": float(hold_speed.max()),
+        "pointing_error_max_deg": float(frame.filter(pl.col("mode") != Mode.INIT.value)["pointing_err_deg"].max()),
+        "pointing_error_guided_max_deg": float(frame["pointing_err_deg"].to_numpy()[guided].max()) if guided.any() else np.nan,
+        "dv_total_m_s": dv_total,
+        "dv_trans_m_s": dv_trans,
+        "dv_att_m_s": dv_total - dv_trans,
+        "dv_abort_m_s": sim.burn.delta_v_spent,
+        "burn_start_delay_s": sim.burn.start_delay,
+        "burn_duration_s": sim.burn.duration,
+        "burn_residual_m_s": float(np.linalg.norm(sim.burn.remaining)) if sim.burn.started else np.nan,
+        "burn_calibrated": sim.burn.calibrated,
+        "mpc_solve_ms_max": float(frame["solve_ms"].max()),
+        "mpc_slack_max": float(frame["slack"].max()),
+        "latency_ms": latency,
+    }

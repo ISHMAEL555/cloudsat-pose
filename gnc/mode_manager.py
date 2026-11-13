@@ -1,0 +1,120 @@
+"""Mode manager: INIT, APPROACH, HOLD, ABORT (docs/gnc_7a_design.md, section 9).
+
+Abort triggers in 7a: a keep-out breach on the truth, and a scripted trigger. The vision-loss
+counter is here already, fed by the navigation's `valid` flag, so 7d only adds the NIS trigger.
+"""
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from gnc.types import Mode, ModeState, NavEstimate
+
+FloatArray = NDArray[np.float64]
+
+
+@dataclass
+class ModeManager:
+    """The mode logic and its timers."""
+
+    t_start: float
+    hold_box: float
+    hold_speed: float
+    dwell: float
+    vision_loss_frames: int
+    calibration_quiet: float
+    rho_hold: FloatArray
+    keep_out_radius: float
+    scripted: dict[str, Any] | None
+    mode: Mode = Mode.INIT
+    mode_entered: float = 0.0
+    dwell_start: float | None = None
+    hold_entered: float | None = None
+    missing_frames: int = 0
+    thrusters_off_since: float | None = None
+    abort_reason: str = ""
+
+
+def from_config(gnc: dict[str, Any], scenario: dict[str, Any]) -> ModeManager:
+    """Build the mode manager from the configs."""
+    modes = gnc["modes"]
+    scripted = scenario.get("abort_trigger")
+    return ModeManager(
+        t_start=float(modes["t_start_s"]),
+        hold_box=float(modes["hold_box_m"]),
+        hold_speed=float(modes["hold_speed_m_s"]),
+        dwell=float(modes["dwell_s"]),
+        vision_loss_frames=int(modes["vision_loss_frames"]),
+        calibration_quiet=float(modes["calibration_quiet_s"]),
+        rho_hold=np.asarray(scenario["hold"]["rho_hold_H_m"], dtype=float),
+        keep_out_radius=float(scenario["constraints"]["keep_out_radius_m"]),
+        scripted=scripted if isinstance(scripted, dict) else None,
+    )
+
+
+def in_hold_box(manager: ModeManager, nav: NavEstimate) -> bool:
+    """Return whether the estimate is inside the hold position and speed box."""
+    return bool(
+        np.linalg.norm(nav.rho_H - manager.rho_hold) < manager.hold_box and np.linalg.norm(nav.v_H) < manager.hold_speed
+    )
+
+
+def scripted_trigger(manager: ModeManager, nav: NavEstimate) -> bool:
+    """Return whether the scenario's scripted abort fires now."""
+    script = manager.scripted
+    if script is None or manager.mode.value != script.get("mode"):
+        return False
+    if manager.mode == Mode.APPROACH:
+        return bool(np.linalg.norm(nav.rho_H) <= float(script["range_m"]))
+    if manager.mode == Mode.HOLD and manager.hold_entered is not None:
+        return bool(nav.t - manager.hold_entered >= float(script["after_s"]))
+    return False
+
+
+def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrusting: bool) -> ModeState:
+    """Advance the mode logic by one control step and return the mode state."""
+    events: list[str] = []
+    if thrusting:
+        manager.thrusters_off_since = None
+    elif manager.thrusters_off_since is None:
+        manager.thrusters_off_since = nav.t
+    manager.missing_frames = 0 if nav.valid else manager.missing_frames + 1
+
+    if manager.mode in (Mode.APPROACH, Mode.HOLD):
+        reason = ""
+        if truth_distance < manager.keep_out_radius:
+            reason = "keep-out breach"
+        elif manager.missing_frames >= manager.vision_loss_frames:
+            reason = "vision loss"
+        elif scripted_trigger(manager, nav):
+            reason = "scripted"
+        if reason:
+            enter(manager, Mode.ABORT, nav.t, events)
+            manager.abort_reason = reason
+            events.append(f"abort: {reason}")
+
+    if manager.mode == Mode.INIT and nav.t >= manager.t_start:
+        enter(manager, Mode.APPROACH, nav.t, events)
+    elif manager.mode == Mode.APPROACH:
+        if in_hold_box(manager, nav):
+            manager.dwell_start = nav.t if manager.dwell_start is None else manager.dwell_start
+            if nav.t - manager.dwell_start >= manager.dwell:
+                enter(manager, Mode.HOLD, nav.t, events)
+                manager.hold_entered = nav.t
+        else:
+            manager.dwell_start = None
+    return ModeState(nav.t, manager.mode, nav.t - manager.mode_entered, manager.abort_reason, tuple(events))
+
+
+def enter(manager: ModeManager, mode: Mode, t: float, events: list[str]) -> None:
+    """Switch mode and record the event."""
+    events.append(f"{manager.mode.value} -> {mode.value}")
+    manager.mode = mode
+    manager.mode_entered = t
+
+
+def calibration_available(manager: ModeManager, t: float) -> bool:
+    """Return whether the thrusters have been off long enough to zero the accelerometer."""
+    return manager.thrusters_off_since is not None and t - manager.thrusters_off_since >= manager.calibration_quiet

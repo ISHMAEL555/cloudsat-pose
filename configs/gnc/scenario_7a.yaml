@@ -1,0 +1,35 @@
+# Nominal 7a scenario: V-bar approach from 100 m to the 13 m hold with perfect navigation.
+
+name: nominal_7a
+seed: 0
+duration_s: 2700.0
+
+orbit:
+  semi_major_axis_m: 7083.0e+3     # CloudSat, 705 km
+  mu_m3_s2: 3.986004418e+14
+
+chaser:
+  rho0_H_m: [0.0, -100.0, 0.0]
+  v0_H_m_s: [0.0, 0.0, 0.0]
+  initial_pointing_error_deg: 5.0  # about a random axis, from the seed
+  omega0_AN_rad_s: [0.0, 0.0, 0.0]
+
+target:
+  spin_deg_s: 1.0                  # drawn away from the principal axes as in blender/sequence.py
+  inertia_kg_m2:                   # blender/sequence.py approximate_inertia(), about the B origin
+    - [775.188, 0.0, 0.0]
+    - [0.0, 609.712, 0.0]
+    - [0.0, 0.0, 543.559]
+  max_principal_alignment: 0.75
+
+hold:
+  rho_hold_H_m: [0.0, -13.0, 0.0]
+  hold_duration_s: 300.0           # the run ends this long after HOLD is entered
+
+constraints:
+  corridor_half_angle_deg: 10.0
+  keep_out_radius_m: 7.0
+
+# Scripted abort for the abort test cases: none, or {mode: APPROACH, range_m: 30.0}, or
+# {mode: HOLD, after_s: 60.0}.
+abort_trigger: none
