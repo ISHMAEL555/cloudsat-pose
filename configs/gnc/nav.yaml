@@ -1,0 +1,21 @@
+# Navigation filters (docs/gnc_7b_design.md, section 2). The MEKF constants are the frozen Phase 6
+# values, read from configs/final.yaml at load time (not copied); `mekf.overrides` may replace any
+# of them for a variant run, and the run's provenance records what was used.
+
+mekf:
+  constants_from: configs/final.yaml      # filter: tau_s, correlated_fraction_of_r, q_omega, q_v, initial sigmas, gate; guard
+  overrides: {}
+  propagation: constant_omega             # the frozen model; "euler" is decision 7, built only if GNC-NAV-03 fails
+  thruster_input: true                    # the chaser's thruster and rotating-frame acceleration of r_C as a known input
+
+cw_ekf:
+  q_v_m2_s3: 1.0e-8                       # velocity random walk; tuned on seeds 1000-1019
+  tau_s: 1.3                              # Gauss-Markov position error, from the Phase 5 measurement
+  correlated_fraction: 0.4                # of R_H; the rest is white
+  gate_nis_3_dof: 11.3449                 # chi-square(3) at 99%
+  initial_sigma_v_m_s: 0.1                # the planned velocity is known to 0.01 m/s (dispersion); 10x margin
+  consider_range_bias_sigma: 0.0030       # Schmidt consider state: the range bias's stated 1 sigma, as a fraction of range
+  use_accelerometer_in_burn: true         # measured specific force replaces the commanded one while the abort burn runs
+
+startup:
+  planned_rho_from_scenario: true         # before the first PnP solution, navigation outputs the planned start point

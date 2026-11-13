@@ -1,30 +1,328 @@
-"""Navigation: in 7a the estimate is the truth (docs/gnc_7a_design.md, section 10).
+"""Navigation: the MEKF for the target's pose and spin and the CW EKF for the relative motion.
 
-7b replaces `update` with the MEKF and the CW EKF; the output type stays the same.
+7a's perfect navigation stays available as `perfect` (scenario `navigation: truth`). With
+`navigation: filter` the synthetic PnP generator produces a frame per control step, the Phase 5
+guard starts the filters from three agreeing frames, the MEKF's 6-dof gate decides "accepted",
+and the CW EKF takes the accepted position in H (docs/gnc_7b_design.md, section 2).
+
+Frame conversions: r_C = [CA][AN][NH](-rho_H), so rho_H = -[HN][NA][AC] r_C. The known
+acceleration of r_C handed to the MEKF (section 2.4, rev 2 and the implementation note) is
+    a_C = -[CA] F_A / m - omega_dot_C x r_C - 2 omega_C x v_C - omega_C x (omega_C x r_C)
+with omega_C the camera's inertial rate and omega_dot_C from the achieved torque: without the
+rotating-frame terms the attitude acquisition manoeuvre slides the target across the image at up
+to 0.3 m/s and the constant-velocity model would reject every frame.
 """
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from gnc.dynamics import relative_pose
+from filter import guard, mekf, mekf_gm
+from gnc import cw_ekf, measurement_model
+from gnc.config import ROOT, load_yaml
+from gnc.cw import hill_dcm
+from gnc.dynamics import euler_omega_dot_torque, relative_pose
 from gnc.types import NavEstimate, TruthState
-from pose.attitude import dcm_to_beta
+from pose.attitude import beta_to_dcm, dcm_to_beta
 
 FloatArray = NDArray[np.float64]
 
 
-def update(truth: TruthState, dcm_CA: FloatArray) -> NavEstimate:
-    """Return the perfect estimate of the truth, with the relative pose derived from it."""
-    dcm_bc, omega_bc = relative_pose(truth, dcm_CA)
-    return NavEstimate(
-        truth.t,
-        truth.rho_H.copy(),
-        truth.v_H.copy(),
-        truth.beta_AN.copy(),
-        truth.omega_AN.copy(),
-        dcm_to_beta(dcm_bc),
-        omega_bc,
-        None,
-        True,
-        float("nan"),
+@dataclass(frozen=True)
+class NavDiagnostics:
+    """What the sim logs about one navigation step; errors are estimate minus truth."""
+
+    kind: str  # the generator's frame kind
+    measured: bool
+    accepted: bool  # the MEKF's gate
+    cw_accepted: bool
+    nis_mekf: float
+    nis_cw: float
+    nees_pose: float  # 6 dof: dalpha, domega, against the MEKF's covariance
+    nees_trans: float  # 6 dof: drho_H, dv_H, against the CW EKF's covariance
+    attitude_error_rad: float
+    omega_BN_error_rad_s: FloatArray
+    rho_error_H: FloatArray
+    rho_error_C: FloatArray
+    v_error_H: FloatArray
+    v_error_C: FloatArray
+    sigma_rho_H: FloatArray
+    sigma_v_H: FloatArray
+    initialised: bool
+    restarted: bool
+    keypoints_in_frame: int
+    started: bool = False  # the filters were (re)initialised on this step
+    z_H: FloatArray = field(default_factory=lambda: np.full(3, np.nan))  # the position offered to the CW EKF
+    r_H: FloatArray = field(default_factory=lambda: np.full(6, np.nan))  # its R_H: xx, yy, zz, xy, xz, yz
+    u_H: FloatArray = field(default_factory=lambda: np.full(3, np.nan))  # the known acceleration used
+    b_H: FloatArray = field(default_factory=lambda: np.full(3, np.nan))  # the range-bias column
+
+
+@dataclass
+class Navigator:
+    """Both filters, the guard and the measurement generator of one run."""
+
+    model: measurement_model.MeasurementModel
+    dcm_CA: FloatArray
+    n: float
+    dt: float
+    mass: float
+    inertia_A: FloatArray
+    q_omega: float
+    q_v_mekf: float
+    tau_mekf: float
+    fraction_mekf: float
+    gate_mekf: float
+    sigma_omega0: float
+    sigma_v0_mekf: float
+    thruster_input: bool
+    q_v_cw: float
+    tau_cw: float
+    fraction_cw: float
+    gate_cw: float
+    sigma_v0_cw: float
+    sigma_bias: float
+    use_accelerometer: bool
+    startup: guard.StartupCheck
+    rejections: guard.RejectionCounter
+    planned_rho_H: FloatArray
+    planned_v_H: FloatArray
+    mekf_state: mekf_gm.GmState | None = None
+    cw_state: cw_ekf.CwState | None = None
+    last_r: FloatArray | None = None
+    last_raw_rho_H: FloatArray | None = None
+    last_raw_beta_BC: FloatArray | None = None
+    restarts: int = 0
+    counts: dict[str, int] = field(default_factory=dict)
+    replay: dict[str, Any] = field(default_factory=dict)  # this step's CW EKF inputs, for the log
+
+
+def frozen_constants(nav: dict[str, Any]) -> dict[str, Any]:
+    """Return the MEKF and guard constants from configs/final.yaml with the nav.yaml overrides applied."""
+    final = load_yaml(ROOT / nav["mekf"]["constants_from"])
+    constants = {**final["filter"], **{f"guard_{k}": v for k, v in final["guard"].items()}}
+    constants.update(nav["mekf"].get("overrides") or {})
+    return constants
+
+
+def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator) -> Navigator:
+    """Build the navigator from the configs (vehicle, gnc, scenario, errors, nav) and the run's rng."""
+    nav, scenario, vehicle = configs.nav, configs.scenario, configs.vehicle
+    dt = 1.0 / configs.gnc["rates"]["control_hz"]
+    constants = frozen_constants(nav)
+    cw = nav["cw_ekf"]
+    model = measurement_model.from_config(configs.errors, points_b, rng, dt, float(scenario["duration_s"]))
+    orbit = scenario["orbit"]
+    return Navigator(
+        model=model,
+        dcm_CA=np.asarray(vehicle["dcm_CA"], dtype=float),
+        n=float(np.sqrt(orbit["mu_m3_s2"] / orbit["semi_major_axis_m"] ** 3)),
+        dt=dt,
+        mass=float(vehicle["mass_kg"]),
+        inertia_A=np.asarray(vehicle["inertia_kg_m2"], dtype=float),
+        q_omega=float(constants["q_omega_rad2_s3"]),
+        q_v_mekf=float(constants["q_v_m2_s3"]),
+        tau_mekf=float(constants["tau_s"]),
+        fraction_mekf=float(constants["correlated_fraction_of_r"]),
+        gate_mekf=float(constants["gate_nis_6_dof"]),
+        sigma_omega0=float(np.deg2rad(constants["initial_sigma_omega_deg_s"])),
+        sigma_v0_mekf=float(constants["initial_sigma_v_m_s"]),
+        thruster_input=bool(nav["mekf"]["thruster_input"]),
+        q_v_cw=float(cw["q_v_m2_s3"]),
+        tau_cw=float(cw["tau_s"]),
+        fraction_cw=float(cw["correlated_fraction"]),
+        gate_cw=float(cw["gate_nis_3_dof"]),
+        sigma_v0_cw=float(cw["initial_sigma_v_m_s"]),
+        sigma_bias=float(cw["consider_range_bias_sigma"]),
+        use_accelerometer=bool(cw["use_accelerometer_in_burn"]),
+        startup=guard.StartupCheck(guard.GuardSettings(float(constants["guard_attitude_deg"]), float(constants["guard_position_m"]), int(constants["guard_restart_after_rejections"]))),
+        rejections=guard.RejectionCounter(int(constants["guard_restart_after_rejections"])),
+        planned_rho_H=np.asarray(scenario["chaser"]["rho0_H_m"], dtype=float),
+        planned_v_H=np.asarray(scenario["chaser"]["v0_H_m_s"], dtype=float),
     )
+
+
+def perfect(truth: TruthState, dcm_CA: FloatArray) -> NavEstimate:
+    """Return the perfect estimate of the truth (7a), with the relative pose derived from it."""
+    dcm_bc, omega_bc = relative_pose(truth, dcm_CA)
+    return NavEstimate(truth.t, truth.rho_H.copy(), truth.v_H.copy(), truth.beta_AN.copy(), truth.omega_AN.copy(), dcm_to_beta(dcm_bc), omega_bc, None, True, float("nan"))
+
+
+def update(truth: TruthState, dcm_CA: FloatArray) -> NavEstimate:
+    """7a entry point, kept for the frozen baseline: the perfect estimate."""
+    return perfect(truth, dcm_CA)
+
+
+def dcm_HC(truth: TruthState, dcm_CA: FloatArray, n: float) -> FloatArray:
+    """Return [HC] = [HN][NA][AC] from the chaser's known attitude and the time."""
+    return hill_dcm(n, truth.t) @ beta_to_dcm(truth.beta_AN).T @ dcm_CA.T
+
+
+def camera_frame_acceleration(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: FloatArray) -> FloatArray:
+    """Return the known acceleration of r_C for the MEKF's propagation (module docstring)."""
+    if not nav.thruster_input or nav.mekf_state is None:
+        return np.zeros(3)
+    omega_c = nav.dcm_CA @ truth.omega_AN
+    omega_dot_c = nav.dcm_CA @ euler_omega_dot_torque(truth.omega_AN, nav.inertia_A, torque_A)
+    r_c, v_c = nav.mekf_state.r, nav.mekf_state.v
+    return -nav.dcm_CA @ force_A / nav.mass - np.cross(omega_dot_c, r_c) - 2.0 * np.cross(omega_c, v_c) - np.cross(omega_c, np.cross(omega_c, r_c))
+
+
+def count(nav: Navigator, key: str) -> None:
+    """Increment a bookkeeping counter."""
+    nav.counts[key] = nav.counts.get(key, 0) + 1
+
+
+def start_filters(nav: Navigator, meas: measurement_model.PnpMeasurement, dcm_hc: FloatArray, v_h: FloatArray) -> None:
+    """Initialise both filters from an accepted start-up frame."""
+    nav.mekf_state = mekf_gm.initialise(meas.beta_BC, meas.r_C, meas.covariance, nav.fraction_mekf, nav.sigma_omega0, nav.sigma_v0_mekf)
+    r_h = dcm_hc @ meas.covariance[3:, 3:] @ dcm_hc.T
+    rho = -dcm_hc @ meas.r_C
+    b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(meas.r_C)))
+    nav.cw_state = cw_ekf.initialise(rho, v_h, r_h, nav.fraction_cw, nav.sigma_v0_cw, nav.sigma_bias, b)
+    nav.last_r = meas.covariance
+    nav.rejections.in_a_row = 0
+
+
+def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: FloatArray, specific_force_A: FloatArray | None, burning: bool) -> tuple[NavEstimate, NavDiagnostics]:
+    """Run one navigation step: generate the frame, run the guard and both filters, return the estimate.
+
+    force_A and torque_A are what the thrusters achieved over the step just finished; specific_force_A
+    is the accelerometer's mean measurement over it, used instead of the command while a burn runs.
+    """
+    dcm_bc_true, omega_bc_true = relative_pose(truth, nav.dcm_CA)
+    dcm_hc = dcm_HC(truth, nav.dcm_CA, nav.n)
+    r_c_true = -dcm_hc.T @ truth.rho_H
+    meas = measurement_model.generate(nav.model, truth.t, dcm_to_beta(dcm_bc_true), r_c_true)
+    count(nav, f"kind_{meas.kind}")
+    nav.replay = {}
+    restarted = False
+    accepted = cw_accepted = False
+    nis_mekf = nis_cw = float("nan")
+
+    accel_a = specific_force_A if (burning and nav.use_accelerometer and specific_force_A is not None) else force_A / nav.mass
+    u_h = hill_dcm(nav.n, truth.t) @ beta_to_dcm(truth.beta_AN).T @ accel_a
+    if nav.mekf_state is None:
+        if nav.cw_state is not None:  # searching after a restart: the CW EKF propagates on the known input
+            r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
+            nav.cw_state = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, None, nav.gate_cw).state
+        if nav.startup.add(truth.t, meas.beta_BC, meas.r_C):
+            v_h = nav.cw_state.v.copy() if nav.cw_state is not None else nav.planned_v_H
+            start_filters(nav, meas, dcm_hc, v_h)
+            count(nav, "starts")
+            nav.replay = {"started": True, "z_H": -dcm_hc @ meas.r_C, "r_H": dcm_hc @ meas.covariance[3:, 3:] @ dcm_hc.T,
+                          "b_H": cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(meas.r_C)))}
+        if meas.valid:
+            nav.last_raw_rho_H = -dcm_hc @ meas.r_C
+            nav.last_raw_beta_BC = meas.beta_BC
+    else:
+        a_c = camera_frame_acceleration(nav, truth, force_A, torque_A)
+        r_now = meas.covariance if meas.valid else nav.last_r
+        result = mekf_gm.filter_step(
+            nav.mekf_state, nav.dt, nav.q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
+            meas.beta_BC, meas.r_C, nav.gate_mekf, acceleration=a_c,
+        )
+        nav.mekf_state, _, _, nis_mekf, measured, accepted = result
+        if meas.valid:
+            nav.last_r = meas.covariance
+            if meas.kind != "ok":
+                count(nav, f"gross_{'rejected' if not accepted else 'accepted'}_{meas.kind}")
+        # CW EKF: the thruster acceleration in H from the achieved force, or the accelerometer in a burn.
+        r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
+        z = -dcm_hc @ meas.r_C if (meas.valid and accepted) else None
+        b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
+        cw_result = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, z, nav.gate_cw, b)
+        nav.cw_state, nis_cw, cw_accepted = cw_result.state, cw_result.nis, cw_result.accepted
+        if z is not None and not cw_accepted:
+            count(nav, "cw_only_rejections")
+        nav.replay = {"z_H": z if z is not None else np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": b}
+        if measured and nav.rejections.record(accepted):
+            nav.mekf_state = None
+            nav.startup.reset()
+            nav.restarts += 1
+            restarted = True
+            count(nav, "restarts")
+
+    estimate = assemble(nav, truth, dcm_hc, meas, accepted)
+    return estimate, diagnostics(nav, truth, estimate, meas, dcm_bc_true, omega_bc_true, dcm_hc, accepted, cw_accepted, nis_mekf, nis_cw, restarted)
+
+
+def assemble(nav: Navigator, truth: TruthState, dcm_hc: FloatArray, meas: measurement_model.PnpMeasurement, accepted: bool) -> NavEstimate:
+    """Build the NavEstimate from the filters, or the fallback before they start."""
+    if nav.mekf_state is None or nav.cw_state is None:
+        # Before the first start: the latest raw PnP position, or the plan. While searching after a
+        # restart: the CW EKF's propagation on the known input (design note rev 2, section 2.5).
+        if nav.cw_state is not None:
+            rho, v = nav.cw_state.rho, nav.cw_state.v
+        else:
+            rho = nav.last_raw_rho_H if nav.last_raw_rho_H is not None else nav.planned_rho_H
+            v = nav.planned_v_H
+        beta_bc = nav.last_raw_beta_BC if nav.last_raw_beta_BC is not None else np.array([1.0, 0.0, 0.0, 0.0])  # no estimate yet
+        return NavEstimate(truth.t, rho.copy(), v.copy(), truth.beta_AN.copy(), truth.omega_AN.copy(), beta_bc, np.zeros(3), None, False, float("nan"))
+    covariance = np.zeros((12, 12))
+    covariance[:6, :6] = nav.mekf_state.covariance[:6, :6]
+    covariance[6:, 6:] = nav.cw_state.covariance[:6, :6]
+    return NavEstimate(
+        truth.t, nav.cw_state.rho.copy(), nav.cw_state.v.copy(), truth.beta_AN.copy(), truth.omega_AN.copy(),
+        nav.mekf_state.beta.copy(), nav.mekf_state.omega.copy(), covariance, bool(meas.valid and accepted), float("nan"),
+    )
+
+
+def omega_BN_estimate(estimate: NavEstimate, dcm_CA: FloatArray) -> FloatArray:
+    """Return omega_BN = omega_BC + [BC][CA] omega_AN from the estimate and the known chaser rate."""
+    return estimate.omega_BC + beta_to_dcm(estimate.beta_BC) @ dcm_CA @ estimate.omega_AN
+
+
+def diagnostics(
+    nav: Navigator,
+    truth: TruthState,
+    estimate: NavEstimate,
+    meas: measurement_model.PnpMeasurement,
+    dcm_bc_true: FloatArray,
+    omega_bc_true: FloatArray,
+    dcm_hc: FloatArray,
+    accepted: bool,
+    cw_accepted: bool,
+    nis_mekf: float,
+    nis_cw: float,
+    restarted: bool,
+) -> NavDiagnostics:
+    """Compute the estimation errors and NEES of this step against the truth."""
+    initialised = nav.mekf_state is not None and nav.cw_state is not None
+    rho_err_h = estimate.rho_H - truth.rho_H
+    v_err_h = estimate.v_H - truth.v_H
+    if initialised:
+        dalpha = mekf.attitude_error(dcm_to_beta(dcm_bc_true), estimate.beta_BC)  # estimate -> truth
+        domega = omega_bc_true - estimate.omega_BC
+        pose_err = np.concatenate((dalpha, domega))
+        nees_pose = float(pose_err @ np.linalg.solve(nav.mekf_state.covariance[:6, :6], pose_err))
+        trans_err = np.concatenate((rho_err_h, v_err_h))
+        nees_trans = float(trans_err @ np.linalg.solve(nav.cw_state.covariance[:6, :6], trans_err))
+        omega_bn_err = omega_BN_estimate(estimate, nav.dcm_CA) - truth.omega_BN
+        sigma_rho = np.sqrt(np.diag(nav.cw_state.covariance[:3, :3]))
+        sigma_v = np.sqrt(np.diag(nav.cw_state.covariance[3:6, 3:6]))
+        attitude_error = float(np.linalg.norm(dalpha))
+    else:
+        nees_pose = nees_trans = float("nan")
+        omega_bn_err = np.full(3, np.nan)
+        sigma_rho = sigma_v = np.full(3, np.nan)
+        attitude_error = float("nan")
+    replay = nav.replay
+    r_h = replay.get("r_H")
+    r_h6 = np.array([r_h[0, 0], r_h[1, 1], r_h[2, 2], r_h[0, 1], r_h[0, 2], r_h[1, 2]]) if r_h is not None else np.full(6, np.nan)
+    return NavDiagnostics(
+        meas.kind, meas.valid, accepted, cw_accepted, nis_mekf, nis_cw, nees_pose, nees_trans, attitude_error, omega_bn_err,
+        rho_err_h, dcm_hc.T @ rho_err_h, v_err_h, dcm_hc.T @ v_err_h, sigma_rho, sigma_v, initialised, restarted, meas.keypoints_in_frame,
+        bool(replay.get("started", False)), replay.get("z_H", np.full(3, np.nan)), r_h6, replay.get("u_H", np.full(3, np.nan)),
+        replay.get("b_H", np.full(3, np.nan)),
+    )
+
+
+def load_keypoints(path: Path = ROOT / "model" / "keypoints_B.json") -> FloatArray:
+    """Return the 11 keypoints in B from the model file."""
+    import json
+
+    return np.array([p["p_B"] for p in json.loads(path.read_text(encoding="utf-8"))["keypoints"]], dtype=float)

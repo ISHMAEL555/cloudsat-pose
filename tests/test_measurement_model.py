@@ -201,7 +201,7 @@ def test_event_schedule_has_one_burst_and_one_fault_per_window() -> None:
     m = model(14, duration=1800.0)
     assert sum(e.kind == "burst" for e in m.events) == 6
     assert sum(e.kind == "fault" for e in m.events) == 6
-    assert all(e.frames in (5, 15) for e in m.events if e.kind == "burst")
+    assert all(e.frames in (5, 10) for e in m.events if e.kind == "burst")
     assert all(e.frames in (5, 10) for e in m.events if e.kind == "fault")
 
 

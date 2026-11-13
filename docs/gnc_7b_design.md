@@ -469,3 +469,31 @@ Review findings beyond the eight questions, all folded into the sections above:
 
 What the implementation must still stop for: the thruster-only pointing result (decision 4) if it
 fails; nothing else before the end-of-7b review.
+
+### 10.1 Changes found during implementation (rev 2.1)
+
+- **Range bias: consider state, not R inflation (decision 8 revised).** Inflating the boresight R
+  by the bias² does not carry a constant bias: the filter averages many frames and shrinks it as
+  if it were white. Measured on two 300 s runs at the hold, the along-track error was 1.8 and 1.5
+  times its sigma with the inflation. The CW EKF now carries the range-bias fraction k as a
+  Schmidt consider state (10th state, never updated, prior sigma 0.30% of range,
+  `nav.yaml: cw_ekf.consider_range_bias_sigma`); the same runs give 1.27 and 1.09.
+  `tests/test_cw_ekf.py` checks NEES = 6 over 300 runs with the consider state and a failure
+  without. `errors.yaml: range_bias.inflate_r` stays as an option, off.
+- **The 15-frame burst is a fault scenario, not a held-out draw.** Fifteen consecutive rejected
+  frames is vision loss by the 7a rule, so the burst aborts by design (`tests/test_navigation.py`:
+  abort on the 15th rejected frame, 1.4 s after the first). One burst per 300 s with half of them
+  15 frames would abort about half the held-out runs. Held-out bursts are 5 and 10 frames; the
+  15-frame burst runs in its own scenario with the long same-bias fault, where the abort is the
+  expected outcome and its timing is the FDIR-01 measurement. A false abort is then any abort in
+  a held-out run.
+- **Rotating-frame terms in the MEKF's known input.** The acquisition manoeuvre rotates the camera
+  at up to 1 deg/s, which slides the target across the image at 0.2 to 0.3 m/s at 13 to 20 m. The
+  known acceleration of r_C therefore includes -omega_dot x r - 2 omega x v - omega x (omega x r)
+  with the chaser's known rate and the achieved torque (`gnc/navigation.py`), checked against a
+  numerical second derivative.
+- **The orientation field is the main source of CW EKF inconsistency** (NEES 13 and 20 on two seeds
+  with f_o = 0.20, 3.9 and 3.0 without the field, 2.3 and 2.9 also without bias and outliers). The
+  tuning step (section 6.1) sets the CW EKF's correlated fraction, tau and q_v on the tuning seeds by
+  replaying the logged CW EKF inputs offline (`gnc/tune_7b.py`), since the CW EKF's feedback on the
+  measurement stream is second order; the held-out runs then use the tuned values in the closed loop.

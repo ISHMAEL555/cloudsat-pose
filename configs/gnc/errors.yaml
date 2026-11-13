@@ -30,7 +30,7 @@ orientation_field:
 range_bias:
   source: measured              # +0.30% of range on the boresight, consistent across range bins
   fraction_of_range: 0.0030
-  inflate_r: true               # add bias^2 to the boresight element of R handed to the filters
+  inflate_r: false              # rev 2 option, superseded: the CW EKF carries the bias as a consider state (nav.yaml)
 
 lighting:
   source: measured              # 93 back-lit val frames: NEES ratio 2.8 attitude, 2.1 position; 10% of the set
@@ -55,7 +55,7 @@ outliers:
   bursts:
     source: assumed
     window_s: 300.0             # one burst per window, start uniform in the window
-    frames: [5, 15]             # duration drawn from this list, straddling the 15-frame vision-loss rule
+    frames: [5, 10]             # below the 15-frame vision-loss rule; the 15-frame burst is a fault scenario (rev 2)
   faults:
     source: assumed             # one fixed wrong pose (angle_deg, range_fraction of the gross kind)
     window_s: 300.0
