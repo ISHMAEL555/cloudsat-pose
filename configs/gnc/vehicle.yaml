@@ -15,6 +15,7 @@ dcm_CA:
 
 thrusters:
   f_max_n: 1.0
+  t_min_s: 0.020        # minimum on-time (assumed, cold-gas class: 20 mN s at 1 N); applied in scenarios with min_on_time: true
   # position_A_m, direction_A (force on the body). +/-x faces offset along y (torque about z),
   # +/-y faces along z (torque about x), +/-z faces along x (torque about y).
   list:

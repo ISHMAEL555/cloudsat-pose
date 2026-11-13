@@ -1,0 +1,62 @@
+# Phase 7b (docs/gnc_7b_design.md, section 6.1): the 7a dispersion (position, velocity, 5 deg attitude
+# error, tumble direction, accelerometer) plus the measurement draws of configs/gnc/errors.yaml, the
+# filters in the loop, the 20 ms minimum on-time and the HOLD quiet window. Seeds: 1000-1019 tuning,
+# 2000-2049 held-out (run only after the tuning commit is tagged).
+# Scripted abort at 30 m in APPROACH with the filters in the loop (GNC-FDIR-02, GNC-NAV-06 at the trigger).
+name: 7b_abort_approach
+seed: 0
+duration_s: 2700.0
+orbit:
+  mu_m3_s2: 398600441800000.0
+  semi_major_axis_m: 7083000.0
+chaser:
+  rho0_H_m:
+  - 0.0
+  - -100.0
+  - 0.0
+  v0_H_m_s:
+  - 0.0
+  - 0.0
+  - 0.0
+  initial_pointing_error_deg: 5.0
+  omega0_AN_rad_s:
+  - 0.0
+  - 0.0
+  - 0.0
+target:
+  spin_deg_s: 2.0
+  inertia_kg_m2:
+  - - 775.188
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 609.712
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 543.559
+  max_principal_alignment: 0.75
+hold:
+  hold_duration_s: 300.0
+  rho_hold_H_m:
+  - 0.0
+  - -13.0
+  - 0.0
+constraints:
+  corridor_half_angle_deg: 10.0
+  keep_out_radius_m: 7.0
+abort_trigger:
+  mode: APPROACH
+  range_m: 30.0
+dispersion:
+  position_H_m:
+  - 3.0
+  - 5.0
+  - 3.0
+  velocity_H_m_s:
+  - 0.01
+  - 0.01
+  - 0.01
+navigation: filter
+min_on_time: true
+quiet_window: true

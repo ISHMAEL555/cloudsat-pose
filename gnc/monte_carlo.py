@@ -3,16 +3,23 @@
     .venv/bin/python -m gnc.monte_carlo --scenario configs/gnc/scenario_7a_dispersed.yaml --seeds 20
 """
 
-import argparse
-import json
-from multiprocessing import Pool
+import os
+
+# One BLAS thread per process: the filters' matrices are 3 x 3 to 18 x 18, and threaded BLAS on
+# them costs more than it saves when 12 runs share the machine. Set before numpy is imported.
+for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
+import argparse  # noqa: E402
+import json  # noqa: E402
+from multiprocessing import Pool  # noqa: E402
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+import numpy as np  # noqa: E402
 
-from gnc import sim
-from gnc.config import CONFIG_DIR, Configs, load_configs
+from gnc import sim  # noqa: E402
+from gnc.config import CONFIG_DIR, Configs, load_configs  # noqa: E402
 
 KEYS = (
     "final_mode", "approach_entered_s", "hold_entered_s", "corridor_violations", "keep_out_violations", "min_distance_m",
@@ -20,21 +27,26 @@ KEYS = (
     "pointing_error_init_max_deg", "pointing_error_max_deg", "pointing_error_steady_max_deg", "dv_trans_m_s", "dv_att_m_s", "dv_total_m_s",
     "mpc_solve_ms_max", "mpc_slack_max",
 )
+NAV_KEYS = (
+    "abort_reason", "nav_backlit", "nav_restarts", "nav_att_rms_steady_deg", "nav_omega_rms_steady_deg_s",
+    "nav_nees_pose_mean", "nav_nees_trans_mean", "nav_nis_mekf_mean", "nav_nis_cw_mean", "nav_gross_injected", "nav_gross_rejected",
+)
 
 
 def one(args: tuple[Configs, int, Path]) -> dict[str, Any]:
     """Run one seed and return the summary with its seed."""
     configs, seed, out = args
-    summary = sim.run(configs, seed, out / f"seed_{seed:03d}")
-    return {"seed": seed, **{k: summary[k] for k in KEYS}}
+    summary = sim.run(configs, seed, out / f"seed_{seed:04d}")
+    return {"seed": seed, **{k: v for k, v in summary.items() if k != "latency_ms"}, "latency_ms": summary["latency_ms"]}
 
 
 def table(rows: list[dict[str, Any]]) -> str:
     """Return a Markdown table of min, median and max over the seeds for the numeric keys."""
     lines = ["| Measure | min | median | max |", "|---|---|---|---|"]
-    for key in KEYS:
+    keys = KEYS + tuple(k for k in NAV_KEYS if k in rows[0])
+    for key in keys:
         values = [r[key] for r in rows]
-        if isinstance(values[0], str):
+        if isinstance(values[0], (str, bool)):
             counts = {v: values.count(v) for v in set(values)}
             lines.append(f"| {key} | {counts} | | |")
             continue
@@ -49,7 +61,7 @@ def main() -> None:
     parser.add_argument("--scenario", type=Path, default=CONFIG_DIR / "scenario_7a_dispersed.yaml")
     parser.add_argument("--seeds", type=int, default=20)
     parser.add_argument("--first-seed", type=int, default=1, help="seed 0 stays the frozen nominal run")
-    parser.add_argument("--processes", type=int, default=6)
+    parser.add_argument("--processes", type=int, default=12)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
     configs = load_configs(args.scenario)

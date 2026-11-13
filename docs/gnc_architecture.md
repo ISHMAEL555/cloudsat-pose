@@ -11,19 +11,27 @@ flowchart LR
         DYN[dynamics.step<br/>CW translation, Euler's equations]
         ACC[sensors.measure<br/>accelerometer model]
     end
+    subgraph sensing [Synthetic vision, 10 Hz, 7b]
+        PNP[measurement_model.generate<br/>PnP pose + R, errors, outliers]
+    end
     subgraph loop [GNC, 10 Hz]
-        NAV[navigation.update<br/>7a: truth; 7b: MEKF + CW EKF]
+        NAV[navigation.step<br/>guard, MEKF pose + spin,<br/>CW EKF rho, v; 7a: perfect]
         MM[mode_manager.update<br/>INIT, APPROACH, HOLD, ABORT]
         GUI[guidance.plan, 1 Hz<br/>MPC on CW, OSQP]
         PNT[pointing.command<br/>boresight on target]
         CTL[control.wrench<br/>attitude PD + guidance force]
         ABT[abort.force<br/>burn closed on measured delta-v]
         ALL[allocation.allocate<br/>BVLS, 12 thrusters]
+        PUL[pulses.apply<br/>20 ms minimum on-time, 7b]
         FD[fdir.check<br/>7a stub: slack, residual]
     end
-    DYN -- TruthState --> NAV
+    DYN -- TruthState --> PNP
+    PNP -- PnpMeasurement --> NAV
+    DYN -- "TruthState (chaser attitude, known)" --> NAV
     DYN -- TruthState --> ACC
     ACC -- ImuSample --> ABT
+    ACC -- "specific force, in a burn" --> NAV
+    PUL -- "ThrusterCommand, last step" --> NAV
     NAV -- NavEstimate --> MM
     NAV -- NavEstimate --> GUI
     NAV -- NavEstimate --> PNT
@@ -34,8 +42,9 @@ flowchart LR
     PNT -- AttitudeCommand --> CTL
     CTL -- Wrench --> ALL
     ABT -- Wrench, force part --> ALL
-    ALL -- ThrusterCommand --> DYN
-    ALL -- ThrusterCommand --> FD
+    ALL -- ThrusterCommand --> PUL
+    PUL -- ThrusterCommand --> DYN
+    PUL -- ThrusterCommand --> FD
     GUI -- GuidanceCommand --> FD
 ```
 
@@ -46,6 +55,12 @@ abort). A run writes `results/gnc/<name>/` with the configs as used, `provenance
 hash, git commit, dirty flag), `log.parquet` (one row per control step) and `summary.json` (the
 requirement measurements and the per-stage latency).
 
-What changes per sub-phase: 7b replaces `navigation.update`; 7c feeds it from rendered frames
-through the Phase 3 and 4 pipeline; 7d fills `fdir.check` and the Monte Carlo driver, and ports the
-filter to C++. The interfaces stay as drawn.
+What changes per sub-phase: 7b (done) adds `navigation.step` with the frozen Gauss-Markov MEKF
+for the target's pose and spin and the CW EKF for the relative motion, fed by the synthetic PnP
+generator `measurement_model.generate`, and the pulse accumulator behind the allocator; the 7a
+perfect navigation stays selectable per scenario (`navigation: truth | filter`). The chaser's own
+attitude is taken from the truth (no star tracker or gyro model, a known limit). 7c replaces
+`measurement_model.generate` with rendered frames through the Phase 3 and 4 pipeline; 7d fills
+`fdir.check` and ports the filters to C++. Configuration added in 7b: `configs/gnc/errors.yaml`
+(the measurement-error model, each block marked measured or assumed) and `configs/gnc/nav.yaml`
+(the filters; the MEKF constants are read from `configs/final.yaml`).

@@ -94,10 +94,22 @@ def test_scripted_triggers() -> None:
     assert mode_manager.update(m, nav(105.0, [0, -13, 0], [0, 0, 0]), 13.0, False, 0.0).mode == Mode.ABORT
 
 
-def test_calibration_precondition_needs_quiet_thrusters() -> None:
+def test_calibration_needs_quiet_thrusters_and_is_then_remembered() -> None:
+    """The accelerometer is zeroed once the thrusters have been off for calibration_quiet (7b quiet
+    window); the result holds afterwards, when the thrusters fire again."""
     m = manager()
     mode_manager.update(m, nav(0.0, [0, -50, 0], [0, 0, 0]), 50.0, False, 0.0)
+    mode_manager.update(m, nav(5.0, [0, -50, 0], [0, 0, 0]), 50.0, False, 0.0)
     assert not mode_manager.calibration_available(m, 5.0)
+    mode_manager.update(m, nav(m.calibration_quiet, [0, -50, 0], [0, 0, 0]), 50.0, False, 0.0)
     assert mode_manager.calibration_available(m, m.calibration_quiet)
     mode_manager.update(m, nav(11.0, [0, -50, 0], [0, 0, 0]), 50.0, True, 0.0)
-    assert not mode_manager.calibration_available(m, 30.0)
+    assert mode_manager.calibration_available(m, 30.0)
+
+
+def test_no_calibration_when_the_thrusters_never_rest_long_enough() -> None:
+    """The 7a case: thrusters quiet for under calibration_quiet at a time, never calibrated."""
+    m = manager()
+    for k in range(100):
+        mode_manager.update(m, nav(0.5 * k, [0, -50, 0], [0, 0, 0]), 50.0, k % 18 == 17, 0.0)  # fire every 9 s
+    assert not mode_manager.calibration_available(m, 50.0)

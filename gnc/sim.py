@@ -15,7 +15,7 @@ import numpy as np
 import polars as pl
 from numpy.typing import NDArray
 
-from gnc import abort, allocation, control, dynamics, fdir, guidance, measurement_model, mode_manager, navigation, pointing, sensors
+from gnc import abort, allocation, control, dynamics, fdir, guidance, measurement_model, mode_manager, navigation, pointing, pulses, sensors
 from gnc.config import Configs, mean_motion, write_provenance
 from gnc.cw import hill_dcm
 from gnc.types import GuidanceCommand, Mode, ModeState, NavEstimate, ThrusterCommand, TruthState, Wrench, zero_wrench
@@ -97,6 +97,7 @@ class Simulation:
     guidance_cmd: GuidanceCommand | None = None
     impulse: dict[str, float] = field(default_factory=lambda: {"total": 0.0, "trans": 0.0})
     navigator: navigation.Navigator | None = None  # None: perfect navigation (7a)
+    pulser: pulses.PulseAccumulator | None = None  # None: continuous thrust (7a)
     last_command: ThrusterCommand | None = None  # what the thrusters achieved over the step just finished
     accel_dv_prev: FloatArray = field(default_factory=lambda: np.zeros(3))
     nav_diag: navigation.NavDiagnostics | None = None
@@ -135,8 +136,18 @@ def build(configs: Configs, seed: int | None = None) -> Simulation:
         rng=rng,
         truth=truth,
         navigator=navigator,
+        pulser=pulses.from_config(vehicle, 1.0 / configs.gnc["rates"]["control_hz"]) if configs.scenario.get("min_on_time", False) else None,
     )
     return sim
+
+
+def in_quiet_window(sim: Simulation, t: float) -> bool:
+    """Return whether the scheduled HOLD quiet window is on (scenarios with quiet_window: true)."""
+    if not sim.configs.scenario.get("quiet_window", False) or sim.modes.hold_entered is None or sim.modes.mode != Mode.HOLD:
+        return False
+    modes = sim.configs.gnc["modes"]
+    start = sim.modes.hold_entered + float(modes["quiet_window_after_hold_s"])
+    return start <= t < start + float(modes["quiet_window_s"])
 
 
 def timed(sim: Simulation, stage: str, start: float) -> None:
@@ -190,6 +201,8 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
 
     t0 = time.perf_counter()
     command = allocation.allocate(sim.allocator, wrench, dt_control)
+    if sim.pulser is not None:
+        command = pulses.apply(sim.pulser, sim.allocator, command, quiet=in_quiet_window(sim, nav.t))
     timed(sim, "allocation", t0)
     events = fdir.check(nav, sim.guidance_cmd, command, slack_limit=1e-3)
     record(sim, nav, mode, command, wrench, attitude_cmd, events, dt_control)
@@ -372,7 +385,7 @@ def nav_summary(sim: Simulation, frame: pl.DataFrame, guided: NDArray[np.bool_],
     clean = window & (kinds == "ok") & frame["nav_accepted"].to_numpy()
     accepted = frame["nav_accepted"].to_numpy()
     injected = np.isin(kinds, ["gross", "burst", "fault"]) & init
-    long_fault = (kinds == "long_fault") & init
+    long_fault = np.isin(kinds, ["long_fault", "long_burst"]) & init
     return {
         "nav_backlit": bool(nav.model.backlit),
         "nav_first_valid_s": float(frame["t"].to_numpy()[init].min()) if init.any() else float("nan"),

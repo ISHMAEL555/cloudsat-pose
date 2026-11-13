@@ -32,15 +32,24 @@ the last commit on the branch matches the "Done" list below, then carry on with 
   instead of R inflation, 15-frame burst as a fault scenario. Full suite 411 passed; the 7a
   regression reproduces (draw order kept).
 
+- Step 5: `gnc/pulses.py` (accumulator, quiet window), `vehicle.yaml` t_min 20 ms (applied per
+  scenario, `min_on_time: true`), `gnc.yaml` quiet window 10 s from 60 s into HOLD, the mode
+  manager remembers a calibration (7a never meets it). Thruster-only pointing check: nominal with
+  pulses and perfect nav 0.45 deg max (0.14 deg steady limit cycle); filters in the loop, tuning
+  seed 1000, 0.28 deg (spin 0) and 0.27 deg (spin 2) against 2 deg: **pass, 7b continues**.
+- Step 6: `gnc/consistency.py` (ensemble NEES / NIS, Clopper-Pearson), `gnc/tune_7b.py` (offline
+  replay of the CW EKF, exact to 1e-9, selection rule fixed in its docstring), `gnc/plots_7b.py`,
+  Monte Carlo driver keeps the nav summary and runs BLAS single-threaded, the 7b scenario files.
+  First look (seed 1000): along-track velocity error 41 mm/s p99.7 in the first 100 s at 100 m,
+  under 2.3 mm/s after 300 s; spin rate 0.39 deg/s RMS (NAV-03 fails as predicted). Full suite
+  424 passed.
+
 ## In progress
 
-- Step 5: `gnc/pulses.py`, `vehicle.yaml` t_min, the quiet window; the thruster-only pointing check.
+- Step 7/8: tuning runs on seeds 1000-1019 (spin 0 and spin 2), replay grid, tagged commit.
 
 ## Next
 
-5. `gnc/pulses.py`, `vehicle.yaml` t_min, the quiet window; the thruster-only pointing check.
-6. `gnc/consistency.py` (NEES, NIS).
-7. Monte Carlo seed sets, per-run error series, 7b scenario files.
 8. Tuning on seeds 1000-1019, tagged commit.
 9. Held-out runs 2000-2049, forced back-lit 3000-3019, f_o sweep, fault scenarios, results page,
    7a comparison, architecture diagram.

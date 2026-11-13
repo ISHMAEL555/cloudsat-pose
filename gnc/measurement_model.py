@@ -80,6 +80,7 @@ class MeasurementModel:
     events: list[Event] = field(default_factory=list)
     long_fault_frames: int = 0
     long_fault_after_hold_s: float = 0.0
+    long_fault_kind: str = "long_fault"  # "long_fault": one fixed wrong pose; "long_burst": redrawn every frame
     error_state: FloatArray = field(default_factory=lambda: np.zeros(POSE_SIZE))
     frame: int = 0
 
@@ -154,13 +155,14 @@ def from_config(errors: dict[str, Any], points_b: FloatArray, rng: np.random.Gen
         events=events,
         long_fault_frames=int(long_fault["frames"]) if long_fault["enabled"] else 0,
         long_fault_after_hold_s=float(long_fault["after_hold_entry_s"]),
+        long_fault_kind="long_burst" if long_fault.get("kind", "fault") == "burst" else "long_fault",
     )
 
 
 def schedule_long_fault(model: MeasurementModel, hold_entered_t: float) -> None:
     """Arm the long same-bias fault relative to the HOLD entry, if the scenario enables it."""
-    if model.long_fault_frames > 0 and not any(e.kind == "long_fault" for e in model.events):
-        model.events.append(Event("long_fault", hold_entered_t + model.long_fault_after_hold_s, model.long_fault_frames))
+    if model.long_fault_frames > 0 and not any(e.kind == model.long_fault_kind for e in model.events):
+        model.events.append(Event(model.long_fault_kind, hold_entered_t + model.long_fault_after_hold_s, model.long_fault_frames))
 
 
 def geometry(model: MeasurementModel, dcm_bc: FloatArray, r_c: FloatArray) -> tuple[FloatArray | None, int]:
@@ -242,7 +244,7 @@ def generate(model: MeasurementModel, t: float, beta_bc: FloatArray, r_c: FloatA
     r_out = reported(model, covariance, r_c)
     event = active_event(model, t)
     if event is not None:
-        if event.kind == "burst":
+        if event.kind in ("burst", "long_burst"):
             beta, r = gross_pose(model, beta_bc, r_c)
         else:
             if event.pose is None:
