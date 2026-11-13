@@ -11,13 +11,18 @@ the last commit on the branch matches the "Done" list below, then carry on with 
   section 10 with the findings (MEKF known input, pre-guard output, R partition, back-lit R,
   long fault in its own scenario, quiet window, range bias not observable).
 
+- Step 1: `configs/gnc/errors.yaml`, `gnc/measurement_model.py`, `tests/test_measurement_model.py`
+  (15 tests). Finding: sampled like val (10-40 m, anywhere in the frame) the generator gives
+  boresight 1.55%, lateral 0.33 / 0.26%, attitude 2.63 deg against the table's 1.72 / 0.35 / 0.27 /
+  3.21; on the boresight at 13 m the lateral fraction is 0.19%, because val's lateral error carries
+  the range error times the off-axis angle. `gnc/config.py` loads errors.yaml and nav.yaml.
+
 ## In progress
 
-- Step 1: `configs/gnc/errors.yaml` and `gnc/measurement_model.py` with tests.
+- Step 2: `gnc/cw_ekf.py` with tests (written, 6 tests pass; commit after the suite).
 
 ## Next
 
-2. `gnc/cw_ekf.py` with tests.
 3. Optional known acceleration input in `filter/mekf.py` and `filter/mekf_gm.py` (default zero).
 4. `gnc/navigation.py` with both filters and the guard; `configs/gnc/nav.yaml`; sim wiring.
 5. `gnc/pulses.py`, `vehicle.yaml` t_min, the quiet window; the thruster-only pointing check.
