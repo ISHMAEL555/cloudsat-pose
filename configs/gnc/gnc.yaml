@@ -1,0 +1,60 @@
+# GNC parameters (docs/gnc_7a_design.md, sections 5.3 to 9).
+
+rates:
+  truth_hz: 100
+  control_hz: 10          # navigation, pointing, attitude control, allocation
+  guidance_hz: 1
+
+guidance:
+  horizon_steps: 60
+  weight_position: 1.0            # per m^2
+  weight_velocity: 400.0          # per (m/s)^2: 0.05 m/s weighs as much as 1 m
+  weight_input: 2.0e+3            # per (m/s^2)^2
+  terminal_scale: 10.0            # multiplies the state weights at the last step
+  slack_cost: 1.0e+4              # per m of constraint violation, L1
+  u_max_m_s2: 0.01
+  v_lim_m_s: 0.15
+  keep_out_margin_m: 0.5
+  relinearise_passes: 2
+  relinearise_angle_deg: 1.0
+  glideslope:
+    v_max_m_s: 0.1
+    tau_s: 200.0
+  osqp:
+    eps_abs: 1.0e-6
+    eps_rel: 1.0e-6
+    max_iter: 20000
+
+pointing:
+  roll_reference_H: [0.0, 0.0, 1.0]   # +x_A as close as possible to this H axis (orbit normal)
+
+attitude_control:
+  omega_n_rad_s: 0.1
+  zeta: 0.7
+
+allocation:
+  force_weight: 1.0
+  torque_weight: 10.0
+  fuel_penalty: 1.0e-7       # moves the wrench by under 1e-6 N, see tests/test_allocation.py
+  uniqueness_penalty: 1.0e-9
+
+modes:
+  t_start_s: 0.0
+  hold_box_m: 0.5
+  hold_speed_m_s: 0.02
+  dwell_s: 30.0
+  vision_loss_frames: 15
+  calibration_quiet_s: 10.0        # thrusters off for this long before the accelerometer is zeroed
+
+abort:
+  v_post_H_m_s: [0.060, 0.025, 0.0]
+  a_abort_m_s2: 0.01
+  eps_term_m_s: 1.0e-3
+  post_burn_log_s: 120.0           # the run continues this long after the burn ends
+  assumed_eps_v_m_s: 5.0e-3        # GNC-NAV-06, used by the sizing test only
+  detection_delay_s: 2.0
+  fallback_k: 4.0
+  safety_orbits: 2
+  sweep:
+    approach_ranges_m: [100.0, 60.0, 30.0, 20.0, 15.0, 13.5]
+    hold_speed_m_s: 0.02

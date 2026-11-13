@@ -1,0 +1,79 @@
+"""Tests for the mode manager."""
+
+import numpy as np
+
+from gnc import config, mode_manager
+from gnc.types import Mode, NavEstimate
+
+CONFIGS = config.load_configs()
+
+
+def nav(t: float, rho, v, valid: bool = True) -> NavEstimate:
+    return NavEstimate(t, np.asarray(rho, float), np.asarray(v, float), np.array([1.0, 0, 0, 0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), None, valid, 0.0)
+
+
+def manager(scripted=None) -> mode_manager.ModeManager:
+    scenario = dict(CONFIGS.scenario)
+    scenario["abort_trigger"] = scripted if scripted is not None else "none"
+    return mode_manager.from_config(CONFIGS.gnc, scenario)
+
+
+def test_init_to_approach_to_hold_with_dwell() -> None:
+    m = manager()
+    state = mode_manager.update(m, nav(0.0, [0, -100, 0], [0, 0, 0]), 100.0, False)
+    assert state.mode == Mode.APPROACH and "INIT -> APPROACH" in state.events
+    t = 0.0
+    for _ in range(int(m.dwell * 10)):  # the dwell starts at the first in-box update, t = 0.1
+        t += 0.1
+        state = mode_manager.update(m, nav(t, [0.1, -13.2, 0.0], [0.0, 0.005, 0.0]), 13.2, True)
+        assert state.mode == Mode.APPROACH
+    state = mode_manager.update(m, nav(t + 0.1, [0.1, -13.2, 0.0], [0.0, 0.005, 0.0]), 13.2, True)
+    assert state.mode == Mode.HOLD and state.time_in_mode == 0.0
+
+
+def test_leaving_the_box_resets_the_dwell() -> None:
+    m = manager()
+    mode_manager.update(m, nav(0.0, [0, -100, 0], [0, 0, 0]), 100.0, False)
+    for k in range(200):
+        mode_manager.update(m, nav(0.1 * (k + 1), [0, -13.1, 0], [0, 0, 0]), 13.1, True)
+    state = mode_manager.update(m, nav(20.1, [0, -14.0, 0], [0, 0, 0]), 14.0, True)
+    assert state.mode == Mode.APPROACH and m.dwell_start is None
+
+
+def test_keep_out_breach_aborts_within_one_step_and_is_terminal() -> None:
+    m = manager()
+    mode_manager.update(m, nav(0.0, [0, -100, 0], [0, 0, 0]), 100.0, False)
+    state = mode_manager.update(m, nav(0.1, [0, -6.9, 0], [0, 0, 0]), 6.9, False)
+    assert state.mode == Mode.ABORT and state.abort_reason == "keep-out breach"
+    state = mode_manager.update(m, nav(0.2, [0, -100, 0], [0, 0, 0]), 100.0, False)
+    assert state.mode == Mode.ABORT
+
+
+def test_vision_loss_counter_aborts_at_the_configured_frames() -> None:
+    m = manager()
+    mode_manager.update(m, nav(0.0, [0, -50, 0], [0, 0, 0]), 50.0, False)
+    for k in range(m.vision_loss_frames - 1):
+        state = mode_manager.update(m, nav(0.1 * (k + 1), [0, -50, 0], [0, 0, 0], valid=False), 50.0, False)
+        assert state.mode == Mode.APPROACH
+    state = mode_manager.update(m, nav(0.1 * m.vision_loss_frames, [0, -50, 0], [0, 0, 0], valid=False), 50.0, False)
+    assert state.mode == Mode.ABORT and state.abort_reason == "vision loss"
+
+
+def test_scripted_triggers() -> None:
+    m = manager({"mode": "APPROACH", "range_m": 30.0})
+    mode_manager.update(m, nav(0.0, [0, -100, 0], [0, 0, 0]), 100.0, False)
+    assert mode_manager.update(m, nav(0.1, [0, -31, 0], [0, 0, 0]), 31.0, False).mode == Mode.APPROACH
+    assert mode_manager.update(m, nav(0.2, [0, -29.9, 0], [0, 0, 0]), 29.9, False).mode == Mode.ABORT
+    m = manager({"mode": "HOLD", "after_s": 5.0})
+    m.mode, m.hold_entered = Mode.HOLD, 100.0
+    assert mode_manager.update(m, nav(104.0, [0, -13, 0], [0, 0, 0]), 13.0, False).mode == Mode.HOLD
+    assert mode_manager.update(m, nav(105.0, [0, -13, 0], [0, 0, 0]), 13.0, False).mode == Mode.ABORT
+
+
+def test_calibration_precondition_needs_quiet_thrusters() -> None:
+    m = manager()
+    mode_manager.update(m, nav(0.0, [0, -50, 0], [0, 0, 0]), 50.0, False)
+    assert not mode_manager.calibration_available(m, 5.0)
+    assert mode_manager.calibration_available(m, m.calibration_quiet)
+    mode_manager.update(m, nav(11.0, [0, -50, 0], [0, 0, 0]), 50.0, True)
+    assert not mode_manager.calibration_available(m, 30.0)

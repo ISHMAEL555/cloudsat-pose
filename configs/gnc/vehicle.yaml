@@ -1,0 +1,41 @@
+# Chaser vehicle, placeholder values (docs/gnc_7a_design.md, sections 3 and 6).
+# Frames: A = chaser body, C = camera. The 12 thrusters are the configuration of section 6: two per
+# face, pushing along the face normal, offset +/- arm along a perpendicular axis.
+
+mass_kg: 150.0
+inertia_kg_m2:
+  - [30.5, 0.0, 0.0]
+  - [0.0, 30.5, 0.0]
+  - [0.0, 0.0, 25.0]
+com_offset_A_m: [0.0, 0.0, 0.0]       # thrust lever error; zero in 7a, dispersed in 7d
+dcm_CA:
+  - [1.0, 0.0, 0.0]
+  - [0.0, 1.0, 0.0]
+  - [0.0, 0.0, 1.0]
+
+thrusters:
+  f_max_n: 1.0
+  # position_A_m, direction_A (force on the body). +/-x faces offset along y (torque about z),
+  # +/-y faces along z (torque about x), +/-z faces along x (torque about y).
+  list:
+    - {position_A_m: [0.6, 0.5, 0.0], direction_A: [1.0, 0.0, 0.0]}
+    - {position_A_m: [0.6, -0.5, 0.0], direction_A: [1.0, 0.0, 0.0]}
+    - {position_A_m: [-0.6, 0.5, 0.0], direction_A: [-1.0, 0.0, 0.0]}
+    - {position_A_m: [-0.6, -0.5, 0.0], direction_A: [-1.0, 0.0, 0.0]}
+    - {position_A_m: [0.0, 0.6, 0.5], direction_A: [0.0, 1.0, 0.0]}
+    - {position_A_m: [0.0, 0.6, -0.5], direction_A: [0.0, 1.0, 0.0]}
+    - {position_A_m: [0.0, -0.6, 0.5], direction_A: [0.0, -1.0, 0.0]}
+    - {position_A_m: [0.0, -0.6, -0.5], direction_A: [0.0, -1.0, 0.0]}
+    - {position_A_m: [0.5, 0.0, 0.6], direction_A: [0.0, 0.0, 1.0]}
+    - {position_A_m: [-0.5, 0.0, 0.6], direction_A: [0.0, 0.0, 1.0]}
+    - {position_A_m: [0.5, 0.0, -0.6], direction_A: [0.0, 0.0, -1.0]}
+    - {position_A_m: [-0.5, 0.0, -0.6], direction_A: [0.0, 0.0, -1.0]}
+
+# Accelerometer for the abort burn (section 9.1). Stated values, tactical-grade MEMS class. Each
+# error is drawn once per run, uniformly within +/- the value, except the noise.
+accelerometer:
+  bias_m_s2: 1.0e-4                # residual after the pre-burn zero-specific-force calibration
+  scale_factor: 3.0e-4             # 300 ppm
+  vrw_m_s_per_sqrt_h: 0.02         # velocity random walk
+  misalignment_rad: 1.0e-3
+  lever_arm_residual_m_s2: 2.0e-5  # after gyro compensation, sensor within 5 cm of the CoM
