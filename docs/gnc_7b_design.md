@@ -1,6 +1,9 @@
 # Phase 7b design note: the navigation filter in the loop
 
-**Status: revision 1, for review. No code exists yet.** 7b replaces the perfect navigation of 7a
+**Status: revision 2, reviewed and approved for implementation.** The review of revision 1 was
+delegated to Claude by the project owner on 2026-11-13 ("you do the review and finish the work");
+section 10 records the decisions and the review findings, and the changes they made to
+sections 2 to 7 are marked **(rev 2)**. 7b replaces the perfect navigation of 7a
 with the Phase 5 MEKF for the target's attitude and spin, a new CW-based EKF for relative position
 and velocity, a measurement-error model taken from the Phase 4 calibration, outliers, and a thruster
 minimum on-time. Everything else of 7a stays frozen: `gnc/` modules, `configs/gnc/*.yaml`, the
@@ -27,7 +30,7 @@ calibrated R:
 
 | Filter | States | Measurement | Owner of |
 |---|---|---|---|
-| **MEKF, Gauss-Markov variant** (`filter/mekf_gm.py`, Phase 5, unchanged) | 18: dalpha, domega, dr, dv, c (6), global beta_BC | 6-dof pose (dalpha, dr) with the full 6 x 6 R | target attitude beta_BC, spin omega_BC, and the 6-dof gate that decides "accepted PnP" |
+| **MEKF, Gauss-Markov variant** (`filter/mekf_gm.py`, Phase 5, one additive known input added, section 2.4) | 18: dalpha, domega, dr, dv, c (6), global beta_BC | 6-dof pose (dalpha, dr) with the full 6 x 6 R | target attitude beta_BC, spin omega_BC, and the 6-dof gate that decides "accepted PnP" |
 | **CW EKF** (new, `gnc/cw_ekf.py`) | 9: rho_H, v_H, c_r (3, Gauss-Markov position error) | PnP position in H with the 3 x 3 position block of R, rotated | rho_H, v_H for guidance, control, the mode manager and the abort |
 
 The MEKF keeps estimating r and v in C with its constant-velocity model, but those are not used
@@ -38,7 +41,7 @@ terms of R"), and the CW EKF's NEES is the check. The alternative, one 21-state 
 translation, would mean rewriting the frozen filter; it is kept as the fallback if the CW EKF's NEES
 shows the cross terms matter.
 
-### 2.2 MEKF (reused as is)
+### 2.2 MEKF (reused, with one additive known input)
 
 `filter/mekf_gm.py` with the frozen Phase 6 settings from `configs/final.yaml`: tau 1.3 s, 0.4 R
 correlated and 0.6 R white, q_omega 3e-5 rad²/s³, q_v 1e-8 m²/s³, 99% chi-square gate on the
@@ -82,14 +85,32 @@ C-to-H conversion uses the chaser attitude.
   command: u_k = [HN][NA] f_meas, which removes the thruster errors from the propagation as it does
   from the burn itself (7a note, section 9.1). The accelerometer's own errors (bias 1e-4 m/s² and so
   on) are small against q_v over a 10 s burn.
-- **The MEKF gets no input.** Its omega is B relative to C and the chaser's rotation is 0.06 deg/s
-  at most during the approach, which the frozen q_omega already covers (7a note, section 4). The
-  spin rate reported against GNC-NAV-03 is omega_BN = omega_BC + [BC] omega_CN with omega_CN from
-  the chaser's known attitude rate, so the chaser's rotation does not count as spin error.
+- **The MEKF gets the chaser's thruster acceleration as a known input (rev 2).** Review finding:
+  the frozen constant-velocity model for r_C cannot follow the abort burn. At a_abort = 0.01 m/s²
+  the position innovation reaches 0.5 m after 10 s against a boresight sigma of 0.22 m at 13 m, so
+  the 6-dof gate would reject every frame of the burn and force a restart; during the approach the
+  MPC's 1e-4 m/s² gives a lag of a / omega_0² ≈ 0.06 m (filter bandwidth omega_0 ≈ 0.04 rad/s at
+  q_v = 1e-8), harmless but needless. So `mekf.propagate` and `mekf_gm.propagate` take an optional
+  acceleration of r_C, a_C = -[CA] F_A,achieved / m, added to r and v in the state propagation
+  only (the covariance and every default are unchanged, so the Phase 5 and 6 results and tests
+  stand: the argument defaults to zero). The rotating-frame terms (omega_C x v, about 1e-5 m/s²)
+  and the CW terms (3 n² x, 2 n v, up to 1e-4 m/s² at 13 m) stay in q_v, as in Phase 6. The MEKF's
+  omega gets no input: the chaser's rotation is 0.06 deg/s at most during the approach, which the
+  frozen q_omega already covers (7a note, section 4). The spin rate reported against GNC-NAV-03 is
+  omega_BN = omega_BC + [BC] omega_CN with omega_CN from the chaser's known attitude rate, so the
+  chaser's rotation does not count as spin error.
 
 ### 2.5 Frames and the chaser's own attitude
 
 The PnP pose is in C; GNC works in H. The conversion needs [AN] (chaser attitude) and [HN] (time).
+
+**Before the filters start (rev 2):** the guard needs three agreeing frames, and the acquisition
+gate and the pointing controller need rho_H from the first control step. Until the CW EKF is
+initialised, navigation outputs the latest raw PnP position converted to H with v_H = 0 and, before
+any PnP solution, the scenario's planned start point (the mission plan knows it to the dispersion
+bound of 5 m); `valid` is false and `covariance` is None in both cases, so the mode manager's
+vision-loss counter runs but only acts in APPROACH and HOLD. The same fallback holds while the
+guard searches after a restart, with the filter's last propagated estimate instead of the plan.
 **The chaser's own attitude is assumed known, not estimated:** 7b takes [AN] and omega_AN from the
 truth, as 7a did for everything. **Known limit: no star tracker or gyro model for the chaser.** It
 affects, in order of size:
@@ -201,12 +222,18 @@ For a frame at truth (beta_BC, r_C), lighting flag L, and spin phase through the
    180 s period and its harmonics; at 0 deg/s it is a constant bias. f_o = 0.20 for the main runs
    (six times the coarse measurement, to be conservative), with a sweep over {0, 0.03, 0.20, 0.50}
    for GNC-NAV-06. The harmonic form is the assumption; a real occlusion step would be sharper.
+   **Variance partition (rev 2):** the calibrated R was fitted on val images, so it already holds
+   the orientation-dependent part. The total stays R: the field takes f_o R, and the Gauss-Markov
+   and white parts share the remaining (1 - f_o) R in the measured 0.4 : 0.6 ratio. Only the
+   spectrum moves, from white to 180 s; the filter's assumed R stays honest in total.
 4. **Range bias (measured):** +0.30% of range on the boresight, constant. The filters cannot see
    it; it counts against GNC-NAV-01. 7c measures it on rendered sequences.
 5. **Lighting (measured):** each seed is back-lit with probability 0.10 (the dataset's rate), and
    stays so for the run (the Sun direction in H moves 0.06 deg/s, so a back-lit geometry lasts
-   longer than a run). Back-lit frames use R inflated by the measured NEES ratio, attitude block
-   x 2.8 and position block x 2.1, and the back-lit gross rate. Reported separately throughout.
+   longer than a run). Back-lit frames are *drawn* from R inflated by the measured NEES ratio,
+   attitude block x 2.8 and position block x 2.1, with the back-lit gross rate, but the filter
+   *receives* the nominal R, as the real pipeline would: it does not know the lighting (rev 2).
+   The back-lit NEES is therefore expected high; that is the measurement. Reported separately.
 6. **Failures and gross frames (measured):** no solution with probability 0.025 (normal) or 0.041
    (back-lit), independent per frame, as the adaptive-min-6 setting on val; gross frames by the
    outlier model of section 4. The generator reports the true R the real pipeline would attach to
@@ -226,7 +253,7 @@ straddle the 15-frame vision-loss trigger and the 20-frame restart:
 | Random gross frame | half: 180 deg flip about a random axis; half: 30 deg plus 5% of range | 1 frame, independent | 1.4% of frames normal, 7.5% back-lit (measured) | GNC-NAV-05 rejection rate |
 | Burst, independent errors | as above, redrawn each frame | 5 and 15 frames (0.5, 1.5 s) | one burst per 300 s, start uniform (assumed) | GNC-NAV-05, FDIR-01 false-abort rate |
 | Same-bias fault, short | one fixed wrong pose (30 deg, 5% of range) | 5 and 10 frames (< 1.5 s) | one per 300 s (assumed) | GNC-NAV-05 |
-| **Same-bias fault, long** | one fixed wrong pose | 20 and 30 frames (2, 3 s) | one per run, in HOLD (assumed) | **separate case**: the Phase 5 known limit |
+| **Same-bias fault, long** | one fixed wrong pose | 20 and 30 frames (2, 3 s) | one per run, 60 s into HOLD, in its own scenario files (rev 2: not in the held-out set, which it would abort) | **separate case**: the Phase 5 known limit |
 
 The long same-bias case interacts with the 7a FDIR: 15 consecutive rejections declare vision loss
 and command ABORT before the MEKF's restart at 20 would adopt the fault. So the fault no longer
@@ -267,9 +294,16 @@ Expected effects, to be measured in 7b against 7a:
 - **Abort burn:** the partial-throttle last step has a 0.13 mm/s resolution, below eps_term =
   1 mm/s, so the termination rule is unchanged.
 - **Accelerometer calibration:** between pulses the thrusters are off for about a second, never
-  the 10 s the calibration needs. 7b adds one scheduled quiet window in HOLD, 10 s at HOLD entry
-  plus 60 s with all commands frozen, and reports the drift it costs (expected under 1 mm) and
-  whether `burn_calibrated` becomes true for a HOLD abort.
+  the 10 s the calibration needs. 7b adds one scheduled quiet window in HOLD (rev 2: it starts
+  `quiet_window.after_hold_entry_s` = 60 s after HOLD entry and lasts `quiet_window.duration_s` =
+  10 s; every thruster command is zeroed and the pulse accumulators keep accumulating) and reports
+  the drift it costs (expected under 1 mm: 10 s at 2 cm/s is 0.2 m worst case by the hold box, a
+  few mm at the steady hold speed) and whether `burn_calibrated` becomes true for a HOLD abort
+  triggered after the window.
+- **Pulse timing inside a step (rev 2):** a pulse is applied as its mean force over the 0.1 s
+  control step (impulse exact, timing quantised to the step). The attitude loop (omega_n 0.1 rad/s)
+  and CW dynamics are three orders of magnitude slower, and the accelerometer integrates delta-v,
+  so nothing downstream sees the difference; the sub-step profile is a 7d item if ever.
 
 ## 6. Verification plan
 
@@ -355,9 +389,15 @@ held-out median and worst, at both spins and under back-lit.
    chasing it is expected to add 0.05 to 0.2 m/s to the 0.376 m/s of 7a. Pass with less margin.
 6. **The NEES of the CW EKF against the range bias.** A +0.30% bias at 13 m is 4 cm the filter
    believes is noise; its boresight NEES will run high by about (0.04 / sigma)² with sigma the
-   filtered boresight error. If the held-out NEES shows it, the honest fix is a bias state or an
-   inflated R, and the dishonest one is to drop the bias from the model; the note commits to the
-   first.
+   filtered boresight error. **Rev 2, review finding:** a bias state is not observable here. The
+   camera is the only relative sensor, so a constant fraction of range on the boresight is
+   indistinguishable from the range itself; a bias state would have zero information and its
+   covariance would never shrink. The honest options are (a) inflate the boresight element of R_H
+   by the bias² so the covariance carries it (`errors.yaml: range_bias.inflate_r: true`), or
+   (b) correct the measurement by the calibrated +0.30%, which in this simulation reproduces the
+   injected value and therefore proves nothing. 7b does (a), reports the bias as a systematic
+   error inside GNC-NAV-01, and leaves the calibration question to 7c, where the rendered
+   sequences say whether the bias is stable enough to subtract.
 
 Requirements of 7a that should not move: GNC-GUI-01 (the lateral estimation error is 0.3% of range
 against a 17% corridor), GNC-CTL-01 (the pointing error adds the lateral nav error over range,
@@ -383,7 +423,7 @@ tuning on the tuning set (committed and tagged); the held-out runs; the results 
 false-abort rates, the 7a comparison table, and the fallback abort result if needed. Architecture
 diagram updated for the two filters and the pulse accumulator.
 
-## 9. Decisions requested
+## 9. Decisions requested (revision 1)
 
 1. Two filters sharing the measurement (section 2.1), with the 21-state merge as the fallback.
 2. The chaser's attitude known from the truth in 7b (section 2.5), with a stated error added in 7d.
@@ -394,3 +434,38 @@ diagram updated for the two filters and the pulse accumulator.
 7. The Euler-propagation variant of the MEKF (section 2.6): decide now whether it may be built
    if GNC-NAV-03 fails as predicted, or whether the requirement is to be relaxed instead.
 8. The range bias handled with a bias state or inflated R if the NEES shows it (section 7, item 6).
+
+## 10. Review of revision 1 and the decisions (revision 2)
+
+Reviewed against the code of the 7a baseline (68dd884), `filter/mekf.py`, `filter/mekf_gm.py`,
+`filter/guard.py`, `docs/filter_eval.md` and `configs/final.yaml`.
+
+| # | Decision | Reason |
+|---|---|---|
+| 1 | **Approved**: two filters, 21-state merge as fallback | Phase 5 measured the cross terms: attitude 3.29 vs 3.14 deg, position 0.129 vs 0.131 m with and without them (`docs/filter_eval.md`, "Cross terms of R"). The CW EKF's NEES decides. |
+| 2 | **Approved**: chaser attitude known from the truth | With the known limit and the affected results of section 2.5 carried onto the results page. |
+| 3 | **Approved** with a correction: f_o = 0.20 main, sweep {0, 0.03, 0.20, 0.50} | The field takes its share out of R, not on top of it (section 3.2, item 3), or the total error would exceed the calibrated R by f_o. |
+| 4 | **Approved**: t_min = 20 ms, thruster-only, pass-or-stop rule | The rule stands as the owner set it: if pointing fails 2 deg with margin, 7b records the failure, proposes reaction wheels and does not add them. |
+| 5 | **Approved** with a change: the long same-bias fault runs in its own scenario files | Injected into every held-out run it would abort every run 60 s into HOLD and destroy the HOLD statistics the other rows need. Short faults and bursts stay in the held-out runs. |
+| 6 | **Approved**: 20 tuning, 50 held-out per scenario, 20 forced back-lit | Sized by the run time measured on the 7a baseline, section 6.1. |
+| 7 | **Approved, conditionally**: the Euler-propagation variant may be built if GNC-NAV-03 fails as predicted | Built as an opt-in (`nav.yaml: mekf.propagation: constant_omega \| euler`), the frozen variant stays the default so Phase 6 reproduces; both are reported side by side; the requirement is not relaxed. If both fail, the row fails and says why. |
+| 8 | **Changed**: no bias state; inflate the boresight R by the bias² instead | A bias state is unobservable with a single camera (section 7, item 6). |
+
+Review findings beyond the eight questions, all folded into the sections above:
+
+- **The MEKF cannot follow the abort burn without an input** (section 2.4): the constant-velocity
+  model with the frozen q_v would reject every frame of a 0.01 m/s² burn. Fixed with an optional
+  known acceleration on r_C, zero by default, so the frozen filter and its tests are unchanged.
+- **What navigation outputs before the guard passes** was unspecified (section 2.5): the planned
+  start point, then the raw PnP position, `valid` false.
+- **Which R the filter sees on back-lit frames** was ambiguous (section 3.2, item 5): the nominal
+  one, as the pipeline would hand over.
+- **The quiet window** was specified as "10 s at HOLD entry plus 60 s" (section 5): now 10 s
+  starting 60 s after entry, with the accumulators' behaviour stated.
+- **Pulse timing** inside the control step (section 5): mean force over the step, impulse exact.
+- **Compute budget**: the seed sets of section 6.1 are run with the 7a run time as the unit; if a
+  7b run costs more than three times a 7a run, the held-out set is kept at 50 and the sweep over
+  f_o is run on 20 seeds per value instead of 50, stated on the results page.
+
+What the implementation must still stop for: the thruster-only pointing result (decision 4) if it
+fails; nothing else before the end-of-7b review.
