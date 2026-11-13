@@ -15,7 +15,7 @@ import numpy as np
 import polars as pl
 from numpy.typing import NDArray
 
-from gnc import abort, allocation, control, dynamics, fdir, guidance, mode_manager, navigation, pointing, sensors
+from gnc import abort, allocation, control, dynamics, fdir, guidance, measurement_model, mode_manager, navigation, pointing, sensors
 from gnc.config import Configs, mean_motion, write_provenance
 from gnc.cw import hill_dcm
 from gnc.types import GuidanceCommand, Mode, ModeState, NavEstimate, ThrusterCommand, TruthState, Wrench, zero_wrench
@@ -96,6 +96,10 @@ class Simulation:
     latency: dict[str, list[float]] = field(default_factory=lambda: {stage: [] for stage in STAGES})
     guidance_cmd: GuidanceCommand | None = None
     impulse: dict[str, float] = field(default_factory=lambda: {"total": 0.0, "trans": 0.0})
+    navigator: navigation.Navigator | None = None  # None: perfect navigation (7a)
+    last_command: ThrusterCommand | None = None  # what the thrusters achieved over the step just finished
+    accel_dv_prev: FloatArray = field(default_factory=lambda: np.zeros(3))
+    nav_diag: navigation.NavDiagnostics | None = None
 
 
 def build(configs: Configs, seed: int | None = None) -> Simulation:
@@ -107,7 +111,16 @@ def build(configs: Configs, seed: int | None = None) -> Simulation:
     inertia_a = np.asarray(vehicle["inertia_kg_m2"], dtype=float)
     bodies = dynamics.Bodies(n, float(vehicle["mass_kg"]), inertia_a, np.asarray(configs.scenario["target"]["inertia_kg_m2"], dtype=float))
     control_cfg = configs.gnc["attitude_control"]
-    return Simulation(
+    # Draw order as in 7a (accelerometer, then the initial truth) so the frozen baseline reproduces;
+    # the navigator's draws come last.
+    accel = sensors.from_config(vehicle["accelerometer"], rng)
+    truth = initial_truth(configs, rng, n)
+    navigator = None
+    if configs.scenario.get("navigation", "truth") == "filter":
+        if configs.nav is None or configs.errors is None:
+            raise ValueError("navigation: filter needs configs/gnc/nav.yaml and errors.yaml")
+        navigator = navigation.from_config(configs, navigation.load_keypoints(), rng)
+    sim = Simulation(
         configs=configs,
         seed=seed,
         n=n,
@@ -117,11 +130,13 @@ def build(configs: Configs, seed: int | None = None) -> Simulation:
         gains=control.gains(inertia_a, control_cfg["omega_n_rad_s"], control_cfg["zeta"]),
         mpc=guidance.from_config(configs.gnc, configs.scenario, n),
         modes=mode_manager.from_config(configs.gnc, configs.scenario),
-        accel=sensors.from_config(vehicle["accelerometer"], rng),
+        accel=accel,
         burn=abort.from_config(configs.gnc, n),
         rng=rng,
-        truth=initial_truth(configs, rng, n),
+        truth=truth,
+        navigator=navigator,
     )
+    return sim
 
 
 def timed(sim: Simulation, stage: str, start: float) -> None:
@@ -132,7 +147,12 @@ def timed(sim: Simulation, stage: str, start: float) -> None:
 def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tuple[ThrusterCommand, ModeState, NavEstimate]:
     """Run one control step: navigation, modes, guidance, pointing, control, abort, allocation."""
     t0 = time.perf_counter()
-    nav = navigation.update(sim.truth, sim.dcm_CA)
+    if sim.navigator is None:
+        nav = navigation.perfect(sim.truth, sim.dcm_CA)
+    else:
+        last = sim.last_command.achieved if sim.last_command is not None else zero_wrench(sim.truth.t)
+        mean_specific_force = (sim.accel.delta_v - sim.accel_dv_prev) / dt_control
+        nav, sim.nav_diag = navigation.step(sim.navigator, sim.truth, last.force_A, last.torque_A, mean_specific_force, sim.burn.active)
     timed(sim, "navigation", t0)
     truth_distance = float(np.linalg.norm(sim.truth.rho_H))
     thrusting = sim.impulse["last_thrust"] > 0.0 if "last_thrust" in sim.impulse else False
@@ -142,6 +162,8 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
         if event.startswith("abort"):
             abort.start(sim.burn, nav, sim.accel, mode_manager.calibration_available(sim.modes, nav.t))
             guidance.reset(sim.mpc)
+        if event.endswith("-> HOLD") and sim.navigator is not None:
+            measurement_model.schedule_long_fault(sim.navigator.model, nav.t)
         # The warm start is kept across the HOLD entry: resetting it there gave a 0.43 m transient.
 
     t0 = time.perf_counter()
@@ -171,6 +193,7 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
     timed(sim, "allocation", t0)
     events = fdir.check(nav, sim.guidance_cmd, command, slack_limit=1e-3)
     record(sim, nav, mode, command, wrench, attitude_cmd, events, dt_control)
+    sim.last_command = command
     return command, mode, nav
 
 
@@ -194,7 +217,28 @@ def record(sim: Simulation, nav: NavEstimate, mode: ModeState, command: Thruster
         dv_total=sim.impulse["total"] / sim.bodies.chaser_mass, dv_trans=sim.impulse["trans"] / sim.bodies.chaser_mass,
         burn_active=sim.burn.active, burn_remaining=float(np.linalg.norm(sim.burn.remaining)) if sim.burn.active else 0.0,
         events="; ".join(mode.events),
+        **nav_columns(sim.nav_diag),
     )
+
+
+def nav_columns(diag: navigation.NavDiagnostics | None) -> dict[str, Any]:
+    """Return the navigation diagnostics as log columns (NaN with perfect navigation)."""
+    if diag is None:
+        return {}
+    cols: dict[str, Any] = {
+        "nav_kind": diag.kind, "nav_measured": diag.measured, "nav_accepted": diag.accepted, "nav_cw_accepted": diag.cw_accepted,
+        "nis_mekf": diag.nis_mekf, "nis_cw": diag.nis_cw, "nees_pose": diag.nees_pose, "nees_trans": diag.nees_trans,
+        "att_err_deg": np.rad2deg(diag.attitude_error_rad), "nav_initialised": diag.initialised, "nav_restarted": diag.restarted,
+        "keypoints": diag.keypoints_in_frame, "nav_started": diag.started,
+    }
+    for name, values in (("omega_err", np.rad2deg(diag.omega_BN_error_rad_s)), ("rho_err_H", diag.rho_error_H), ("rho_err_C", diag.rho_error_C),
+                         ("v_err_H", diag.v_error_H), ("v_err_C", diag.v_error_C), ("sig_rho_H", diag.sigma_rho_H), ("sig_v_H", diag.sigma_v_H),
+                         ("z_H", diag.z_H), ("u_H", diag.u_H), ("b_H", diag.b_H)):
+        for axis, value in zip("xyz", values):
+            cols[f"{name}_{axis}"] = float(value)
+    for name, value in zip(("xx", "yy", "zz", "xy", "xz", "yz"), diag.r_H):
+        cols[f"r_H_{name}"] = float(value)
+    return cols
 
 
 def run(configs: Configs, seed: int | None = None, run_dir: Path | None = None) -> dict[str, Any]:
@@ -217,6 +261,7 @@ def run(configs: Configs, seed: int | None = None, run_dir: Path | None = None) 
         if mode.mode == Mode.ABORT and abort_entered is None:
             abort_entered = sim.truth.t
         t0 = time.perf_counter()
+        sim.accel_dv_prev = sim.accel.delta_v.copy()
         for _ in range(truth_per_control):
             specific_force = command.achieved.force_A / sim.bodies.chaser_mass
             sensors.measure(sim.accel, specific_force, dt_truth, sim.rng)
@@ -298,4 +343,55 @@ def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float 
         "mpc_solve_ms_max": float(frame["solve_ms"].max()),
         "mpc_slack_max": float(frame["slack"].max()),
         "latency_ms": latency,
+        **nav_summary(sim, frame, guided, hold_steady),
+    }
+
+
+def nav_summary(sim: Simulation, frame: pl.DataFrame, guided: NDArray[np.bool_], hold_steady: NDArray[np.bool_]) -> dict[str, Any]:
+    """Return the navigation measurements of the run (GNC-NAV-01 to 06), empty with perfect navigation."""
+    if sim.navigator is None or "nav_kind" not in frame.columns:
+        return {}
+    nav = sim.navigator
+    init = frame["nav_initialised"].to_numpy()
+    steady = hold_steady & init
+    window = guided & init
+
+    def rms(column: str, mask: NDArray[np.bool_]) -> float:
+        values = frame[column].to_numpy()[mask]
+        return float(np.sqrt(np.mean(values**2))) if values.size else float("nan")
+
+    def pct997(column: str, mask: NDArray[np.bool_]) -> float:
+        values = np.abs(frame[column].to_numpy()[mask])
+        return float(np.percentile(values, 99.7)) if values.size else float("nan")
+
+    def mean(column: str, mask: NDArray[np.bool_]) -> float:
+        values = frame[column].to_numpy()[mask]
+        return float(np.nanmean(values)) if values.size and np.isfinite(values).any() else float("nan")
+
+    kinds = frame["nav_kind"].to_numpy()
+    clean = window & (kinds == "ok") & frame["nav_accepted"].to_numpy()
+    accepted = frame["nav_accepted"].to_numpy()
+    injected = np.isin(kinds, ["gross", "burst", "fault"]) & init
+    long_fault = (kinds == "long_fault") & init
+    return {
+        "nav_backlit": bool(nav.model.backlit),
+        "nav_first_valid_s": float(frame["t"].to_numpy()[init].min()) if init.any() else float("nan"),
+        "nav_restarts": int(nav.restarts),
+        "nav_counts": dict(nav.counts),
+        "nav_rho_rms_C_steady_m": [rms(f"rho_err_C_{a}", steady) for a in "xyz"],
+        "nav_rho_rms_H_steady_m": [rms(f"rho_err_H_{a}", steady) for a in "xyz"],
+        "nav_att_rms_steady_deg": rms("att_err_deg", steady),
+        "nav_omega_rms_steady_deg_s": float(np.sqrt(sum(rms(f"omega_err_{a}", steady) ** 2 for a in "xyz"))),
+        "nav_v_p997_H_guided_m_s": [pct997(f"v_err_H_{a}", window) for a in "xyz"],
+        "nav_v_p997_C_guided_m_s": [pct997(f"v_err_C_{a}", window) for a in "xyz"],
+        "nav_v_rms_H_steady_m_s": [rms(f"v_err_H_{a}", steady) for a in "xyz"],
+        "nav_nees_pose_mean": mean("nees_pose", window),
+        "nav_nees_trans_mean": mean("nees_trans", window),
+        "nav_nis_mekf_mean": mean("nis_mekf", clean),  # accepted clean frames: the gate truncates the rest
+        "nav_nis_cw_mean": mean("nis_cw", clean & frame["nav_cw_accepted"].to_numpy()),
+        "nav_accepted_fraction": float(np.mean(accepted[window & frame["nav_measured"].to_numpy()])) if window.any() else float("nan"),
+        "nav_gross_injected": int(injected.sum()),
+        "nav_gross_rejected": int((injected & ~accepted).sum()),
+        "nav_long_fault_frames": int(long_fault.sum()),
+        "nav_long_fault_accepted": int((long_fault & accepted).sum()),
     }

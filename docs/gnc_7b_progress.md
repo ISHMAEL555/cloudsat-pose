@@ -24,13 +24,20 @@ the last commit on the branch matches the "Done" list below, then carry on with 
   `filter/mekf.py` and `filter/mekf_gm.py`, zero by default, covariance untouched (2 tests).
   Full suite 403 passed.
 
+- Step 4: `gnc/navigation.py` (MEKF with the known input incl. rotating-frame terms, CW EKF with
+  the range-bias consider state, guard, restart, pre-start fallback), `configs/gnc/nav.yaml`
+  (MEKF constants read from configs/final.yaml), sim wiring (scenario `navigation: filter`), log
+  columns for the offline replay, navigation summary; `tests/test_navigation.py` (7 tests incl.
+  the vision-loss abort on the 15th rejected frame). Note rev 2.1 (section 10.1): consider state
+  instead of R inflation, 15-frame burst as a fault scenario. Full suite 411 passed; the 7a
+  regression reproduces (draw order kept).
+
 ## In progress
 
-- Step 4: `gnc/navigation.py`, `configs/gnc/nav.yaml`, sim wiring (written, first runs under way).
+- Step 5: `gnc/pulses.py`, `vehicle.yaml` t_min, the quiet window; the thruster-only pointing check.
 
 ## Next
 
-4. `gnc/navigation.py` with both filters and the guard; `configs/gnc/nav.yaml`; sim wiring.
 5. `gnc/pulses.py`, `vehicle.yaml` t_min, the quiet window; the thruster-only pointing check.
 6. `gnc/consistency.py` (NEES, NIS).
 7. Monte Carlo seed sets, per-run error series, 7b scenario files.
