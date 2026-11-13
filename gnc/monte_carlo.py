@@ -15,9 +15,9 @@ from gnc import sim
 from gnc.config import CONFIG_DIR, Configs, load_configs
 
 KEYS = (
-    "final_mode", "hold_entered_s", "corridor_violations", "keep_out_violations", "min_distance_m",
+    "final_mode", "approach_entered_s", "hold_entered_s", "corridor_violations", "keep_out_violations", "min_distance_m",
     "hold_error_entry_max_m", "hold_error_steady_max_m", "hold_speed_entry_max_m_s", "hold_speed_steady_max_m_s",
-    "pointing_error_transient_max_deg", "pointing_error_steady_max_deg", "dv_trans_m_s", "dv_att_m_s", "dv_total_m_s",
+    "pointing_error_init_max_deg", "pointing_error_max_deg", "pointing_error_steady_max_deg", "dv_trans_m_s", "dv_att_m_s", "dv_total_m_s",
     "mpc_solve_ms_max", "mpc_slack_max",
 )
 

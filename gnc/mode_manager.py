@@ -1,7 +1,9 @@
 """Mode manager: INIT, APPROACH, HOLD, ABORT (docs/gnc_7a_design.md, section 9).
 
-Abort triggers in 7a: a keep-out breach on the truth, and a scripted trigger. The vision-loss
-counter is here already, fed by the navigation's `valid` flag, so 7d only adds the NIS trigger.
+INIT is the attitude acquisition: APPROACH starts once the estimated pointing error has stayed
+below the acquisition threshold for the acquisition dwell (and t >= t_start). Abort triggers in
+7a: a keep-out breach on the truth, and a scripted trigger. The vision-loss counter is here
+already, fed by the navigation's `valid` flag, so 7d only adds the NIS trigger.
 """
 
 from dataclasses import dataclass, field
@@ -20,6 +22,8 @@ class ModeManager:
     """The mode logic and its timers."""
 
     t_start: float
+    acquisition_pointing: float
+    acquisition_dwell: float
     hold_box: float
     hold_speed: float
     dwell: float
@@ -30,6 +34,7 @@ class ModeManager:
     scripted: dict[str, Any] | None
     mode: Mode = Mode.INIT
     mode_entered: float = 0.0
+    acquisition_start: float | None = None
     dwell_start: float | None = None
     hold_entered: float | None = None
     missing_frames: int = 0
@@ -43,6 +48,8 @@ def from_config(gnc: dict[str, Any], scenario: dict[str, Any]) -> ModeManager:
     scripted = scenario.get("abort_trigger")
     return ModeManager(
         t_start=float(modes["t_start_s"]),
+        acquisition_pointing=float(np.deg2rad(modes["acquisition_pointing_deg"])),
+        acquisition_dwell=float(modes["acquisition_dwell_s"]),
         hold_box=float(modes["hold_box_m"]),
         hold_speed=float(modes["hold_speed_m_s"]),
         dwell=float(modes["dwell_s"]),
@@ -73,8 +80,11 @@ def scripted_trigger(manager: ModeManager, nav: NavEstimate) -> bool:
     return False
 
 
-def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrusting: bool) -> ModeState:
-    """Advance the mode logic by one control step and return the mode state."""
+def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrusting: bool, pointing_error: float) -> ModeState:
+    """Advance the mode logic by one control step and return the mode state.
+
+    pointing_error is the estimated camera pointing error in radians, used by the acquisition gate.
+    """
     events: list[str] = []
     if thrusting:
         manager.thrusters_off_since = None
@@ -95,8 +105,13 @@ def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrust
             manager.abort_reason = reason
             events.append(f"abort: {reason}")
 
-    if manager.mode == Mode.INIT and nav.t >= manager.t_start:
-        enter(manager, Mode.APPROACH, nav.t, events)
+    if manager.mode == Mode.INIT:
+        if pointing_error < manager.acquisition_pointing:
+            manager.acquisition_start = nav.t if manager.acquisition_start is None else manager.acquisition_start
+            if nav.t >= manager.t_start and nav.t - manager.acquisition_start >= manager.acquisition_dwell:
+                enter(manager, Mode.APPROACH, nav.t, events)
+        else:
+            manager.acquisition_start = None
     elif manager.mode == Mode.APPROACH:
         if in_hold_box(manager, nav):
             manager.dwell_start = nav.t if manager.dwell_start is None else manager.dwell_start

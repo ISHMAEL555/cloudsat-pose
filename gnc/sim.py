@@ -136,7 +136,8 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
     timed(sim, "navigation", t0)
     truth_distance = float(np.linalg.norm(sim.truth.rho_H))
     thrusting = sim.impulse["last_thrust"] > 0.0 if "last_thrust" in sim.impulse else False
-    mode = mode_manager.update(sim.modes, nav, truth_distance, thrusting)
+    estimated_pointing = pointing.pointing_error_rad(nav.beta_AN, nav.rho_H, hill_dcm(sim.n, nav.t), sim.dcm_CA)
+    mode = mode_manager.update(sim.modes, nav, truth_distance, thrusting, estimated_pointing)
     for event in mode.events:
         if event.startswith("abort"):
             abort.start(sim.burn, nav, sim.accel, mode_manager.calibration_available(sim.modes, nav.t))
@@ -252,6 +253,7 @@ def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float 
     hold_steady = hold & (times >= (hold_entered if hold_entered is not None else np.inf) + evaluation["hold_steady_from_s"])
     hold_entry = hold & ~hold_steady
     pointing = frame["pointing_err_deg"].to_numpy()
+    init = modes == Mode.INIT.value
     pointing_steady = guided & (times >= evaluation["pointing_steady_from_s"])
     pointing_entry = guided & ~pointing_steady
 
@@ -280,6 +282,8 @@ def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float 
         "hold_speed_max_m_s": peak(hold_speed, hold),
         "hold_speed_entry_max_m_s": peak(hold_speed, hold_entry),
         "hold_speed_steady_max_m_s": peak(hold_speed, hold_steady),
+        "approach_entered_s": float(times[guided].min()) if guided.any() else np.nan,
+        "pointing_error_init_max_deg": peak(pointing, init),
         "pointing_error_max_deg": peak(pointing, guided),
         "pointing_error_transient_max_deg": peak(pointing, pointing_entry),
         "pointing_error_steady_max_deg": peak(pointing, pointing_steady),
