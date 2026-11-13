@@ -1,0 +1,15 @@
+{
+ "duration_s": 1741.4999999985612,
+ "final_mode": "HOLD",
+ "hold_entered_s": 1441.499999998834,
+ "corridor_violations": 0,
+ "keep_out_violations": 0,
+ "min_distance_m": 13.000000135144003,
+ "hold_error_max_m": 0.42987153312727683,
+ "hold_speed_max_m_s": 0.016303818022155615,
+ "pointing_error_max_deg": 1.3922254222538957,
+ "dv_total_m_s": 0.41786521900867263,
+ "dv_trans_m_s": 0.3761599754404852,
+ "dv_att_m_s": 0.041705243568187444,
+ "mpc_slack_max": 1.0001354201202916e-30
+}

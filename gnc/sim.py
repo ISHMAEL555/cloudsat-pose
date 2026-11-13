@@ -270,7 +270,7 @@ def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float 
         "dv_abort_m_s": sim.burn.delta_v_spent,
         "burn_start_delay_s": sim.burn.start_delay,
         "burn_duration_s": sim.burn.duration,
-        "burn_residual_m_s": float(np.linalg.norm(sim.burn.remaining)) if sim.burn.started else np.nan,
+        "burn_residual_m_s": float(np.abs(sim.burn.remaining).max()) if sim.burn.started else np.nan,  # per axis, as the termination rule
         "burn_calibrated": sim.burn.calibrated,
         "mpc_solve_ms_max": float(frame["solve_ms"].max()),
         "mpc_slack_max": float(frame["slack"].max()),
