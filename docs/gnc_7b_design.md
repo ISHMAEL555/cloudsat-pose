@@ -497,3 +497,22 @@ fails; nothing else before the end-of-7b review.
   tuning step (section 6.1) sets the CW EKF's correlated fraction, tau and q_v on the tuning seeds by
   replaying the logged CW EKF inputs offline (`gnc/tune_7b.py`), since the CW EKF's feedback on the
   measurement stream is second order; the held-out runs then use the tuned values in the closed loop.
+- **Decision 7 taken: the Euler-propagation variant is built, as a shadow.** On the tuning seeds
+  the frozen MEKF's spin-rate error is 0.39 to 0.75 deg/s RMS at the hold (GNC-NAV-03 asks for 0.1),
+  which is the predicted failure, so the condition of decision 7 is met. The variant
+  (`filter/mekf_gm.propagate_euler`) integrates omega_BN = omega_BC + [BC] omega_CN with one RK4
+  step of the torque-free Euler equations and uses their Jacobian in the covariance; it is off
+  unless asked for, so the frozen filter and its tests are unchanged. In 7b it runs as a shadow
+  beside the frozen MEKF on the same frames with its own gate (`nav.yaml: mekf.euler.shadow`); the
+  frozen filter keeps every operational decision, which is possible because nothing in guidance or
+  control reads the target's attitude or spin in 7b. Its constants were fixed before any run: model
+  inertia = scenario inertia x (1.08, 0.93, 1.05) on the diagonal (an assumed CAD error, so the
+  model is not the truth) and q_omega = 2e-8 rad²/s³ (8% of the Euler-term size 1.2e-4 rad/s² at
+  2 deg/s, as a random walk over about 90 s). Both variants are reported side by side on the
+  held-out set.
+- **What the results page reports for GNC-NAV-06.** The note's criterion pools every APPROACH and
+  HOLD sample. On tuning seed 1000 the along-track error is 41 mm/s (99.7%) in the first 100 s at
+  100 m and under 2.3 mm/s from 300 s on, so the pooled figure is set by the start of the approach.
+  The page reports the pooled figure against the requirement as written, the same by range band,
+  and the value at the scripted abort triggers; the fallback design is run at the pooled bound if
+  it fails.

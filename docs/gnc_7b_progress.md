@@ -44,12 +44,23 @@ the last commit on the branch matches the "Done" list below, then carry on with 
   under 2.3 mm/s after 300 s; spin rate 0.39 deg/s RMS (NAV-03 fails as predicted). Full suite
   424 passed.
 
+- Decision 7: the Euler-propagation MEKF built (`filter/mekf_gm.propagate_euler`, off by default)
+  and run as a shadow beside the frozen filter; abort velocity errors and fault timing in the
+  summary; `gnc/report_7b.py` aggregates the requirement rows.
+- Steps 7 and 8: 40 tuning runs (seeds 1000-1019, spin 0 and 2, commit 873260b, clean). CW EKF
+  lock-out found (fraction 0.8, tau >= 10 s: one early rejection, then every frame rejected) and
+  fixed with a lock-out guard (restart after 20 MEKF-accepted frames fail the CW gate), also in
+  the replay. Grid of 48 by replay; the rule chose q_v 1e-9, fraction 0.6, tau 10 s: mean NEES 5.0
+  (15.8 with the rev 2 values), 0 CW restarts. Along-track velocity p99.7 pooled 22.7 mm/s for
+  every candidate (22-29): the orientation field at 100 m, not tuning. Table in
+  `results/figures/gnc_7b/tuning_table.md`. Full suite 430 passed. Tagged `phase7b-tuning`.
+
 ## In progress
 
-- Step 7/8: tuning runs on seeds 1000-1019 (spin 0 and spin 2), replay grid, tagged commit.
+- Step 9: held-out runs 2000-2049 (spin 0, spin 2), forced back-lit 3000-3019, f_o sweep, faults,
+  aborts; then figures, requirement rows, results page.
 
 ## Next
 
-8. Tuning on seeds 1000-1019, tagged commit.
 9. Held-out runs 2000-2049, forced back-lit 3000-3019, f_o sweep, fault scenarios, results page,
    7a comparison, architecture diagram.

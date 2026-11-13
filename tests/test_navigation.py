@@ -173,3 +173,16 @@ def test_a_15_frame_burst_aborts_on_the_15th_rejected_frame(burst_runs) -> None:
     first_abort = times[np.flatnonzero(frame["mode"].to_numpy() == "ABORT")[0]]
     first_burst = times[np.flatnonzero(frame["nav_kind"].to_numpy() == "burst")[0]]
     assert first_abort - first_burst == pytest.approx(1.4, abs=1e-6)  # frames 1..15 at 10 Hz: the 15th is 1.4 s after the 1st
+
+
+def test_euler_shadow_estimates_the_spin_rate_better_than_the_frozen_filter() -> None:
+    """Decision 7: same frames, 2 deg/s tumble, 90 s at the hold; the shadow's omega_BN error is smaller."""
+    rng = np.random.default_rng(12)
+    navigator = navigation.from_config(configs_at_hold(CLEAN), navigation.load_keypoints(), rng)
+    assert navigator.shadow_inertia is not None
+    out, _ = run_navigator(navigator, hold_truth(np.random.default_rng(13)), 900)
+    late = [d for _, d in out[300:] if d.initialised]
+    frozen = np.sqrt(np.mean([np.sum(d.omega_BN_error_rad_s**2) for d in late]))
+    shadow = np.sqrt(np.mean([np.sum(d.shadow_omega_BN_error_rad_s**2) for d in late]))
+    assert shadow < 0.5 * frozen
+    assert np.isfinite([d.shadow_nees_pose for d in late]).all()
