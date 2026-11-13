@@ -1,6 +1,6 @@
 # Phase 7a design note: ideal closed loop
 
-**Status: revision 4. Approved to start the 7a code (abort module last).** This note fixes the assumptions, equations
+**Status: revision 5, with the 7a code complete. Results in `docs/gnc_7a_results.md`.** This note fixes the assumptions, equations
 and interfaces of the closed-loop simulation before any code is written. 7a closes the loop with
 perfect measurements: the navigation block returns the truth. 7b replaces it with the MEKF and a CW
 EKF, 7c with the vision pipeline, 7d adds FDIR, the Monte Carlo campaign and the C++ filter.
@@ -10,6 +10,9 @@ Revision 4 closes the abort burn on a chaser accelerometer instead of the vision
 pass straight into the post-burn velocity), adds the accelerometer error budget to the sizing,
 re-runs the sweep, adds the fallback design and the envelope plot, confirms the burn acceleration
 against the thruster layout, and records the vision-loss statistics from the Phase 6 data.
+Revision 5 records what the code changed: the control gain form, the allocation penalties, the
+CW period statement, the abort sweep numbers from `gnc/abort_envelope.py`, the calibration
+finding, and the measured attitude delta-v.
 
 ## 1. Scope of 7a
 
@@ -296,8 +299,11 @@ largest burn of the sweep, |Δv| = 0.11 m/s over 11 s):
 | **e_acc** | | **5.7 mm/s** |
 
 So e_total = eps_v + e_acc = 5 + 5.7 = 10.7 mm/s per axis. The VRW term is the largest; a unit
-with 0.01 m/s/sqrt(h) would halve it. The bias term assumes a calibration in the seconds before
-the burn, which the mode manager does whenever the thrusters have been off for 10 s.
+with 0.01 m/s/sqrt(h) would halve it. The bias term was meant to assume a calibration in the
+seconds before the burn, whenever the thrusters have been off for 10 s. **In the simulated loop
+they never are** (the MPC commands a force every second, the attitude controller every 0.1 s), so
+`burn_calibrated` is false in both abort runs and the 1e-4 m/s² is used as an uncalibrated in-run
+bias, still inside the tactical-grade class; a quiet window in HOLD would restore the credit.
 
 **Why the knowledge bound is the design driver.** From a V-bar point an along-track velocity
 component v_y drifts the chaser by -3 v_y per unit time: posigrade (toward the target in the short
@@ -330,11 +336,15 @@ acceleration at a_abort with exact CW propagation, the post-burn error e takes a
 | v_post (x, y) m/s | Rule | Min distance, two orbits | Smallest drift away per orbit | Max burn Δv | Max burn time |
 |---|---|---|---|---|---|
 | (0.040, 0.015), revision 3 | fails at e_total 10.5 | 10.58 m | 158 m | 0.109 m/s | 10.9 s |
-| (0.050, 0.025) | ok | 10.25 m | 517 m | 0.105 m/s | 10.5 s |
-| **(0.060, 0.025)** | **ok** | **10.75 m** | **511 m** | **0.111 m/s** | **11.1 s** |
-| (0.080, 0.025) | ok | 11.33 m | 498 m | 0.126 m/s | 12.6 s |
-| (0.060, 0.030) | ok | 10.38 m | 693 m | 0.107 m/s | 10.7 s |
-| **No accelerometer**, (0.060, 0.025), thrust errors +/-20% and 5 deg restored | - | **0.40 m, violates** | -140 m, toward | 0.126 m/s | - |
+| (0.050, 0.025) | ok | 10.25 m | about 260 m | 0.105 m/s | 10.5 s |
+| **(0.060, 0.025)** | **ok** | **10.75 m** | **255 m** | **0.111 m/s** | **11.1 s** |
+| (0.080, 0.025) | ok | 11.33 m | about 250 m | 0.126 m/s | 12.6 s |
+| (0.060, 0.030) | ok | 10.38 m | about 350 m | 0.107 m/s | 10.7 s |
+| **No accelerometer**, (0.060, 0.025), thrust errors +/-20% and 5 deg restored | - | **0.30 m, violates** | -71 m, toward | 0.126 m/s | - |
+
+The drift column is from `gnc/abort_envelope.py`, which includes the radial-offset term
+-6 n x_0 T of the post-burn state; the draft sweep had only the -3 v_y T term, which is why the
+earlier revision quoted 511 m. The minimum distances did not change.
 
 The no-accelerometer row is the comparison asked for in review: without the measured Δv the thrust
 errors alone make the abort unsafe. The worst case of the chosen design is the HOLD trigger at
@@ -346,11 +356,11 @@ eps_v. The figure `docs/figures/gnc_abort_envelope.png` plots both designs again
 
 | eps_v | e_total | v_post (x, y) | Min distance | Drift away | Max burn Δv | Burn time |
 |---|---|---|---|---|---|---|
-| 5 mm/s | 11.8 | (0.120, 0.030) | 11.67 m | 646 m/orbit | 0.158 m/s | 15.8 s |
-| 10 mm/s | 18.1 | (0.160, 0.040) | 11.54 m | 781 m/orbit | 0.207 m/s | 20.7 s |
-| 15 mm/s | 24.7 | (0.220, 0.055) | 11.46 m | 1081 m/orbit | 0.277 m/s | 27.7 s |
-| 20 mm/s | 31.2 | (0.280, 0.070) | 11.52 m | 1383 m/orbit | 0.348 m/s | 34.8 s |
-| 30 mm/s | 44.1 | (0.400, 0.100) | 13.22 m | 1994 m/orbit | 0.488 m/s | 48.8 s |
+| 5 mm/s | 11.8 | (0.120, 0.030) | 11.68 m | 322 m/orbit | 0.158 m/s | 15.8 s |
+| 10 mm/s | 18.1 | (0.160, 0.040) | 11.55 m | 389 m/orbit | 0.207 m/s | 20.7 s |
+| 15 mm/s | 24.7 | (0.220, 0.055) | 11.46 m | 538 m/orbit | 0.277 m/s | 27.7 s |
+| 20 mm/s | 31.2 | (0.280, 0.070) | 11.52 m | 689 m/orbit | 0.348 m/s | 34.8 s |
+| 30 mm/s | 44.1 | (0.400, 0.100) | 12.46 m | 993 m/orbit | 0.488 m/s | 48.8 s |
 
 The fixed design holds to about 15 mm/s (9.2 m) and fails at 20 mm/s (1.2 m); the scaled design
 stays above 11 m to 30 mm/s at the cost of a longer burn, more Δv and a drift of over a kilometre
@@ -394,9 +404,10 @@ stated, not taken from a datasheet, and the bias term assumes a calibration shor
 Tests (`test_abort.py`): the sweep above with the configured v_post, eps_v, accelerometer budget,
 a_abort, delay and r_ko: minimum distance >= r_ko over two orbits and drift away in every corner;
 the sizing rule against the configured bounds; the no-accelerometer comparison is reported, not
-asserted; the 7a simulation's abort cases (keep-out breach in APPROACH at 30 m, scripted trigger in
-HOLD) match the closed form to 1e-6 after the burn ends, with the simulated accelerometer errors
-inside the budget; the burn starts within the required time and ends with the measured residual
+asserted; the 7a simulation's abort cases (scripted triggers at 30 m in APPROACH and 60 s into HOLD)
+match the closed form to 1e-3 m over the 120 s after the burn (the attitude couples leave a net
+force at the allocation's 1e-7 N residual, so 1e-6 is not achievable and was not claimed in the
+code), with the simulated post-burn velocity inside the sensor budget; the burn starts within the required time and ends with the measured residual
 below eps_term; the abort Δv is below the budget line.
 
 ### 9.2 Priority between filter restart and vision-loss abort (decision for 7b to 7d)
@@ -481,7 +492,7 @@ IDs are fixed here for the whole of Phase 7. Values marked * were proposed in re
 | GNC-NAV-06 | Relative velocity knowledge error <= 5 mm/s per axis (99.7%) at any abort trigger with a healthy filter, in APPROACH and HOLD; this bound sizes the abort (section 9.1). **Top Phase 7 risk**; tested in 7b with white, 1.3 s correlated and tumble-correlated (180 s at 2 deg/s) PnP error | 7b, 7c MC | - |
 | GNC-GUI-01 | Zero corridor or keep-out violations, measured on the truth; reported as 0 of N with the one-sided 95% Clopper-Pearson upper bound on the failure rate (1.5% for N = 200) | 7a nominal, 7d MC | yes |
 | GNC-GUI-02 | Hold error <= 0.5 m and <= 2 cm/s during HOLD | 7a, 7d MC | yes |
-| GNC-GUI-03 | Δv_trans <= 1.5 m/s* for approach and hold; Δv_att <= 0.3 m/s placeholder, replaced by the 7a measurement; abort burn <= 0.15 m/s; Δv_total <= 3 m/s* including an abort | 7a, 7d MC | yes |
+| GNC-GUI-03 | Δv_trans <= 1.5 m/s* for approach and hold; Δv_att <= 0.1 m/s (measured 0.042 m/s in 7a, replacing the 0.3 m/s placeholder); abort burn <= 0.15 m/s; Δv_total <= 3 m/s* including an abort | 7a, 7d MC | yes |
 | GNC-GUI-04 | All 11 keypoints inside the image at the hold, at the worst case of target orientation, 0.5 m hold error and 2 deg pointing error; the margin in degrees and pixels is stated | 7a analytic test; 7c on rendered frames | yes |
 | GNC-CTL-01 | Camera pointing error <= 2 deg throughout APPROACH and HOLD | 7a, 7d MC | yes |
 | GNC-CTL-02 | Allocation reproduces any commanded wrench inside the admissible set to 1e-9, with the minimum total thrust | 7a unit test | yes |
@@ -509,7 +520,7 @@ Success-rate intervals in 7d use the two-sided 95% interval. Both are stated wit
 | `test_sensors.py` | accelerometer model: bias, scale, VRW and misalignment statistics over many seeded draws match the configured values; integrated Δv error over an 11 s burn is inside the budget |
 | `test_abort.py` | Section 9.1 sweep: all triggers, 2 s delay, finite burn, 27 error corners of eps_v + e_acc, two orbits; sizing rule; burn start time and measured termination residual; abort Δv; simulation matches the closed form; the no-accelerometer comparison is reported |
 | `test_in_frame.py` | GNC-GUI-04: the analytic bound at the configured hold range against the camera half-fields from `blender/render_dataset.py`, margin written to the summary |
-| `test_sim_7a.py` | end-to-end on `scenario_7a.yaml` with seed 0: hold error, the three Δv figures, pointing error and violation count match the stored summary to 1e-6; the run directory holds configs, seed and git hash |
+| `test_sim_7a.py` | end-to-end on `scenario_7a.yaml` with seed 0: hold error, the three Δv figures, pointing error and violation count match `tests/reference/gnc_7a_reference.json` to 1e-6; the run directory holds configs, seed and git hash; the 7a requirement rows are asserted |
 
 Tests run with `.venv/bin/python -m pytest tests/` as before, and in a GitHub Actions workflow on push and pull request (pure-Python tests only, no Blender or GPU); the review left Actions against a pre-commit hook open three times, so Actions is taken as the one that records a result with every commit, and a hook can be added later in one file.
 
@@ -540,4 +551,5 @@ Tests run with `.venv/bin/python -m pytest tests/` as before, and in a GitHub Ac
 - Raspberry Pi latency reported without a limit; abort before restart, restart still happens.
 - CI: GitHub Actions (section 13).
 
-Code starts from this revision; the abort module is written last.
+Code was written from revision 4; the abort module last. Everything in sections 13 and 14 exists
+and passes; the results page is `docs/gnc_7a_results.md`.
