@@ -70,6 +70,7 @@ class MeasurementModel:
     backlit: bool
     attitude_inflation: float
     position_inflation: float
+    report_inflated_r: bool  # option (7b finding): hand the filters the back-lit R, as a lighting-aware pipeline would
     failure_probability: float
     gross_probability: float
     flip_fraction: float
@@ -145,6 +146,7 @@ def from_config(errors: dict[str, Any], points_b: FloatArray, rng: np.random.Gen
         backlit=backlit,
         attitude_inflation=float(lighting["attitude_inflation"]),
         position_inflation=float(lighting["position_inflation"]),
+        report_inflated_r=bool(lighting.get("report_inflated_r", False)),
         failure_probability=float(errors["failures"]["backlit" if backlit else "normal"]),
         gross_probability=float(gross["backlit" if backlit else "normal"]),
         flip_fraction=float(gross["flip_fraction"]),
@@ -189,8 +191,9 @@ def inflated(model: MeasurementModel, covariance: FloatArray) -> FloatArray:
 
 
 def reported(model: MeasurementModel, covariance: FloatArray, r_c: FloatArray) -> FloatArray:
-    """Return the R handed to the filters: nominal, with the range bias squared on the boresight if configured."""
-    out = covariance.copy()
+    """Return the R handed to the filters: nominal (or the back-lit inflation with report_inflated_r),
+    with the range bias squared on the boresight if configured."""
+    out = inflated(model, covariance) if model.report_inflated_r else covariance.copy()
     if model.inflate_r:
         out[BORESIGHT, BORESIGHT] += (model.range_bias_fraction * np.linalg.norm(r_c)) ** 2
     return out

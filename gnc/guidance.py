@@ -166,10 +166,16 @@ def build_structure(problem: MpcProblem) -> QpStructure:
         for i in range(3):
             entry(n_x + 3 * k + i, 1.0)
             finish(-problem.u_max, problem.u_max)
-    for k in range(1, horizon + 1):  # speed bounds
+    for k in range(1, horizon + 1):  # speed bounds, soft (7b): v - s <= v_lim and v + s >= -v_lim
         for i in range(3):
+            # Hard bounds made the QP infeasible whenever the velocity estimate exceeded v_lim by more
+            # than u_max dt (7b, a back-lit estimate of 0.17 m/s); with the step's slack it stays feasible.
             entry(6 * k + 3 + i, 1.0)
-            finish(-problem.v_lim, problem.v_lim)
+            entry(n_x + n_u + k, -1.0)
+            finish(-np.inf, problem.v_lim)
+            entry(6 * k + 3 + i, 1.0)
+            entry(n_x + n_u + k, 1.0)
+            finish(-problem.v_lim, np.inf)
     corridor_rows: list[int] = []
     for k in range(1, horizon + 1):  # corridor: (+/- x or z) + y tan - s <= 0
         for axis in (0, 2):
@@ -264,27 +270,53 @@ def solve_once(problem: MpcProblem, xi0: FloatArray, ref_pos: FloatArray, ref_ve
     return np.asarray(result.x, dtype=float), status
 
 
-def plan(problem: MpcProblem, nav: NavEstimate, mode: ModeState) -> GuidanceCommand:
-    """Return the first input of the MPC for the current estimate and mode."""
-    start = time.perf_counter()
-    xi0 = np.concatenate((nav.rho_H, nav.v_H))
-    ref_pos, ref_vel = glideslope_reference(problem, nav.rho_H, mode.mode)
+SOLVED = "solved"
+
+
+def solve_passes(problem: MpcProblem, xi0: FloatArray, ref_pos: FloatArray, ref_vel: FloatArray) -> tuple[FloatArray, str]:
+    """Solve with the keep-out re-linearisation passes; stop at the first pass that is not solved."""
     normals = normals_from(linearisation_points(problem, xi0))
     status = "unsolved"
     solution = np.zeros(sum(problem.sizes))
     for _ in range(max(1, problem.passes)):
         solution, status = solve_once(problem, xi0, ref_pos, ref_vel, normals)
+        if status != SOLVED:
+            break
         states, _, _ = unpack(problem, solution)
         new_normals = normals_from(states[:, :3])
         agreement = np.einsum("ij,ij->i", normals[1:], new_normals[1:]).min()
         normals = new_normals
         if agreement >= problem.relinearise_cos:
             break
+    return solution, status
+
+
+def plan(problem: MpcProblem, nav: NavEstimate, mode: ModeState) -> GuidanceCommand:
+    """Return the first input of the MPC for the current estimate and mode.
+
+    Only a solved QP is used (7b finding: an infeasible iterate gave 2e9 m/s^2 and, used as the
+    warm start, kept the solver failing). Otherwise the warm start is dropped and the QP solved once
+    from cold; if that fails too, the previous valid plan's next input is held (zero without one) and
+    the status says "fallback". The input is clipped to u_max as a last guard.
+    """
+    start = time.perf_counter()
+    xi0 = np.concatenate((nav.rho_H, nav.v_H))
+    ref_pos, ref_vel = glideslope_reference(problem, nav.rho_H, mode.mode)
+    solution, status = solve_passes(problem, xi0, ref_pos, ref_vel)
+    if status != SOLVED:
+        previous_inputs = problem.last_inputs
+        reset(problem)
+        solution, retry = solve_passes(problem, xi0, ref_pos, ref_vel)
+        if retry != SOLVED:
+            u0 = previous_inputs[1].copy() if previous_inputs is not None and len(previous_inputs) > 1 else np.zeros(3)
+            u0 = np.clip(u0, -problem.u_max, problem.u_max)
+            reset(problem)
+            return GuidanceCommand(nav.t, u0, ref_pos[0].copy(), ref_vel[0].copy(), float("nan"), time.perf_counter() - start, f"fallback: {status}; {retry}")
+        status = f"cold restart after {status}"
     states, inputs, slacks = unpack(problem, solution)
     problem.last_states, problem.last_inputs, problem.last_solution = states, inputs, solution
-    return GuidanceCommand(
-        nav.t, inputs[0].copy(), ref_pos[0].copy(), ref_vel[0].copy(), float(slacks.max()), time.perf_counter() - start, status
-    )
+    u0 = np.clip(inputs[0], -problem.u_max, problem.u_max)
+    return GuidanceCommand(nav.t, u0, ref_pos[0].copy(), ref_vel[0].copy(), float(slacks.max()), time.perf_counter() - start, status)
 
 
 def reset(problem: MpcProblem) -> None:

@@ -52,15 +52,29 @@ the last commit on the branch matches the "Done" list below, then carry on with 
   fixed with a lock-out guard (restart after 20 MEKF-accepted frames fail the CW gate), also in
   the replay. Grid of 48 by replay; the rule chose q_v 1e-9, fraction 0.6, tau 10 s: mean NEES 5.0
   (15.8 with the rev 2 values), 0 CW restarts. Along-track velocity p99.7 pooled 22.7 mm/s for
-  every candidate (22-29): the orientation field at 100 m, not tuning. Table in
+  every candidate (22-29), not a tuning matter (cause found later: the CW EKF's convergence in its
+  first 200 s, see step 9; first attributed to the orientation field, which the f_o sweep refuted). Table in
   `results/figures/gnc_7b/tuning_table.md`. Full suite 430 passed. Tagged `phase7b-tuning`.
+
+- Step 9a: held-out campaign at the tag (350 runs: spin 0 and 2 x 50, back-lit 20, f_o sweep 150,
+  aborts 40, faults 40). Findings: (1) guidance used an infeasible QP iterate (2e9 m/s^2) when a
+  back-lit velocity estimate exceeded the hard 0.15 m/s speed bound, and warm-started from it: 2 runs
+  of ~470, one lost the target; (2) back-lit frames with the nominal R make the MEKF gate reject 22% of
+  clean frames: 10 of 20 back-lit runs abort on vision loss; (3) the quiet window equals the 10 s
+  calibration time: 15 of 19 HOLD aborts calibrated; (4) NAV-06 pooled fails from the CW EKF's
+  convergence in its first 200 s (66 mm/s p99.7 in the first 100 s, <= 2.2 mm/s after 200 s, tuning
+  seeds replay); the f_o sweep shows the field adds only 25 -> 30 mm/s. Every held-out run is flagged
+  dirty: analysis files were edited during the campaign; the simulated code equals the tag.
+- Step 9b: fixes for (1) soft speed bound and solver-status check with cold retry and fallback,
+  (3) 10.5 s quiet window, and an option (off) for (2): lighting-aware R. 7a regression unchanged.
+  Full suite 434 passed. Tagged `phase7b-fixes`.
 
 ## In progress
 
-- Step 9: held-out runs 2000-2049 (spin 0, spin 2), forced back-lit 3000-3019, f_o sweep, faults,
-  aborts; then figures, requirement rows, results page.
+- Step 9c: confirmation on fresh seeds 4000-4049 / 4100-4119 with the fixes (spin 0, spin 2,
+  back-lit, back-lit with the aware-R option, HOLD abort); then figures, rows, results page.
 
 ## Next
 
-9. Held-out runs 2000-2049, forced back-lit 3000-3019, f_o sweep, fault scenarios, results page,
+10. Held-out runs 2000-2049, forced back-lit 3000-3019, f_o sweep, fault scenarios, results page,
    7a comparison, architecture diagram.

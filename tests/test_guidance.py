@@ -92,3 +92,49 @@ def test_warm_start_gives_the_same_solution() -> None:
     first = guidance.plan(mpc, estimate, mode(Mode.APPROACH))
     second = guidance.plan(mpc, estimate, mode(Mode.APPROACH))
     assert second.u_H == pytest.approx(first.u_H, abs=1e-6)
+
+
+def test_an_estimate_above_the_speed_limit_stays_feasible() -> None:
+    """7b finding: v_est 0.17 m/s against v_lim 0.15 made the hard-bounded QP primal infeasible."""
+    import copy
+
+    from gnc import config
+    from gnc.types import Mode, ModeState, NavEstimate
+
+    configs = config.load_configs()
+    problem = guidance.from_config(configs.gnc, configs.scenario, config.mean_motion(configs.scenario))
+    nav = NavEstimate(33.0, np.array([0.789, -94.773, -1.021]), np.array([0.004, 0.168, 0.001]), np.array([1.0, 0, 0, 0]), np.zeros(3),
+                      np.array([1.0, 0, 0, 0]), np.zeros(3), None, True, float("nan"))
+    command = guidance.plan(problem, nav, ModeState(33.0, Mode.APPROACH, 5.0, ""))
+    assert command.status == "solved"
+    assert np.abs(command.u_H).max() <= problem.u_max + 1e-9
+    assert command.u_H[1] < 0.0  # it brakes the along-track speed
+
+
+def test_an_unsolved_qp_is_never_used(monkeypatch) -> None:
+    """A failed solve is retried cold; if that fails too, the previous plan's next input is held, clipped."""
+    from gnc import config
+    from gnc.types import Mode, ModeState, NavEstimate
+
+    configs = config.load_configs()
+    problem = guidance.from_config(configs.gnc, configs.scenario, config.mean_motion(configs.scenario))
+    nav = NavEstimate(0.0, np.array([0.0, -60.0, 0.0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), None, True, float("nan"))
+    mode = ModeState(0.0, Mode.APPROACH, 1.0, "")
+    good = guidance.plan(problem, nav, mode)
+    expected = np.clip(problem.last_inputs[1], -problem.u_max, problem.u_max)
+    original = guidance.solve_once
+    garbage = lambda *args: (np.full(sum(problem.sizes), 2.1e9), "primal infeasible")  # noqa: E731
+    monkeypatch.setattr(guidance, "solve_once", garbage)
+    held = guidance.plan(problem, nav, mode)
+    assert held.status.startswith("fallback") and held.u_H == pytest.approx(expected)
+    assert problem.last_solution is None  # the garbage never becomes a warm start
+    calls = {"n": 0}
+
+    def fail_once(*args):
+        calls["n"] += 1
+        return garbage() if calls["n"] == 1 else original(*args)
+
+    monkeypatch.setattr(guidance, "solve_once", fail_once)
+    retried = guidance.plan(problem, nav, mode)
+    assert retried.status.startswith("cold restart") and np.abs(retried.u_H).max() <= problem.u_max + 1e-12
+    assert good.status == "solved"

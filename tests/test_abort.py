@@ -80,3 +80,18 @@ def test_simulated_abort_matches_the_closed_form_and_the_budget(tmp_path, trigge
     v_post = np.asarray(ABORT["v_post_H_m_s"])
     budget = abort_envelope.evaluate(configs, v_post, 0.0).e_total  # sensor terms only, perfect knowledge in 7a
     assert np.abs(xi_end - v_post).max() < budget
+
+
+def test_envelope_range_band_keeps_only_its_triggers() -> None:
+    """7b: a band's bound applies to its own triggers. The accelerometer budget scales with the
+    largest delta-v among the selected triggers, so a band is never worse than the full sweep."""
+    from gnc import abort_envelope
+
+    configs = config.load_configs()
+    v_post = np.asarray(configs.gnc["abort"]["v_post_H_m_s"], dtype=float)
+    full = abort_envelope.evaluate(configs, v_post, 0.005)
+    near = abort_envelope.evaluate(configs, v_post, 0.005, ranges=(0.0, 50.0))
+    far = abort_envelope.evaluate(configs, v_post, 0.005, ranges=(50.0, 1e9))
+    assert min(near.min_distance, far.min_distance) >= full.min_distance - 1e-9
+    assert near.e_total <= full.e_total and far.e_total <= full.e_total
+    assert far.min_distance > near.min_distance  # far triggers start far from the keep-out sphere

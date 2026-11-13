@@ -84,15 +84,22 @@ def burn_then_drift(n: float, states: FloatArray, accelerations: FloatArray, bur
     return positions, states
 
 
-def evaluate(configs: Configs, v_post: FloatArray, eps_v: float, thrust_errors: bool = False) -> Envelope:
-    """Return the worst cases of the sweep for a post-burn velocity and a knowledge bound."""
+def evaluate(configs: Configs, v_post: FloatArray, eps_v: float, thrust_errors: bool = False, ranges: tuple[float, float] | None = None) -> Envelope:
+    """Return the worst cases of the sweep for a post-burn velocity and a knowledge bound.
+
+    ranges = (r_min, r_max) keeps only the triggers whose range lies in [r_min, r_max) (7b: a
+    velocity bound measured per range band applies to that band's triggers only).
+    """
     n = mean_motion(configs.scenario)
     cfg = configs.gnc["abort"]
     a_abort = float(cfg["a_abort_m_s2"])
     period = 2.0 * np.pi / n
     horizon = period * float(cfg["safety_orbits"])
     r_ko = float(configs.scenario["constraints"]["keep_out_radius_m"])
-    names, xi0 = zip(*triggers(configs, n))
+    selected = triggers(configs, n)
+    if ranges is not None:
+        selected = [(name, xi) for name, xi in selected if ranges[0] <= np.linalg.norm(xi[:3]) < ranges[1]]
+    names, xi0 = zip(*selected)
     xi0 = np.array(xi0)
     max_dv = max(np.linalg.norm(v_post - xi[3:] - c) for xi in xi0 for c in itertools.product((-eps_v, eps_v), repeat=3))
     budget = sensors.delta_v_error_budget(configs.vehicle["accelerometer"], max_dv, max_dv / a_abort, float(cfg["eps_term_m_s"]))
@@ -128,16 +135,16 @@ def rotate(v: FloatArray, in_plane: float, out_plane: float) -> FloatArray:
     return np.stack([w[:, 0], c2 * w[:, 1] - s2 * w[:, 2], s2 * w[:, 1] + c2 * w[:, 2]], axis=1)
 
 
-def fallback_design(configs: Configs, eps_v: float) -> tuple[FloatArray, Envelope]:
+def fallback_design(configs: Configs, eps_v: float, ranges: tuple[float, float] | None = None) -> tuple[FloatArray, Envelope]:
     """Return v_post scaled with eps_v: v_y = 2.2 e_total rounded up to 5 mm/s, v_x = k v_y."""
     k = float(configs.gnc["abort"]["fallback_k"])
     vy = 0.02
     result = None
     for _ in range(5):
-        result = evaluate(configs, np.array([k * vy, vy, 0.0]), eps_v)
+        result = evaluate(configs, np.array([k * vy, vy, 0.0]), eps_v, ranges=ranges)
         vy = float(np.ceil(2.2 * result.e_total / 0.005) * 0.005)
     v_post = np.array([k * vy, vy, 0.0])
-    return v_post, evaluate(configs, v_post, eps_v)
+    return v_post, evaluate(configs, v_post, eps_v, ranges=ranges)
 
 
 def write_figure(configs: Configs, path: Path, eps_values: tuple[float, ...] = (0.002, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.03)) -> dict[str, Any]:

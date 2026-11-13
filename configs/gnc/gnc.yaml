@@ -48,7 +48,7 @@ modes:
   vision_loss_frames: 15
   calibration_quiet_s: 10.0        # thrusters off for this long before the accelerometer is zeroed
   quiet_window_after_hold_s: 60.0  # 7b: scheduled quiet window in HOLD (scenarios with quiet_window: true) ...
-  quiet_window_s: 10.0             # ... every thruster held off this long, so the accelerometer can be zeroed
+  quiet_window_s: 10.5             # ... every thruster held off this long (10 s needed + a step of margin, 7b finding)
 
 evaluation:
   hold_steady_from_s: 120.0        # hold figures split: entry transient before this, steady state after
