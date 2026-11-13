@@ -1,8 +1,12 @@
 # Phase 7a results: ideal closed loop
 
 **The closed loop takes the chaser from 100 m to the 13 m hold with no corridor or keep-out
-violation, holds to 0.43 m and 1.6 cm/s, points the camera to within 1.4 deg, and spends 0.42 m/s;
-the two scripted aborts burn for 8.4 s and 6.5 s and stay outside the keep-out sphere for two orbits.**
+violation, holds to 0.43 m and 1.6 cm/s at entry and 1.2 mm and 0.06 mm/s in steady state, points
+the camera to within 0.002 deg once the initial attitude error has settled, and spends 0.42 m/s; the
+two scripted aborts burn for 8.4 s and 6.5 s and stay outside the keep-out sphere for two orbits;
+20 dispersed seeds all reach HOLD with no violation. One requirement miss: with a 5 deg initial
+attitude error the pointing requirement is exceeded for the first 5 to 18 s of APPROACH in 18 of
+the 20 seeds.**
 All of this is with perfect navigation, which is what 7a is. Design: `docs/gnc_7a_design.md`;
 architecture: `docs/gnc_architecture.md`; runs: `results/gnc/<name>/` (configs, seed, git state, log,
 summary) from `gnc/run_7a.py`; figures from `gnc/plots_7a.py`.
@@ -26,15 +30,26 @@ Reading the plots:
 - **The trajectory stays on the V-bar.** The lateral excursions are below 1 cm; the corridor and the
   keep-out are never close. In 7a this says the MPC's constraints do not interfere with a nominal
   approach; the constraints are only exercised when something disperses the state (7b, 7d).
-- **The hold error is the HOLD entry transient.** At the mode change the reference becomes the fixed
-  hold point and the MPC is reset, which gives a 0.016 m/s nudge and 0.43 m of overshoot before it
-  settles. This is inside the 0.5 m box but with little margin; it is a tuning item for 7b (keep the
-  warm start across the mode change) rather than a design one.
-- **Pointing error.** 1.39 deg at t = 0 from the 5 deg initial attitude error about a random axis,
-  then below 0.01 deg: the target direction turns at n plus v / range, both tiny.
+- **Hold error, entry against steady state** (split at 120 s after HOLD entry, `evaluation` in
+  `gnc.yaml`): entry 0.43 m and 1.6 cm/s, steady state 1.2 mm and 0.06 mm/s. The entry figure is
+  not a transient of the controller: HOLD is entered 30 s after the chaser crosses the 0.5 m box,
+  and on the glideslope with tau = 200 s it has only moved from 0.50 to 0.43 m in those 30 s. The
+  1.6 cm/s is the MPC closing that remaining 0.43 m once the reference switches to the fixed hold
+  point. The review asked for the warm-start reset at HOLD entry to be removed; it was, and the
+  numbers did not change to 1e-6, so the reset was never the cause (the first results page said it
+  was; that was wrong). To shrink the entry figure, the dwell would have to start deeper in the box
+  or the glideslope end faster; both are 7b tuning.
+- **Pointing error, transient against steady state** (split at 100 s): transient 1.39 deg at t = 0
+  from the 5 deg initial attitude error about a random axis, steady state 0.002 deg: the target
+  direction turns at n plus v / range, both tiny.
 - **Delta-v.** 0.376 m/s translational against the 0.4 m/s ideal estimate of the design note;
-  0.042 m/s for attitude control and allocation overhead. The design note's 0.3 m/s placeholder for
-  the attitude line is replaced by 0.1 m/s (2.4 times the measured value).
+  0.042 m/s for attitude control and allocation overhead (0.044 to 0.065 over the 20 seeds). The
+  design note's 0.3 m/s placeholder for the attitude line is replaced by a **provisional 0.1 m/s**
+  until 7b, where thruster minimum on-time and disturbances will raise it.
+- **Allocator against the minimum-fuel LP.** Over 2000 admissible wrenches with the 1e-7 fuel
+  penalty, the allocator's total thrust minus the LP minimum (`scipy.optimize.linprog`, HiGHS) is
+  between -0.0006 and 0.0000 mN, mean -0.0002 mN; the wrench is reproduced to 2.5e-7 N. The gap is
+  zero at the solver tolerance (the small negative values come from the 2.5e-7 N wrench slack).
 - **MPC.** 2 to 14 ms per solve with two re-linearisation passes; slack stays at the solver's zero.
 
 ## The abort cases
@@ -63,16 +78,57 @@ The budget therefore uses the 1e-4 m/s² bias value as an uncalibrated in-run bi
 inside the tactical-grade class the design assumed; a quiet window in HOLD would be cheap if 7b
 wants the calibration credit.
 
+## Twenty dispersed seeds
+
+`configs/gnc/scenario_7a_dispersed.yaml`, seeds 1 to 20 (seed 0 stays the frozen nominal), via
+`gnc/monte_carlo.py`: initial position drawn uniformly within +/- (3, 5, 3) m, velocity within
++/- 1 cm/s per axis, plus the 5 deg pointing error and the tumble direction every seed draws. This is
+a check, not the Phase 7 campaign; the corridor at 100 m is +/- 17.6 m, so the dispersion keeps the
+start inside it.
+
+| Measure | min | median | max |
+|---|---|---|---|
+| final mode | HOLD, 20 of 20 | | |
+| HOLD entered | 1407 s | 1442 s | 1485 s |
+| corridor or keep-out violations | 0 | 0 | 0 |
+| hold error, entry / steady | 0.430 / 0.0012 m | 0.430 / 0.0012 m | 0.430 / 0.0012 m |
+| hold speed, entry / steady | 1.63 / 0.006 cm/s | 1.63 / 0.006 cm/s | 1.63 / 0.006 cm/s |
+| pointing error, transient | 1.45 deg | 4.64 deg | 5.00 deg |
+| pointing error, steady | 0.002 deg | 0.006 deg | 0.012 deg |
+| delta-v trans / att / total | 0.360 / 0.044 / 0.414 m/s | 0.377 / 0.053 / 0.429 m/s | 0.392 / 0.065 / 0.448 m/s |
+| MPC solve, worst | 10.7 ms | 12.9 ms | 16.5 ms |
+
+The hold entry figures are identical across seeds because they are set by the glideslope, not the
+dispersion. **The pointing transient exceeds the 2 deg of GNC-CTL-01 in 18 of 20 seeds, for 5 to
+18 s from the start of APPROACH** (the nominal seed's 1.39 deg was a favourable error axis). With
+omega_n = 0.1 rad/s and zeta = 0.7 a 5 deg error takes about 15 s to fall below 2 deg. The
+requirement says "throughout APPROACH and HOLD" and APPROACH starts at t = 0, so as written it
+fails; nothing is thrusting toward the target yet in those seconds, and the keypoints are in frame
+(5 deg against a 24.8 x 19.1 deg half-field at 100 m). Two ways to close it, for the review:
+
+1. An attitude acquisition gate in INIT: APPROACH starts when the estimated pointing error has been
+   below 1 deg for 10 s. Small, config-driven, and it is what a real sequence does. Proposed for 7b.
+2. Keep the requirement as "after acquisition" and report the transient separately, as this page
+   now does.
+
+## Known limits added in review
+
+- **Thruster minimum on-time is not modelled.** The allocator commands continuous thrust from 0 to
+  1 N and reports on-times, but nothing quantises them; a 1 N thruster with a 10 ms minimum pulse
+  at 10 Hz would make the smallest force 0.1 N, which matters for the mN-level attitude torques and
+  the partial-throttle last step of the abort burn. Added to the 7b scope with the filter.
+- The attitude delta-v budget line (0.1 m/s) is provisional until 7b for the same reason.
+
 ## Requirements verified in 7a
 
 | ID | Requirement | Measured | Margin | Result |
 |---|---|---|---|---|
 | GNC-GUI-01 | zero corridor or keep-out violations | 0 of 17 415 control steps (nominal) and 0 in both abort runs | - | pass (one run; the Clopper-Pearson bound waits for 7d) |
-| GNC-GUI-02 | hold error <= 0.5 m, speed <= 0.02 m/s | 0.43 m, 0.016 m/s | 14%, 18% | pass, small margin (entry transient) |
-| GNC-GUI-03 | delta-v trans <= 1.5, att <= 0.1 (was 0.3 placeholder), abort <= 0.15, total <= 3 m/s | 0.376, 0.042, 0.084, 0.42 (0.50 with the HOLD abort) | 4x, 2.4x, 1.8x, 6x | pass |
+| GNC-GUI-02 | hold error <= 0.5 m, speed <= 0.02 m/s | entry 0.43 m, 0.016 m/s; steady 0.0012 m, 0.00006 m/s | 14%, 18% at entry | pass; the entry figure is the glideslope arrival, 20 of 20 seeds identical |
+| GNC-GUI-03 | delta-v trans <= 1.5, att <= 0.1 provisional (was 0.3 placeholder), abort <= 0.15, total <= 3 m/s | 0.376, 0.042 (0.065 worst seed), 0.084, 0.42 (0.50 with the HOLD abort) | 4x, 1.5x worst seed, 1.8x, 6x | pass |
 | GNC-GUI-04 | all 11 keypoints in frame at the hold, worst case | 1.51 deg (20 px) margin at 13 m, analytic | 20 px | pass (analytic; rendered check in 7c) |
-| GNC-CTL-01 | pointing error <= 2 deg in APPROACH and HOLD | 1.39 deg max (t = 0), 0.01 deg after settling | 0.6 deg | pass |
-| GNC-CTL-02 | allocation reproduces admissible wrenches, minimum fuel | 1e-6 N, total thrust equal to the LP minimum to 2e-3 N | - | pass (`tests/test_allocation.py`) |
+| GNC-CTL-01 | pointing error <= 2 deg in APPROACH and HOLD | nominal: transient 1.39 deg, steady 0.002 deg; 20 seeds: transient up to 5.0 deg for up to 18 s, steady <= 0.012 deg | steady 1.99 deg; transient negative in 18 of 20 | **fail as written** during the first 18 s of APPROACH; pass after; acquisition gate proposed |
+| GNC-CTL-02 | allocation reproduces admissible wrenches, minimum fuel | 2.5e-7 N, total thrust within 0.001 mN of the LP minimum | - | pass (`tests/test_allocation.py`) |
 | GNC-FDIR-01 | abort burn starts <= 2 s after the trigger | keep-out and scripted: same control step (<= 0.1 s) | 1.9 s | pass for the 7a triggers; vision loss and NIS in 7d |
 | GNC-FDIR-02 | abort outside the keep-out for two orbits, drift away, with the error cube | 10.75 m minimum, 255 m/orbit smallest drift away, 0.111 m/s, 11.1 s; without the accelerometer 0.30 m | 3.75 m | pass (`tests/test_abort.py`); the no-accelerometer case fails as predicted |
 | GNC-PERF-02 | guidance + control + allocation <= 50 ms per 10 Hz step, PC | 0.58 ms mean (0.25 guidance, 0.11 pointing, 0.04 control, 0.18 allocation), 14 ms worst MPC solve | 85x | pass; measured on the WSL PC, Raspberry Pi in 7d |
@@ -86,7 +142,9 @@ truth integration 2.1 / 15.2. The whole 29 min run takes 49 s of wall time.
 
 - Perfect navigation. Every number above is an upper bound on what 7b and 7c can achieve, not a
   prediction; the constraints and the abort sizing are what the later phases are measured against.
-- One nominal run and two abort runs. No dispersion yet, so the hold margin of 14% is one sample.
+- One nominal run, two abort runs and 20 dispersed seeds of the nominal; no tumble-rate, Sun or
+  thruster dispersion yet.
+- No thruster minimum on-time (above).
 - The accelerometer calibration credit is not available in this loop (above).
 - The corridor and keep-out constraints are not exercised on the nominal V-bar approach; they are
   exercised only in the unit tests (`tests/test_guidance.py`) until 7d disperses the start.

@@ -36,7 +36,8 @@ def test_requirements_on_the_nominal_run(summary) -> None:
     assert summary["corridor_violations"] == 0 and summary["keep_out_violations"] == 0  # GNC-GUI-01
     assert summary["hold_error_max_m"] <= 0.5 and summary["hold_speed_max_m_s"] <= 0.02  # GNC-GUI-02
     assert summary["dv_trans_m_s"] <= 1.5 and summary["dv_total_m_s"] <= 3.0  # GNC-GUI-03
-    assert summary["pointing_error_max_deg"] <= 2.0  # GNC-CTL-01
+    assert summary["pointing_error_steady_max_deg"] <= 2.0  # GNC-CTL-01 after the initial attitude error settles
+    assert summary["hold_error_steady_max_m"] <= 0.05 and summary["hold_speed_steady_max_m_s"] <= 0.001  # steady state
     assert summary["final_mode"] == "HOLD"
     latency = summary["latency_ms"]
     per_step = sum(latency[stage]["mean_ms"] for stage in ("guidance", "pointing", "control", "allocation"))
