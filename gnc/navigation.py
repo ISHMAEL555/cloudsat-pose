@@ -209,6 +209,7 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
         if nav.cw_state is not None:  # searching after a restart: the CW EKF propagates on the known input
             r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
             nav.cw_state = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, None, nav.gate_cw).state
+            nav.replay = {"z_H": np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))}
         if nav.startup.add(truth.t, meas.beta_BC, meas.r_C):
             v_h = nav.cw_state.v.copy() if nav.cw_state is not None else nav.planned_v_H
             start_filters(nav, meas, dcm_hc, v_h)

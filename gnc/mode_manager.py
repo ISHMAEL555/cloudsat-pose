@@ -39,6 +39,7 @@ class ModeManager:
     hold_entered: float | None = None
     missing_frames: int = 0
     thrusters_off_since: float | None = None
+    calibrated_at: float | None = None  # when the thrusters had last been off for calibration_quiet (7b quiet window)
     abort_reason: str = ""
 
 
@@ -90,6 +91,8 @@ def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrust
         manager.thrusters_off_since = None
     elif manager.thrusters_off_since is None:
         manager.thrusters_off_since = nav.t
+    if manager.thrusters_off_since is not None and nav.t - manager.thrusters_off_since >= manager.calibration_quiet:
+        manager.calibrated_at = nav.t
     manager.missing_frames = 0 if nav.valid else manager.missing_frames + 1
 
     if manager.mode in (Mode.APPROACH, Mode.HOLD):
@@ -131,5 +134,7 @@ def enter(manager: ModeManager, mode: Mode, t: float, events: list[str]) -> None
 
 
 def calibration_available(manager: ModeManager, t: float) -> bool:
-    """Return whether the thrusters have been off long enough to zero the accelerometer."""
-    return manager.thrusters_off_since is not None and t - manager.thrusters_off_since >= manager.calibration_quiet
+    """Return whether the accelerometer has been zeroed: the thrusters were off for calibration_quiet
+    at some time up to t. The configured bias is the residual after that calibration and is taken
+    as stable over a run (vehicle.yaml); 7a never meets the condition, 7b's quiet window does."""
+    return manager.calibrated_at is not None and manager.calibrated_at <= t

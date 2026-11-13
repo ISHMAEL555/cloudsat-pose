@@ -221,3 +221,12 @@ def test_same_seed_reproduces() -> None:
     b = [mm.generate(model(21), i * DT, beta, r) for i in range(50)]
     for x, y in zip(a, b):
         assert x.kind == y.kind and np.array_equal(np.nan_to_num(x.true_error), np.nan_to_num(y.true_error))
+
+
+def test_the_long_event_can_be_a_redrawn_burst() -> None:
+    m = model(16, **merged(clean(), {"outliers": {"long_fault": {"enabled": True, "frames": 15, "after_hold_entry_s": 0.0, "kind": "burst"}}}))
+    mm.schedule_long_fault(m, 1.0)
+    beta, r = random_beta(np.random.default_rng(10)), np.array([0.0, 0.0, 20.0])
+    outs = [mm.generate(m, round(1.0 + i * DT, 6), beta, r) for i in range(15)]
+    assert all(o.kind == "long_burst" for o in outs)
+    assert len({tuple(np.round(o.r_C, 9)) for o in outs}) > 1

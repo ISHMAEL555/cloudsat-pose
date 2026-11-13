@@ -65,3 +65,4 @@ outliers:
     enabled: false
     after_hold_entry_s: 60.0
     frames: 20
+    kind: fault                 # fault: one fixed wrong pose; burst: redrawn every frame (the 15-frame burst case)
