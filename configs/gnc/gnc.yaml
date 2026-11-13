@@ -46,6 +46,10 @@ modes:
   vision_loss_frames: 15
   calibration_quiet_s: 10.0        # thrusters off for this long before the accelerometer is zeroed
 
+evaluation:
+  hold_steady_from_s: 120.0        # hold figures split: entry transient before this, steady state after
+  pointing_steady_from_s: 100.0    # pointing split: initial attitude error settles within 100 s (2% at 57 s)
+
 abort:
   v_post_H_m_s: [0.060, 0.025, 0.0]
   a_abort_m_s2: 0.01

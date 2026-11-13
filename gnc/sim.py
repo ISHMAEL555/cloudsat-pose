@@ -46,6 +46,10 @@ def initial_truth(configs: Configs, rng: np.random.Generator, n: float) -> Truth
     scenario = configs.scenario
     rho0 = np.asarray(scenario["chaser"]["rho0_H_m"], dtype=float)
     v0 = np.asarray(scenario["chaser"]["v0_H_m_s"], dtype=float)
+    dispersion = scenario.get("dispersion")
+    if dispersion:  # uniform within +/- the bound on each axis, drawn first so the seed order is stable
+        rho0 = rho0 + rng.uniform(-1.0, 1.0, 3) * np.asarray(dispersion["position_H_m"], dtype=float)
+        v0 = v0 + rng.uniform(-1.0, 1.0, 3) * np.asarray(dispersion["velocity_H_m_s"], dtype=float)
     roll_reference = np.asarray(configs.gnc["pointing"]["roll_reference_H"], dtype=float)
     dcm_ad = pointing.desired_dcm(rho0, hill_dcm(n, 0.0), roll_reference)
     error_angle = np.deg2rad(scenario["chaser"]["initial_pointing_error_deg"])
@@ -137,8 +141,7 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
         if event.startswith("abort"):
             abort.start(sim.burn, nav, sim.accel, mode_manager.calibration_available(sim.modes, nav.t))
             guidance.reset(sim.mpc)
-        elif "-> HOLD" in event:
-            guidance.reset(sim.mpc)
+        # The warm start is kept across the HOLD entry: resetting it there gave a 0.43 m transient.
 
     t0 = time.perf_counter()
     if mode.mode in (Mode.APPROACH, Mode.HOLD) and guidance_due:
@@ -243,9 +246,20 @@ def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float 
     guided = np.isin(modes, [Mode.APPROACH.value, Mode.HOLD.value])
     corridor = (np.maximum(np.abs(pos[:, 0]), np.abs(pos[:, 2])) - (-pos[:, 1]) * tan_c)[guided]
     keep_out_all = r_ko - np.linalg.norm(pos, axis=1)
+    times = frame["t"].to_numpy()
+    evaluation = sim.configs.gnc["evaluation"]
     hold = modes == Mode.HOLD.value
-    hold_err = np.linalg.norm(pos[hold] - rho_hold, axis=1) if hold.any() else np.array([np.nan])
-    hold_speed = np.linalg.norm(vel[hold], axis=1) if hold.any() else np.array([np.nan])
+    hold_steady = hold & (times >= (hold_entered if hold_entered is not None else np.inf) + evaluation["hold_steady_from_s"])
+    hold_entry = hold & ~hold_steady
+    pointing = frame["pointing_err_deg"].to_numpy()
+    pointing_steady = guided & (times >= evaluation["pointing_steady_from_s"])
+    pointing_entry = guided & ~pointing_steady
+
+    def peak(values: FloatArray, mask: NDArray[np.bool_]) -> float:
+        return float(values[mask].max()) if mask.any() else float("nan")
+
+    hold_err = np.linalg.norm(pos - rho_hold, axis=1)
+    hold_speed = np.linalg.norm(vel, axis=1)
     dv_total = float(frame["dv_total"][-1])
     dv_trans = float(frame["dv_trans"][-1])
     latency = {stage: {"mean_ms": 1e3 * float(np.mean(v)), "max_ms": 1e3 * float(np.max(v))} for stage, v in sim.latency.items() if v}
@@ -260,10 +274,15 @@ def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float 
         "corridor_max_violation_m": float(max(corridor.max(), 0.0)) if corridor.size else 0.0,
         "keep_out_violations": int((keep_out_all > 0.0).sum()),
         "min_distance_m": float(np.linalg.norm(pos, axis=1).min()),
-        "hold_error_max_m": float(hold_err.max()),
-        "hold_speed_max_m_s": float(hold_speed.max()),
-        "pointing_error_max_deg": float(frame.filter(pl.col("mode") != Mode.INIT.value)["pointing_err_deg"].max()),
-        "pointing_error_guided_max_deg": float(frame["pointing_err_deg"].to_numpy()[guided].max()) if guided.any() else np.nan,
+        "hold_error_max_m": peak(hold_err, hold),
+        "hold_error_entry_max_m": peak(hold_err, hold_entry),
+        "hold_error_steady_max_m": peak(hold_err, hold_steady),
+        "hold_speed_max_m_s": peak(hold_speed, hold),
+        "hold_speed_entry_max_m_s": peak(hold_speed, hold_entry),
+        "hold_speed_steady_max_m_s": peak(hold_speed, hold_steady),
+        "pointing_error_max_deg": peak(pointing, guided),
+        "pointing_error_transient_max_deg": peak(pointing, pointing_entry),
+        "pointing_error_steady_max_deg": peak(pointing, pointing_steady),
         "dv_total_m_s": dv_total,
         "dv_trans_m_s": dv_trans,
         "dv_att_m_s": dv_total - dv_trans,
