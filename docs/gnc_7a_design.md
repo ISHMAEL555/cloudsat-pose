@@ -1,13 +1,13 @@
 # Phase 7a design note: ideal closed loop
 
-**Status: revision 2, for review. No code exists yet.** This note fixes the assumptions, equations
+**Status: revision 3, for review. No code exists yet.** This note fixes the assumptions, equations
 and interfaces of the closed-loop simulation before any code is written. 7a closes the loop with
 perfect measurements: the navigation block returns the truth. 7b replaces it with the MEKF and a CW
 EKF, 7c with the vision pipeline, 7d adds FDIR, the Monte Carlo campaign and the C++ filter.
 
-Revision 2 applies the review decisions: hold at 12 m with an in-frame requirement, abort impulse
-with an along-track component, minimum-fuel allocation, Δv budget lines, and the keep-out
-linearisation written out. Section 15 lists what is still open.
+Revision 3 moves the hold to 13 m and redesigns the abort as a commanded post-burn velocity with a
+finite closed-loop burn, sized against a velocity-knowledge bound that becomes a navigation
+requirement (section 9.1). Section 15 lists what is still open.
 
 ## 1. Scope of 7a
 
@@ -27,7 +27,7 @@ The dataset camera (`blender/render_dataset.py`: 39 mm lens, 36 mm sensor, 640 x
 `model/keypoints_B.json` reach 2.52 m along the solar array axis and 2.99 m from the B origin at the
 worst corner. The dataset's training range is 10 to 40 m.
 
-**Decision: hold at 12 m.** The requirement GNC-GUI-04 asks that all 11 keypoints stay in frame at
+**Decision: hold at 13 m.** The requirement GNC-GUI-04 asks that all 11 keypoints stay in frame at
 the worst-case combination of target orientation, hold position error (0.5 m in the worst direction,
 GNC-GUI-02) and pointing error (2 deg in the worst direction, GNC-CTL-01). Computed exactly over 20 000
 random orientations against the vertical half-field (the binding one):
@@ -35,25 +35,15 @@ random orientations against the vertical half-field (the binding one):
 | Hold range | Worst keypoint angle, incl. 0.5 m position error | + 2 deg pointing | Margin to 19.09 deg | Margin in pixels |
 |---|---|---|---|---|
 | 10 m | 20.43 deg | 22.43 deg | -3.33 deg | -46 px |
-| **12 m** | **16.92 deg** | **18.92 deg** | **0.17 deg** | **2.3 px** |
-| 13 m | 15.58 deg | 17.58 deg | 1.51 deg | 20 px |
+| 12 m | 16.92 deg | 18.92 deg | 0.17 deg | 2.3 px |
+| **13 m** | **15.58 deg** | **17.58 deg** | **1.51 deg** | **20 px** |
 | 14 m | 14.45 deg | 16.45 deg | 2.65 deg | 35 px |
 
 The analytic bound, angle to the centre plus asin(R / distance) with R = 2.99 m, gives the same
-numbers to 0.01 deg and is what the test uses. At 12 m the fully stacked margin is 2.3 px, which is the
-same size as the 2 px frame margin the dataset sampler itself uses: the requirement would pass on
-paper and have no room for the detector. Stacking all three worst cases at once is pessimistic, but
-GNC-GUI-04 is written as a worst-case requirement, so that is the number it has to be judged on.
-Three ways to get a real margin, for the review (section 15):
-
-- **13 m hold**: 1.5 deg (20 px) margin, no other change.
-- **12 m hold with pointing <= 1 deg in HOLD**: 1.17 deg (16 px) margin. Easy in 7a, but in 7c the
-  pointing error includes the navigation's lateral error, about 2% of range, so 1 deg is close to a
-  1-sigma figure there, not a worst case.
-- **12 m as decided**, with the 0.17 deg margin stated and GNC-GUI-04 expected to be marginal.
-
-The hold range is one number in `scenario.yaml`, so nothing below depends on the choice except the
-numbers in the examples, which use 12 m.
+numbers to 0.01 deg and is what the test uses. 12 m was considered first: its fully stacked margin of
+2.3 px equals the 2 px frame margin the dataset sampler uses, so it would pass on paper with no room
+for the detector. At 13 m the margin is 1.51 deg (20 px) with all three worst cases stacked, and the
+approach is 100 m to 13 m. The hold range is one number in `scenario.yaml`.
 
 ## 3. Assumptions
 
@@ -67,7 +57,7 @@ numbers in the examples, which use 12 m.
 | RCS | 12 thrusters, 1.0 N each, continuous 0 to 1 N in 7a; on-time quantisation in 7d | Placeholder |
 | Camera mount | C = A (camera frame equals chaser body frame), fixed [CA] in config | Simplest; one DCM to change |
 | Sensors in 7a | Perfect: NavEstimate is the truth with zero covariance | Definition of 7a |
-| Approach axis | V-bar from behind: chaser starts at rho_H = (0, -100, 0) m, hold at (0, -12, 0) m | V-bar hold is passively stable, R-bar needs continuous thrust |
+| Approach axis | V-bar from behind: chaser starts at rho_H = (0, -100, 0) m, hold at (0, -13, 0) m | V-bar hold is passively stable, R-bar needs continuous thrust |
 | Sun | Ignored in 7a; no pointing or lighting constraints | Lighting enters in 7c, Sun dispersion in 7d |
 | Disturbances | None in 7a | Added as process noise in 7b and faults in 7d |
 
@@ -175,7 +165,7 @@ A glideslope along the approach axis: the commanded range rate toward the hold p
     rho_dot_ref = -min(v_max, (rho - rho_hold) / tau_g)
 
 (v_max = 0.1 m/s, tau_g = 200 s), integrated into a reference trajectory rho_ref(t) on the V-bar.
-This gives a constant-speed leg and an exponential arrival. From 100 m to 12 m this takes about
+This gives a constant-speed leg and an exponential arrival. From 100 m to 13 m this takes about
 31 min.
 
 ### 7.2 Problem
@@ -257,53 +247,100 @@ APPROACH, HOLD --(abort trigger)--> ABORT (terminal)
 - **APPROACH**: MPC tracks the glideslope reference; attitude points the camera at the target.
 - **HOLD**: entered when |rho - rho_hold| < 0.5 m and |v| < 0.02 m/s for T_dwell = 30 s; the MPC
   reference becomes the fixed hold point. The hold requirements are measured in this mode.
-- **ABORT**: the MPC is stopped and one impulse Delta v_abort is commanded through the allocator,
-  followed by free drift. Pointing control continues.
+- **ABORT**: the MPC is stopped and a burn drives the estimated relative velocity to a commanded
+  post-burn velocity v_post (section 9.1), followed by free drift. Pointing control continues.
 - **Abort triggers in 7a**: keep-out breach (truth distance < r_ko) and a scripted trigger for the
   test. Vision loss and NIS divergence come in 7d with the FDIR module.
 
 The corridor constraint applies in APPROACH and HOLD; the abort path leaves it by design.
 
-### 9.1 Abort impulse
+### 9.1 Abort burn
 
-From a V-bar point (0, y_0, 0) with y_0 < 0, an impulse (Delta v_x, Delta v_y, 0) gives, by the CW
-closed form,
+Revision 2 used a fixed impulse from rest. That fails in HOLD, where a 2 cm/s velocity error is as
+large as the impulse, and during the approach, where the chaser closes at up to 0.1 m/s. The abort is
+therefore a **commanded post-burn velocity**:
 
-    x(t) = (Delta v_x / n) sin(nt) + (2 Delta v_y / n)(1 - cos(nt))
-    y(t) = y_0 - (2 Delta v_x / n)(1 - cos(nt)) + (4 Delta v_y / n) sin(nt) - 3 Delta v_y t
+    Delta v_cmd = v_post - v_est,       v_post = (+0.040, +0.015, 0) m/s in H
 
-The radial part is periodic and moves the chaser away along-track by up to 4 Delta v_x / n. The
-along-track part adds a secular drift of -3 Delta v_y per unit time: a posigrade component
-(Delta v_y > 0) drifts the chaser away from the target, a retrograde one drifts it through the
-target. A purely radial impulse has no drift, so a direction error of either sign decides where the
-chaser is one orbit later: with a 5 deg error on a 0.02 m/s radial impulse the drift is 37 m per
-orbit toward the target. Hence the along-track component, sized so that the drift stays away under
-the direction error:
+executed as a closed-loop burn: at 10 Hz the controller commands the acceleration
+a = sat(k_v (v_post - v_est), a_abort) through the allocator until |v_post - v_est| < eps_term on
+every axis, with a_abort = 0.01 m/s² (75% of one 2 N pair on 150 kg, so the allocator keeps torque
+authority for pointing) and eps_term = 0.002 m/s. Closing the burn on v_est removes thruster
+magnitude and direction errors from the result; what remains after the burn is
 
-    Delta v_y >= 2 |Delta v| sin(delta_max),     delta_max = 5 deg
+    v_true,post = v_post + e,       |e_i| <= eps_v + eps_term  per axis,
 
-**Delta v_abort = (+0.020, +0.004, 0) m/s in H.** Over one orbit, with a magnitude error of
-+/- 20% and direction errors of +/- 5 deg both in and out of the orbit plane (27 cases):
+where eps_v bounds the velocity knowledge error at the trigger.
 
-| Case | Minimum distance over one orbit | Along-track drift after one orbit |
-|---|---|---|
-| Nominal | 11.90 m | 71 m away |
-| Worst over the 27 error cases | 11.76 m (x 1.2, +5 deg, -5 deg) | 32 m away (smallest) |
-| Pure radial (0.020, 0, 0), for comparison | 11.98 m | 0 nominal, 37 m toward at -5 deg |
+**Why the knowledge bound is the design driver.** From a V-bar point an along-track velocity
+component v_y drifts the chaser by -3 v_y per unit time: posigrade (toward the target in the short
+term) drifts it away, retrograde drifts it through the target within the orbit. An along-track error
+of 0.02 m/s is 356 m per orbit of drift of unknown sign, and the sweep in revision 2's model showed
+that with eps_v = 0.02 m/s every post-burn velocity tried re-enters the 7 m sphere within one orbit.
+No single-burn abort is passively safe unless the velocity is known to a few mm/s, so the bound is a
+navigation requirement, GNC-NAV-06: **eps_v = 0.005 m/s per axis (99.7%) at the abort trigger**.
+Plausibility: in HOLD the CW EKF of 7b sees 10 Hz positions with a 2% of range (0.26 m) error and a
+1.3 s correlation time; a least-squares slope over 100 s of such data has a 1-sigma of about
+1 mm/s. Phase 6's 17 mm/s RMS came from the constant-velocity model with q_v = 1e-8, not from a CW
+model. 7b verifies GNC-NAV-06, and the abort is re-sized if it fails.
 
-The small posigrade part also moves the chaser 0.19 m toward the target in the first minutes, well
-inside the hold tolerance. Test (`test_abort.py`): the CW closed form from the hold point, over the
-27 cases, gives a minimum distance >= r_ko and a drift away from the target; the sizing rule above
-is checked against delta_max from the config; the simulation's abort case matches the closed form
-to 1e-6 after the impulse.
+**Sizing.** The drift must be away in every error corner, so
+
+    v_post,y >= 2 (eps_v + eps_term) = 0.014 m/s   ->   0.015 m/s,
+
+and the radial component must dominate the early along-track motion so the 6 m between the hold
+and the sphere is never used up: v_post,x = 0.040 m/s from the sweep below.
+
+**Worst-case sweep (closed form, `abort_sizing.py` logic goes into `test_abort.py`).** Triggers:
+approach at y = -100, -60, -30, -20, -15, -13.5 m at the glideslope closing speed, each at the
+corridor centre and at the corridor edges in x and z; HOLD at 13 +/- 0.5 m with 0.02 m/s in seven
+directions. Each trigger is advanced by the 2 s detection delay, the burn is a finite constant
+acceleration at a_abort with exact CW propagation, the post-burn error e takes all 27 corners of the
++/-(eps_v + eps_term) cube, then free drift for two orbits.
+
+| v_post (x, y) m/s | Min distance, one orbit | Min distance, two orbits | Smallest drift away per orbit | Max burn Δv | Max burn time |
+|---|---|---|---|---|---|
+| (0.030, 0.015) | 10.50 m | 10.50 m | 141 m | 0.099 m/s | 9.9 s |
+| **(0.040, 0.015)** | **11.15 m** | **11.15 m** | **141 m** | **0.104 m/s** | **10.4 s** |
+| (0.040, 0.020) | 10.65 m | 10.65 m | 230 m | 0.099 m/s | 9.9 s |
+| (0.040, 0.004), for comparison | 6.16 m, violates | - | -54 m, toward | - | - |
+
+With eps_v = 0.01 m/s instead, no entry of the grid stays above 7 m with the drift away in all
+corners at v_post,y <= 0.02; the requirement is therefore 0.005 m/s and not looser. The worst case
+is the HOLD trigger at 12.5 m with the velocity error toward the target: the chaser comes within
+11.15 m while the radial component takes over.
+
+**Timeline against GNC-FDIR-01 (2 s to burn start).** Keep-out breach: detected on the truth check
+at the next 10 Hz step, burn starts 0.1 to 0.2 s after the breach. NIS divergence: as FDIR flags it.
+Vision loss: declared after N_loss = 15 consecutive frames (1.5 s) without an accepted PnP, mode
+switch on the same step, first thruster command on the next, so the burn starts at 1.6 s with 0.4 s
+of margin. The burn itself lasts up to 10.4 s, during which the chaser can still close by up to
+0.6 m from the approach speed; this is inside the sweep, which propagates the finite burn.
+
+**Abort Δv.** Worst case 0.104 m/s: cancelling the 0.1 m/s approach speed plus reaching v_post from
+the far end of the error cube. The GNC-GUI-03 abort line is 0.15 m/s including allocation
+overhead; the 3 m/s total is kept as accepted but is far from binding.
+
+**Known limits.** (1) The bound eps_v applies when the filter is healthy. For an abort on NIS
+divergence the estimate may not be within it; FDIR keeps the last estimate from before the
+divergence was flagged and the burn uses that, which 7d tests. (2) After the first orbit the drift
+is away by construction, but no passive safety is claimed beyond two orbits; a second correction
+burn is out of scope.
+
+Tests (`test_abort.py`): the sweep above with the configured v_post, eps_v, eps_term, a_abort,
+delay and r_ko: minimum distance >= r_ko over two orbits and drift away in every corner; the sizing
+rule against the configured bounds; the 7a simulation's abort cases (keep-out breach in APPROACH at
+30 m, scripted trigger in HOLD) match the closed form to 1e-6 after the burn ends; the burn starts
+within the required time and ends with |v_post - v_est| < eps_term; the abort Δv is below the
+budget line.
 
 ### 9.2 Priority between filter restart and vision-loss abort (decision for 7b to 7d)
 
-Both are 2 s at 10 Hz. Accepted: the frozen filter restart (20 gate rejections) stays as it is. The
-FDIR vision-loss counter counts consecutive frames without an accepted PnP and is independent of
-restarts. When both reach 20 on the same frame, the mode manager commands ABORT, and the filter still
-restarts, so that navigation is available during the abort if vision returns. The abort is never
-cancelled by a later successful restart.
+Accepted in revision 2 with both at 2 s. With N_loss = 15 frames (1.5 s) from the timeline above,
+the abort now precedes the frozen filter restart (20 rejections, 2 s). The rule stays: the FDIR
+counter is independent of restarts; the mode manager commands ABORT when the counter reaches
+N_loss; the filter still restarts at 20 so that navigation is available during the abort if vision
+returns; the abort is never cancelled by a later successful restart.
 
 ## 10. Interfaces
 
@@ -342,7 +379,8 @@ Module boundaries and their single public call:
 configs/gnc/vehicle.yaml     mass, inertia, thrusters (p_i, d_i, f_max), [CA]
 configs/gnc/gnc.yaml         rates, MPC (N, Q, R, P, u_max, v_lim, slack cost, m_ko, passes),
                              glideslope, pointing gains, allocation weights and lambda, mu,
-                             mode thresholds, abort Delta v and delta_max
+                             mode thresholds, abort v_post, a_abort, eps_term, N_loss, k_v;
+                             assumed eps_v for the abort sizing test
 configs/gnc/scenario_7a.yaml orbit n, initial rho_H, v_H, attitudes, target spin, hold point,
                              corridor angle, keep-out radius, duration
 ```
@@ -372,14 +410,15 @@ IDs are fixed here for the whole of Phase 7. Values marked * were proposed in re
 | GNC-NAV-03 | Target spin-rate error <= 0.1 deg/s (1 sigma), reported at 0 and 2 deg/s | 7b, 7c MC | - |
 | GNC-NAV-04 | Filter consistent: ensemble-average NEES and NIS at each time step within the 95% chi-square bounds with N n dof, plotted over time | 7b, 7d MC | - |
 | GNC-NAV-05 | >= 99% of injected outliers rejected, for the stated outlier model (size, duration <= 2 s); same-error faults > 2 s reported separately as a known limit | 7b, 7d | - |
+| GNC-NAV-06 | Relative velocity knowledge error <= 5 mm/s per axis (99.7%) at any abort trigger with a healthy filter, in APPROACH and HOLD; this bound sizes the abort (section 9.1) | 7b, 7c MC | - |
 | GNC-GUI-01 | Zero corridor or keep-out violations, measured on the truth; reported as 0 of N with the one-sided 95% Clopper-Pearson upper bound on the failure rate (1.5% for N = 200) | 7a nominal, 7d MC | yes |
 | GNC-GUI-02 | Hold error <= 0.5 m and <= 2 cm/s during HOLD | 7a, 7d MC | yes |
-| GNC-GUI-03 | Δv_trans <= 1.5 m/s* for approach and hold; Δv_att <= 0.3 m/s (proposed, separate budget line); Δv_total <= 3 m/s* including an abort | 7a, 7d MC | yes |
+| GNC-GUI-03 | Δv_trans <= 1.5 m/s* for approach and hold; Δv_att <= 0.3 m/s placeholder, replaced by the 7a measurement; abort burn <= 0.15 m/s; Δv_total <= 3 m/s* including an abort | 7a, 7d MC | yes |
 | GNC-GUI-04 | All 11 keypoints inside the image at the hold, at the worst case of target orientation, 0.5 m hold error and 2 deg pointing error; the margin in degrees and pixels is stated | 7a analytic test; 7c on rendered frames | yes |
 | GNC-CTL-01 | Camera pointing error <= 2 deg throughout APPROACH and HOLD | 7a, 7d MC | yes |
 | GNC-CTL-02 | Allocation reproduces any commanded wrench inside the admissible set to 1e-9, with the minimum total thrust | 7a unit test | yes |
-| GNC-FDIR-01 | ABORT commanded <= 2 s after vision loss, NIS divergence or keep-out breach | 7d (keep-out part in 7a) | partly |
-| GNC-FDIR-02 | Abort trajectory stays outside the keep-out sphere for one orbit and drifts away from the target, under +/- 20% impulse magnitude and +/- 5 deg direction errors (CW closed form and simulation) | 7a | yes |
+| GNC-FDIR-01 | Abort burn starts <= 2 s after vision loss, NIS divergence or keep-out breach (vision loss declared at 15 frames, burn start at 1.6 s) | 7d (keep-out part in 7a) | partly |
+| GNC-FDIR-02 | From any trigger between 100 m and the hold, and in HOLD with up to 2 cm/s in any direction, with the 2 s delay, the finite burn and a post-burn velocity error of eps_v + eps_term per axis: minimum distance >= r_ko over two orbits, drift away in every case, burn Δv within budget, burn end with residual < eps_term (CW closed form and simulation) | 7a; thruster errors in the loop in 7d | yes |
 | GNC-PERF-01 | Perception + filter latency <= 100 ms per frame on the PC CPU; the Raspberry Pi figure is reported with no limit* | 7c, 7d | - |
 | GNC-PERF-02 | Guidance + control + allocation latency <= 50 ms* per 10 Hz step on the PC CPU | 7a | yes |
 | GNC-SW-01 | C++ filter matches the Python filter to 1e-9 relative* in double precision on the same measurement file | 7d | - |
@@ -399,7 +438,7 @@ Success-rate intervals in 7d use the two-sided 95% interval. Both are stated wit
 | `test_control.py` | step response settling and overshoot; sign choice; tracking error |
 | `test_guidance.py` | unconstrained problem reaches the hold; constraints satisfied on the predicted trajectory; keep-out plane is tangent and outside the sphere; warm start gives the same solution; slack is zero on the nominal case and non-zero when the reference is inside the sphere |
 | `test_mode_manager.py` | transitions and dwell timer; abort is terminal; keep-out breach triggers abort within one step |
-| `test_abort.py` | CW closed form over the 27 error cases: minimum distance >= r_ko and drift away; sizing rule against delta_max; simulation matches the closed form |
+| `test_abort.py` | Section 9.1 sweep: all triggers, 2 s delay, finite burn, 27 error corners, two orbits; sizing rule against eps_v and eps_term; burn start time and termination residual; abort Δv; simulation matches the closed form |
 | `test_in_frame.py` | GNC-GUI-04: the analytic bound at the configured hold range against the camera half-fields from `blender/render_dataset.py`, margin written to the summary |
 | `test_sim_7a.py` | end-to-end on `scenario_7a.yaml` with seed 0: hold error, the three Δv figures, pointing error and violation count match the stored summary to 1e-6; the run directory holds configs, seed and git hash |
 
@@ -415,20 +454,21 @@ Tests run with `.venv/bin/python -m pytest tests/` as before. CI: see section 15
    keep-out sphere; range and range rate against time with the reference; pointing error; thruster
    commands and the three cumulative Δv lines; MPC solve time and slack; the abort case against the
    closed form. Plus the requirement rows GNC-GUI-01 to 04, CTL-01, 02, FDIR-02, PERF-02 and SW-02
-   with measured values and margins.
+   with measured values and margins, and the measured Δv_att that replaces the 0.3 m/s placeholder.
 
 ## 15. Still open
 
-1. **Hold range margin (section 2).** 12 m gives a 0.17 deg (2.3 px) worst-case margin on GNC-GUI-04.
-   Keep 12 m and accept a marginal requirement, move to 13 m (1.5 deg), or tighten HOLD pointing to
-   1 deg at 12 m (1.17 deg)?
-2. **CI.** The review left the choice open between a GitHub Actions workflow and a local pre-commit
-   hook. Proposal: GitHub Actions on push and pull request, running pytest on the pure-Python tests
-   (no Blender, no GPU), because it runs on every branch and records the result with the commit; a
-   pre-commit hook can be added on top and only catches what the developer runs. Either is small.
-3. **Δv_att budget line** of 0.3 m/s in GNC-GUI-03 is a new proposal; the attitude controller on
-   0.5 m arms should use far less, but the figure has not been measured yet.
+1. **GNC-NAV-06, velocity knowledge 5 mm/s per axis.** New requirement that falls out of the abort
+   sizing. It is a 7b deliverable to verify, and the abort design depends on it. Accept, or set a
+   different bound now and I re-run the sweep (the script takes seconds).
+2. **Vision-loss declaration at 15 frames** instead of 20, so that the burn starts inside the 2 s
+   (section 9.1 timeline). This moves the abort ahead of the frozen filter restart; the priority rule
+   in 9.2 is otherwise unchanged.
+3. **Abort passive safety horizon.** The sweep checks two orbits. Say if you want more.
+4. **CI.** Still bracketed in the review. Proposal unchanged: GitHub Actions on push and pull
+   request running the pure-Python tests (no Blender, no GPU); a pre-commit hook can sit on top.
 
-Accepted in review: V-bar approach, 10 deg corridor, 7 m keep-out, 150 kg chaser with 12 x 1 N
-thrusters, 100 / 10 / 1 Hz with a 60 s horizon, Raspberry Pi latency reported only, abort priority
-rule, BVLS allocation with the fuel penalty, Δv 1.5 m/s and 3 m/s.
+Accepted in review: 13 m hold, V-bar approach, 10 deg corridor, 7 m keep-out, 150 kg chaser with
+12 x 1 N thrusters, 100 / 10 / 1 Hz with a 60 s horizon, Raspberry Pi latency reported only, BVLS
+allocation with the fuel penalty, keep-out linearisation, Δv logging, Δv 1.5 m/s and 3 m/s with the
+0.3 m/s attitude placeholder.
