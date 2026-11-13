@@ -175,15 +175,20 @@ def initialise(
     return FilterState(np.array(beta, dtype=float), np.zeros(3), np.array(r, dtype=float), np.zeros(3), covariance)
 
 
-def propagate(state: FilterState, dt: float, q_omega: float, q_v: float) -> FilterState:
-    """Advance the estimate and the covariance by dt with constant omega and v."""
+def propagate(state: FilterState, dt: float, q_omega: float, q_v: float, acceleration: FloatArray | None = None) -> FilterState:
+    """Advance the estimate and the covariance by dt with constant omega and v.
+
+    acceleration is a known acceleration of r (the chaser's thruster acceleration seen in C, Phase
+    7b), held constant over the step; it enters the state only, so the covariance is unchanged.
+    """
     transition = transition_matrix(state.omega, dt)
     covariance = transition @ state.covariance @ transition.T + process_noise(state.omega, dt, q_omega, q_v)
+    a = np.zeros(3) if acceleration is None else np.asarray(acceleration, dtype=float)
     return FilterState(
         apply_rotation(state.beta, state.omega * dt),
         state.omega.copy(),
-        state.r + state.v * dt,
-        state.v.copy(),
+        state.r + state.v * dt + 0.5 * a * dt**2,
+        state.v + a * dt,
         0.5 * (covariance + covariance.T),
     )
 
@@ -228,9 +233,10 @@ def filter_step(
     r_measured: FloatArray | None = None,
     measurement_covariance: FloatArray | None = None,
     gate: float = GATE_99_6_DOF,
+    acceleration: FloatArray | None = None,
 ) -> StepResult:
     """Propagate, then update if there is a measurement that passes the chi-square gate."""
-    predicted = propagate(state, dt, q_omega, q_v)
+    predicted = propagate(state, dt, q_omega, q_v, acceleration)
     if beta_measured is None:
         blank = np.full(MEASUREMENT_SIZE, np.nan)
         return StepResult(predicted, blank, np.outer(blank, blank), float("nan"), False, False)
