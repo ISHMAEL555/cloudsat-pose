@@ -227,6 +227,7 @@ def record(sim: Simulation, nav: NavEstimate, mode: ModeState, command: Thruster
         pointing_err_deg=float(np.rad2deg(pointing_err)),
         ux=g.u_H[0] if g else 0.0, uy=g.u_H[1] if g else 0.0, uz=g.u_H[2] if g else 0.0,
         ref_y=g.rho_ref_H[1] if g else np.nan, slack=g.slack_max if g else 0.0, solve_ms=1e3 * g.solve_time_s if g else 0.0,
+        mpc_status=g.status if g else "",
         force_cmd=float(np.linalg.norm(wrench.force_A)), torque_cmd=float(np.linalg.norm(wrench.torque_A)),
         thrust_total=float(command.thrust_n.sum()), residual=events.allocation_residual,
         dv_total=sim.impulse["total"] / sim.bodies.chaser_mass, dv_trans=sim.impulse["trans"] / sim.bodies.chaser_mass,
@@ -360,7 +361,9 @@ def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float 
         "burn_residual_m_s": float(np.abs(sim.burn.remaining).max()) if sim.burn.started else np.nan,  # per axis, as the termination rule
         "burn_calibrated": sim.burn.calibrated,
         "mpc_solve_ms_max": float(frame["solve_ms"].max()),
-        "mpc_slack_max": float(frame["slack"].max()),
+        "mpc_slack_max": float(np.nanmax(frame["slack"].to_numpy())),
+        "mpc_fallbacks": guidance_count(sim, frame, "fallback"),
+        "mpc_cold_restarts": guidance_count(sim, frame, "cold"),
         "latency_ms": latency,
         **sim.abort_info,
         **fault_timing(sim, abort_entered),
@@ -376,6 +379,13 @@ def fault_timing(sim: Simulation, abort_entered: float | None) -> dict[str, Any]
     if not long_events or abort_entered is None:
         return {}
     return {"abort_after_fault_s": float(abort_entered - long_events[0].start_t)}
+
+
+def guidance_count(sim: Simulation, frame: pl.DataFrame, prefix: str) -> int:
+    """Return how many MPC solves had a status starting with prefix (each holds for one guidance period)."""
+    rates = sim.configs.gnc["rates"]
+    rows = sum(1 for status in frame["mpc_status"].to_list() if status.startswith(prefix))
+    return int(round(rows / (rates["control_hz"] // rates["guidance_hz"])))
 
 
 def nav_summary(sim: Simulation, frame: pl.DataFrame, guided: NDArray[np.bool_], hold_steady: NDArray[np.bool_]) -> dict[str, Any]:

@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "results" / "gnc"
 OUT = ROOT / "results" / "figures" / "gnc_7b"
 DT = 0.1
-SERIES = ["t", "mode", "nav_initialised", "nav_kind", "nav_accepted", "nav_cw_accepted", "nees_pose", "nees_trans", "nis_mekf", "nis_cw",
+BANDS = ((0.0, 15.0), (15.0, 30.0), (30.0, 60.0), (60.0, 1e9))
+SERIES = ["t", "range_m", "mode", "nav_initialised", "nav_kind", "nav_accepted", "nav_cw_accepted", "nees_pose", "nees_trans", "nis_mekf", "nis_cw",
           "pointing_err_deg"] + [f"{n}_{a}" for n in ("v_err_H", "rho_err_C", "sig_rho_H", "rho_err_H") for a in "xyz"]
 
 
@@ -150,6 +151,21 @@ def pooled_p997(frames: list[pl.DataFrame]) -> list[float]:
     return out
 
 
+def pooled_by_range(frames: list[pl.DataFrame]) -> dict[str, list[float]]:
+    """Per-axis 99.7th percentile of |v error| in H over the guided samples, by range band."""
+    out = {}
+    for lo, hi in BANDS:
+        values = []
+        for f in frames:
+            mask = f["nav_initialised"].to_numpy() & np.isin(f["mode"].to_numpy(), ["APPROACH", "HOLD"])
+            r = f["range_m"].to_numpy()
+            mask &= (r >= lo) & (r < hi)
+            values.append(np.column_stack([np.abs(f[f"v_err_H_{a}"].to_numpy()[mask]) for a in "xyz"]))
+        stacked = np.concatenate(values)
+        out[f"{lo:g}-{hi:g}"] = [float(np.percentile(stacked[:, k], 99.7)) for k in range(3)] + [int(stacked.shape[0])]
+    return out
+
+
 def main() -> None:
     """Write every 7b figure and the consistency and velocity numbers to results/gnc/report_7b.json."""
     OUT.mkdir(parents=True, exist_ok=True)
@@ -157,19 +173,19 @@ def main() -> None:
     groups = {}
     for name in ("heldout_7b_spin0", "heldout_7b_spin2", "heldout_7b_backlit"):
         directory = RUNS / name
-        if not directory.exists():
+        if not (directory / "summaries.json").exists():  # only completed sets
             continue
         frames = logs(directory)
         groups[name.replace("heldout_7b_", "")] = frames
         report[name] = {"consistency": consistency_figure(frames, f"{name}: ensemble consistency", OUT / f"consistency_{name}.png"),
-                        "v_p997_m_s": pooled_p997(frames), "runs": len(frames)}
+                        "v_p997_m_s": pooled_p997(frames), "v_p997_by_range_m_s": pooled_by_range(frames), "runs": len(frames)}
         error_figure(frames[0], f"{name}, first seed: position error and pointing", OUT / f"errors_{name}.png")
     if groups:
         velocity_figure(groups, 5e-3, OUT / "velocity_exceedance.png")
     sweep = []
     for name, f_o in (("sweep_7b_fo0p0", 0.0), ("sweep_7b_fo0p03", 0.03), ("heldout_7b_spin2", 0.20), ("sweep_7b_fo0p5", 0.5)):
         directory = RUNS / name
-        if directory.exists():
+        if (directory / "summaries.json").exists():
             values = report.get(name, {}).get("v_p997_m_s") or pooled_p997(logs(directory))
             sweep.append((f_o, values))
             report.setdefault("sweep", {})[str(f_o)] = values

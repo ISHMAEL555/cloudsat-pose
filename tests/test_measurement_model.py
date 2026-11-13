@@ -230,3 +230,12 @@ def test_the_long_event_can_be_a_redrawn_burst() -> None:
     outs = [mm.generate(m, round(1.0 + i * DT, 6), beta, r) for i in range(15)]
     assert all(o.kind == "long_burst" for o in outs)
     assert len({tuple(np.round(o.r_C, 9)) for o in outs}) > 1
+
+
+def test_lighting_aware_option_reports_the_backlit_r() -> None:
+    m = model(17, **merged(clean(), {"lighting": {"force_backlit": True, "report_inflated_r": True}}))
+    beta, r = random_beta(np.random.default_rng(11)), np.array([0.0, 0.0, 20.0])
+    out = mm.generate(m, 0.0, beta, r)
+    nominal, _ = mm.geometry(m, beta_to_dcm(beta), r)
+    assert out.covariance[:3, :3] == pytest.approx(2.8 * nominal[:3, :3])
+    assert out.covariance[3:, 3:] == pytest.approx(2.1 * nominal[3:, 3:])

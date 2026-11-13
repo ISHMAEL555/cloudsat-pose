@@ -103,6 +103,35 @@ def fault_block(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def envelope_rows(pooled: float, bands: dict[str, float]) -> list[dict[str, Any]]:
+    """GNC-FDIR-02 with the measured velocity bounds: the 7a design and the fallback, pooled and per band."""
+    from gnc import abort_envelope
+    from gnc.config import load_configs
+
+    configs = load_configs()
+    v_post = np.asarray(configs.gnc["abort"]["v_post_H_m_s"], dtype=float)
+    r_ko = float(configs.scenario["constraints"]["keep_out_radius_m"])
+    cases = [("all triggers, pooled bound", None, pooled)]
+    for label, eps in bands.items():
+        lo, hi = (float(x) for x in label.split("-"))
+        cases.append((f"triggers {lo:g} to {hi:g} m", (lo, hi), eps))
+    rows = []
+    for label, ranges, eps in cases:
+        if ranges is not None and not any(ranges[0] <= np.linalg.norm(xi[:3]) < ranges[1] for _, xi in abort_envelope.triggers(configs, abort_envelope.mean_motion(configs.scenario))):
+            continue
+        fixed = abort_envelope.evaluate(configs, v_post, eps, ranges=ranges)
+        v_fb, fallback = abort_envelope.fallback_design(configs, eps, ranges=ranges)
+        rows.append({
+            "case": label, "eps_v_m_s": eps, "e_total_m_s": fixed.e_total,
+            "fixed_min_distance_m": fixed.min_distance, "fixed_rule_ok": fixed.rule_ok, "fixed_worst": fixed.worst_trigger,
+            "fixed_drift_away_m": fixed.smallest_drift_away, "fixed_pass": bool(fixed.min_distance > r_ko and fixed.rule_ok and fixed.smallest_drift_away > 0.0),
+            "fallback_v_post_m_s": v_fb.tolist(), "fallback_min_distance_m": fallback.min_distance, "fallback_max_dv_m_s": fallback.max_delta_v,
+            "fallback_max_burn_s": fallback.max_burn_s, "fallback_drift_away_m": fallback.smallest_drift_away,
+            "fallback_pass": bool(fallback.min_distance > r_ko and fallback.rule_ok and fallback.smallest_drift_away > 0.0),
+        })
+    return rows
+
+
 def main() -> None:
     """Collect every set and write the requirement measurements."""
     out: dict[str, Any] = {}
@@ -114,6 +143,18 @@ def main() -> None:
         rows = load(name)
         if rows:
             out[name] = fault_block(rows)
+    plots = RUNS / "report_7b.json"
+    if plots.exists():
+        report = json.loads(plots.read_text(encoding="utf-8"))
+        held = [report[k] for k in ("heldout_7b_spin0", "heldout_7b_spin2", "heldout_7b_backlit") if k in report]
+        if held:
+            pooled = max(max(h["v_p997_m_s"]) for h in held)
+            bands = {}
+            for label in held[0]["v_p997_by_range_m_s"]:
+                bands[label] = max(max(h["v_p997_by_range_m_s"][label][:3]) for h in held)
+            out["nav06_pooled_worst_axis_m_s"] = pooled
+            out["nav06_by_range_worst_axis_m_s"] = bands
+            out["fdir02_envelope"] = envelope_rows(pooled, bands)
     (RUNS / "requirements_7b.json").write_text(json.dumps(out, indent=1, default=float), encoding="utf-8")
     print(json.dumps(out, indent=1, default=float))
 
