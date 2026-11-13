@@ -40,6 +40,8 @@ allocation:
 
 modes:
   t_start_s: 0.0
+  acquisition_pointing_deg: 1.0    # INIT -> APPROACH once the pointing error has been below this ...
+  acquisition_dwell_s: 10.0        # ... for this long (attitude acquisition gate)
   hold_box_m: 0.5
   hold_speed_m_s: 0.02
   dwell_s: 30.0

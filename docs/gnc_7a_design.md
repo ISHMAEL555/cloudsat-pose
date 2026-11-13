@@ -1,6 +1,6 @@
 # Phase 7a design note: ideal closed loop
 
-**Status: revision 6, after the 7a review. Results in `docs/gnc_7a_results.md`.** This note fixes the assumptions, equations
+**Status: revision 7, 7a closed after review. Results in `docs/gnc_7a_results.md`.** This note fixes the assumptions, equations
 and interfaces of the closed-loop simulation before any code is written. 7a closes the loop with
 perfect measurements: the navigation block returns the truth. 7b replaces it with the MEKF and a CW
 EKF, 7c with the vision pipeline, 7d adds FDIR, the Monte Carlo campaign and the C++ filter.
@@ -17,6 +17,8 @@ warm start is kept (it was not the cause of the entry error), hold and pointing 
 into entry transient and steady state, the allocator-to-LP gap is measured, the thruster minimum
 on-time is listed as a known limit and moved into the 7b scope, the attitude delta-v line is
 provisional, and a 20-seed dispersion found a pointing-requirement miss in the first 18 s.
+Revision 7 adds the attitude acquisition gate in INIT that closes that miss, and rewords
+GNC-CTL-01 and GNC-GUI-02 as decided in review.
 
 ## 1. Scope of 7a
 
@@ -256,7 +258,7 @@ the long way round.
 ## 9. Mode manager
 
 ```
-INIT --(t >= t_start)--> APPROACH --(in hold box for T_dwell)--> HOLD
+INIT --(pointing error < 1 deg for 10 s, and t >= t_start)--> APPROACH --(in hold box for T_dwell)--> HOLD
 APPROACH, HOLD --(abort trigger)--> ABORT (terminal)
 ```
 
@@ -266,10 +268,10 @@ APPROACH, HOLD --(abort trigger)--> ABORT (terminal)
   measured in this mode, split into the entry transient (first 120 s) and the steady state. On the
   glideslope with tau = 200 s the chaser is still 0.43 m from the hold point when the dwell ends,
   so the entry figure is set by the glideslope and the dwell, not by the controller.
-- **INIT**: in 7a APPROACH starts at t_start = 0, so the initial attitude error settles during
-  APPROACH; with a 5 deg error the pointing requirement is exceeded for up to 18 s. An attitude
-  acquisition gate (APPROACH when the pointing error has been below 1 deg for 10 s) is proposed for
-  7b, see the results page.
+- **INIT** is the attitude acquisition: pointing control runs, nothing translates, and APPROACH
+  starts once the estimated pointing error has been below 1 deg for 10 s (config). From the 5 deg
+  initial error this takes 23 to 33 s. Added after the 7a review, where 18 of 20 dispersed seeds
+  exceeded 2 deg for up to 18 s when APPROACH started at t = 0.
 - **ABORT**: the MPC is stopped and a burn drives the estimated relative velocity to a commanded
   post-burn velocity v_post (section 9.1), followed by free drift. Pointing control continues.
 - **Abort triggers in 7a**: keep-out breach (truth distance < r_ko) and a scripted trigger for the
@@ -504,10 +506,10 @@ IDs are fixed here for the whole of Phase 7. Values marked * were proposed in re
 | GNC-NAV-05 | >= 99% of injected outliers rejected, for the stated outlier model (size, duration <= 2 s); same-error faults > 2 s reported separately as a known limit | 7b, 7d | - |
 | GNC-NAV-06 | Relative velocity knowledge error <= 5 mm/s per axis (99.7%) at any abort trigger with a healthy filter, in APPROACH and HOLD; this bound sizes the abort (section 9.1). **Top Phase 7 risk**; tested in 7b with white, 1.3 s correlated and tumble-correlated (180 s at 2 deg/s) PnP error | 7b, 7c MC | - |
 | GNC-GUI-01 | Zero corridor or keep-out violations, measured on the truth; reported as 0 of N with the one-sided 95% Clopper-Pearson upper bound on the failure rate (1.5% for N = 200) | 7a nominal, 7d MC | yes |
-| GNC-GUI-02 | Hold error <= 0.5 m and <= 2 cm/s during HOLD | 7a, 7d MC | yes |
+| GNC-GUI-02 | Hold error <= 0.5 m and <= 2 cm/s from 120 s after HOLD entry; the entry figure is reported with it (HOLD is entered 30 s after crossing the 0.5 m box, so it is inside the box by construction) | 7a, 7d MC | yes |
 | GNC-GUI-03 | Δv_trans <= 1.5 m/s* for approach and hold; Δv_att <= 0.1 m/s provisional until 7b (measured 0.042 m/s in 7a, 0.065 worst of 20 seeds, replacing the 0.3 m/s placeholder; minimum on-time not yet modelled); abort burn <= 0.15 m/s; Δv_total <= 3 m/s* including an abort | 7a, 7d MC | yes |
 | GNC-GUI-04 | All 11 keypoints inside the image at the hold, at the worst case of target orientation, 0.5 m hold error and 2 deg pointing error; the margin in degrees and pixels is stated | 7a analytic test; 7c on rendered frames | yes |
-| GNC-CTL-01 | Camera pointing error <= 2 deg throughout APPROACH and HOLD; reported as transient (first 100 s) and steady state. 7a: steady state passes, the transient fails in 18 of 20 seeds for up to 18 s (acquisition gate proposed for 7b) | 7a, 7d MC | partly |
+| GNC-CTL-01 | Camera pointing error <= 2 deg in APPROACH and HOLD; INIT is the acquisition (APPROACH when < 1 deg for 10 s) and its pointing error is reported, not required | 7a, 7d MC | yes |
 | GNC-CTL-02 | Allocation reproduces any commanded wrench inside the admissible set to 1e-6 N (measured 2.5e-7), with the total thrust within 0.001 mN of the minimum-fuel LP | 7a unit test | yes |
 | GNC-FDIR-01 | Abort burn starts <= 2 s after vision loss, NIS divergence or keep-out breach (vision loss declared at 15 frames, burn start at 1.6 s); the false-abort rate over the Monte Carlo is reported with it | 7d (keep-out part in 7a) | partly |
 | GNC-FDIR-02 | From any trigger between 100 m and the hold, and in HOLD with up to 2 cm/s in any direction, with the 2 s delay, the finite accelerometer-closed burn and a post-burn velocity error of eps_v + e_acc per axis: minimum distance >= r_ko over two orbits, drift away in every case, burn Δv within budget, burn end with the measured residual < eps_term (CW closed form and simulation) | 7a; thruster errors in the loop in 7d | yes |
@@ -529,7 +531,7 @@ Success-rate intervals in 7d use the two-sided 95% interval. Both are stated wit
 | `test_pointing.py` | [A_d N] puts +z_A on -rho_hat; roll choice is as specified; omega_d matches the analytic rate for a circular target motion |
 | `test_control.py` | step response settling and overshoot; sign choice; tracking error |
 | `test_guidance.py` | unconstrained problem reaches the hold; constraints satisfied on the predicted trajectory; keep-out plane is tangent and outside the sphere; warm start gives the same solution; slack is zero on the nominal case and non-zero when the reference is inside the sphere |
-| `test_mode_manager.py` | transitions and dwell timer; abort is terminal; keep-out breach triggers abort within one step |
+| `test_mode_manager.py` | acquisition gate (threshold, dwell, restart on an excursion); transitions and dwell timer; abort is terminal; keep-out breach triggers abort within one step |
 | `test_sensors.py` | accelerometer model: bias, scale, VRW and misalignment statistics over many seeded draws match the configured values; integrated Δv error over an 11 s burn is inside the budget |
 | `test_abort.py` | Section 9.1 sweep: all triggers, 2 s delay, finite burn, 27 error corners of eps_v + e_acc, two orbits; sizing rule; burn start time and measured termination residual; abort Δv; simulation matches the closed form; the no-accelerometer comparison is reported |
 | `test_in_frame.py` | GNC-GUI-04: the analytic bound at the configured hold range against the camera half-fields from `blender/render_dataset.py`, margin written to the summary |
@@ -568,7 +570,6 @@ Code was written from revision 4; the abort module last. Everything in sections 
 and passes; the results page is `docs/gnc_7a_results.md`.
 
 Carried into the 7b scope from the 7a review: the MEKF and CW EKF in the loop with GNC-NAV-06
-verified on tumble-correlated error; thruster minimum on-time and quantisation; the attitude
-acquisition gate in INIT; the hold-entry figure (dwell deeper in the box or a faster glideslope
-end); a quiet thruster window in HOLD for the accelerometer calibration; the attitude delta-v line
-made firm.
+verified on tumble-correlated error; thruster minimum on-time and quantisation; a quiet thruster
+window in HOLD for the accelerometer calibration; the attitude delta-v line made firm. The
+acquisition gate is in 7a; the hold-entry figure is reported and GNC-GUI-02 applies from 120 s.
