@@ -101,6 +101,7 @@ class Simulation:
     last_command: ThrusterCommand | None = None  # what the thrusters achieved over the step just finished
     accel_dv_prev: FloatArray = field(default_factory=lambda: np.zeros(3))
     nav_diag: navigation.NavDiagnostics | None = None
+    abort_info: dict[str, Any] = field(default_factory=dict)  # velocity errors at the trigger and after the burn
 
 
 def build(configs: Configs, seed: int | None = None) -> Simulation:
@@ -173,6 +174,7 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
         if event.startswith("abort"):
             abort.start(sim.burn, nav, sim.accel, mode_manager.calibration_available(sim.modes, nav.t))
             guidance.reset(sim.mpc)
+            sim.abort_info["v_error_at_trigger_H_m_s"] = (nav.v_H - sim.truth.v_H).tolist()  # GNC-NAV-06 at the trigger
         if event.endswith("-> HOLD") and sim.navigator is not None:
             measurement_model.schedule_long_fault(sim.navigator.model, nav.t)
         # The warm start is kept across the HOLD entry: resetting it there gave a 0.43 m transient.
@@ -243,10 +245,11 @@ def nav_columns(diag: navigation.NavDiagnostics | None) -> dict[str, Any]:
         "nis_mekf": diag.nis_mekf, "nis_cw": diag.nis_cw, "nees_pose": diag.nees_pose, "nees_trans": diag.nees_trans,
         "att_err_deg": np.rad2deg(diag.attitude_error_rad), "nav_initialised": diag.initialised, "nav_restarted": diag.restarted,
         "keypoints": diag.keypoints_in_frame, "nav_started": diag.started,
+        "shadow_att_err_deg": np.rad2deg(diag.shadow_attitude_error_rad), "shadow_nees_pose": diag.shadow_nees_pose,
     }
     for name, values in (("omega_err", np.rad2deg(diag.omega_BN_error_rad_s)), ("rho_err_H", diag.rho_error_H), ("rho_err_C", diag.rho_error_C),
                          ("v_err_H", diag.v_error_H), ("v_err_C", diag.v_error_C), ("sig_rho_H", diag.sigma_rho_H), ("sig_v_H", diag.sigma_v_H),
-                         ("z_H", diag.z_H), ("u_H", diag.u_H), ("b_H", diag.b_H)):
+                         ("z_H", diag.z_H), ("u_H", diag.u_H), ("b_H", diag.b_H), ("shadow_omega_err", np.rad2deg(diag.shadow_omega_BN_error_rad_s))):
         for axis, value in zip("xyz", values):
             cols[f"{name}_{axis}"] = float(value)
     for name, value in zip(("xx", "yy", "zz", "xy", "xz", "yz"), diag.r_H):
@@ -268,7 +271,10 @@ def run(configs: Configs, seed: int | None = None, run_dir: Path | None = None) 
     abort_entered: float | None = None
     steps = int(round(duration / dt_control))
     for k in range(steps):
+        burning_before = sim.burn.active
         command, mode, nav = control_step(sim, dt_control, guidance_due=(k % control_per_guidance == 0))
+        if burning_before and not sim.burn.active and "post_burn_v_error_H_m_s" not in sim.abort_info:
+            sim.abort_info["post_burn_v_error_H_m_s"] = (sim.truth.v_H - sim.burn.v_post_H).tolist()  # GNC-FDIR-02, truth
         if mode.mode == Mode.HOLD and hold_entered is None:
             hold_entered = sim.truth.t
         if mode.mode == Mode.ABORT and abort_entered is None:
@@ -356,8 +362,20 @@ def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float 
         "mpc_solve_ms_max": float(frame["solve_ms"].max()),
         "mpc_slack_max": float(frame["slack"].max()),
         "latency_ms": latency,
+        **sim.abort_info,
+        **fault_timing(sim, abort_entered),
         **nav_summary(sim, frame, guided, hold_steady),
     }
+
+
+def fault_timing(sim: Simulation, abort_entered: float | None) -> dict[str, Any]:
+    """Return the time from the start of the long injected event (fault or 15-frame burst) to the abort."""
+    if sim.navigator is None:
+        return {}
+    long_events = [e for e in sim.navigator.model.events if e.kind in ("long_fault", "long_burst")]
+    if not long_events or abort_entered is None:
+        return {}
+    return {"abort_after_fault_s": float(abort_entered - long_events[0].start_t)}
 
 
 def nav_summary(sim: Simulation, frame: pl.DataFrame, guided: NDArray[np.bool_], hold_steady: NDArray[np.bool_]) -> dict[str, Any]:
@@ -395,6 +413,12 @@ def nav_summary(sim: Simulation, frame: pl.DataFrame, guided: NDArray[np.bool_],
         "nav_rho_rms_H_steady_m": [rms(f"rho_err_H_{a}", steady) for a in "xyz"],
         "nav_att_rms_steady_deg": rms("att_err_deg", steady),
         "nav_omega_rms_steady_deg_s": float(np.sqrt(sum(rms(f"omega_err_{a}", steady) ** 2 for a in "xyz"))),
+        "nav_omega_rms_guided_deg_s": float(np.sqrt(sum(rms(f"omega_err_{a}", window) ** 2 for a in "xyz"))),
+        "nav_att_rms_guided_deg": rms("att_err_deg", window),
+        "nav_shadow_att_rms_steady_deg": rms("shadow_att_err_deg", steady),
+        "nav_shadow_omega_rms_steady_deg_s": float(np.sqrt(sum(rms(f"shadow_omega_err_{a}", steady) ** 2 for a in "xyz"))),
+        "nav_shadow_omega_rms_guided_deg_s": float(np.sqrt(sum(rms(f"shadow_omega_err_{a}", window) ** 2 for a in "xyz"))),
+        "nav_shadow_nees_pose_mean": mean("shadow_nees_pose", window),
         "nav_v_p997_H_guided_m_s": [pct997(f"v_err_H_{a}", window) for a in "xyz"],
         "nav_v_p997_C_guided_m_s": [pct997(f"v_err_C_{a}", window) for a in "xyz"],
         "nav_v_rms_H_steady_m_s": [rms(f"v_err_H_{a}", steady) for a in "xyz"],

@@ -49,9 +49,14 @@ def r_matrix(run: dict[str, np.ndarray], i: int) -> np.ndarray:
     return np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
 
 
-def replay(run: dict[str, np.ndarray], n: float, dt: float, q_v: float, fraction: float, tau: float, sigma_v0: float, sigma_bias: float, gate: float) -> dict[str, np.ndarray]:
-    """Run the CW EKF on one run's logged inputs; return per-step NEES (6 dof), NIS and errors."""
+def replay(
+    run: dict[str, np.ndarray], n: float, dt: float, q_v: float, fraction: float, tau: float, sigma_v0: float, sigma_bias: float, gate: float,
+    restart_after: int = 20,
+) -> dict[str, np.ndarray]:
+    """Run the CW EKF on one run's logged inputs, with the closed loop's lock-out guard; return per-step
+    NEES (6 dof), NIS, errors and the number of lock-out restarts."""
     steps = run["t"].size
+    in_a_row, restarts = 0, 0
     nees, nis = np.full(steps, np.nan), np.full(steps, np.nan)
     v_err, rho_err = np.full((steps, 3), np.nan), np.full((steps, 3), np.nan)
     state = None
@@ -65,22 +70,29 @@ def replay(run: dict[str, np.ndarray], n: float, dt: float, q_v: float, fraction
             u = np.array([run[f"u_H_{a}"][i] for a in "xyz"])
             if np.all(np.isfinite(u)):
                 b = np.array([run[f"b_H_{a}"][i] for a in "xyz"])
-                result = cw_ekf.filter_step(state, n, dt, u, q_v, tau, fraction, r_matrix(run, i), z if np.all(np.isfinite(z)) else None, gate, b)
+                offered = bool(np.all(np.isfinite(z)))
+                result = cw_ekf.filter_step(state, n, dt, u, q_v, tau, fraction, r_matrix(run, i), z if offered else None, gate, b)
                 state, nis[i] = result.state, result.nis if result.accepted else np.nan
+                if offered:
+                    in_a_row = 0 if result.accepted else in_a_row + 1
+                    if in_a_row >= restart_after:
+                        state = cw_ekf.initialise(z, state.v.copy(), r_matrix(run, i), fraction, sigma_v0, sigma_bias, b)
+                        in_a_row, restarts = 0, restarts + 1
         if state is not None:
             truth = np.array([run["x"][i], run["y"][i], run["z"][i], run["vx"][i], run["vy"][i], run["vz"][i]])
             e = state.x[:6] - truth
             nees[i] = float(e @ np.linalg.solve(state.covariance[:6, :6], e))
             rho_err[i], v_err[i] = e[:3], e[3:]
-    return {"nees": nees, "nis": nis, "v_err": v_err, "rho_err": rho_err}
+    return {"nees": nees, "nis": nis, "v_err": v_err, "rho_err": rho_err, "restarts": restarts}
 
 
 def score(args: tuple[dict[str, Any], list[dict[str, np.ndarray]], dict[str, float]]) -> dict[str, Any]:
     """Replay every run with one candidate and return its pooled scores."""
     candidate, runs, fixed = args
-    nees, nis, v_err, rho_err = [], [], [], []
+    nees, nis, v_err, rho_err, restarts = [], [], [], [], []
     for run in runs:
-        out = replay(run, fixed["n"], fixed["dt"], candidate["q_v_m2_s3"], candidate["correlated_fraction"], candidate["tau_s"], fixed["sigma_v0"], fixed["sigma_bias"], fixed["gate"])
+        out = replay(run, fixed["n"], fixed["dt"], candidate["q_v_m2_s3"], candidate["correlated_fraction"], candidate["tau_s"], fixed["sigma_v0"], fixed["sigma_bias"], fixed["gate"], fixed["restart_after"])
+        restarts.append(out["restarts"])
         guided = np.isin(run["mode"], ["APPROACH", "HOLD"]) & np.isfinite(out["nees"])
         nees.append(out["nees"][guided])
         nis.append(out["nis"][guided])
@@ -95,6 +107,7 @@ def score(args: tuple[dict[str, Any], list[dict[str, np.ndarray]], dict[str, flo
         "v_p997_m_s": [float(np.percentile(np.abs(v_all[:, k]), 99.7)) for k in range(3)],
         "v_rms_m_s": [float(np.sqrt(np.mean(v_all[:, k] ** 2))) for k in range(3)],
         "rho_rms_m": [float(np.sqrt(np.mean(rho_all[:, k] ** 2))) for k in range(3)],
+        "cw_restarts": int(sum(restarts)),
     }
 
 
@@ -123,6 +136,7 @@ def main() -> None:
         "sigma_v0": float(nav["initial_sigma_v_m_s"]),
         "sigma_bias": float(nav["consider_range_bias_sigma"]),
         "gate": float(nav["gate_nis_3_dof"]),
+        "restart_after": int(nav["restart_after_rejections"]),
     }
     candidates = [dict(zip(GRID, values)) for values in itertools.product(*GRID.values())]
     with Pool(args.processes) as pool:
@@ -130,12 +144,12 @@ def main() -> None:
     chosen = choose(scores)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "scores.json").write_text(json.dumps({"runs": len(runs), "fixed": fixed, "band": NEES_BAND, "chosen": chosen, "scores": scores}, indent=1), encoding="utf-8")
-    lines = ["| q_v | fraction | tau (s) | mean NEES (6) | mean NIS (3) | v p99.7 x / y / z (mm/s) | rho RMS x / y / z (cm) |", "|---|---|---|---|---|---|---|"]
+    lines = ["| q_v | fraction | tau (s) | mean NEES (6) | mean NIS (3) | v p99.7 x / y / z (mm/s) | rho RMS x / y / z (cm) | CW restarts |", "|---|---|---|---|---|---|---|---|"]
     for s in sorted(scores, key=lambda s: (s["q_v_m2_s3"], s["correlated_fraction"], s["tau_s"])):
         mark = " **chosen**" if s is chosen else ""
         lines.append(
             f"| {s['q_v_m2_s3']:.0e} | {s['correlated_fraction']} | {s['tau_s']} | {s['nees_mean']:.2f}{mark} | {s['nis_mean']:.2f} | "
-            + " / ".join(f"{1e3 * v:.2f}" for v in s["v_p997_m_s"]) + " | " + " / ".join(f"{1e2 * r:.1f}" for r in s["rho_rms_m"]) + " |"
+            + " / ".join(f"{1e3 * v:.2f}" for v in s["v_p997_m_s"]) + " | " + " / ".join(f"{1e2 * r:.1f}" for r in s["rho_rms_m"]) + f" | {s['cw_restarts']} |"
         )
     (args.out / "table.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))

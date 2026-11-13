@@ -120,3 +120,63 @@ def test_known_acceleration_enters_r_and_v_only() -> None:
     assert with_input.error == pytest.approx(without.error)
     stepped = mekf_gm.filter_step(state, 0.1, 1e-6, 1e-8, 1.3, 0.4, covariance, acceleration=a)[0]
     assert stepped.v == pytest.approx(with_input.v)
+
+
+INERTIA = np.diag([775.188, 609.712, 543.559])
+
+
+def test_euler_propagation_follows_the_torque_free_truth() -> None:
+    """With the exact inertia and a still camera the variant tracks a 2 deg/s tumble; the frozen model drifts."""
+    from pose.dynamics import propagate_attitude
+
+    rng = np.random.default_rng(7)
+    beta0, omega0 = random_beta(rng), np.deg2rad(2.0) * np.array([0.6, 0.48, 0.64])
+    betas, omegas = propagate_attitude(beta0, omega0, INERTIA, 0.1, 601, substeps=20)
+    covariance = full_covariance()
+    euler = mekf_gm.initialise(beta0, np.array([0.0, 0.0, 13.0]), covariance, 0.4)
+    euler.omega = omega0.copy()
+    frozen = mekf_gm.initialise(beta0, np.array([0.0, 0.0, 13.0]), covariance, 0.4)
+    frozen.omega = omega0.copy()
+    zero = np.zeros(3)
+    for _ in range(600):
+        euler = mekf_gm.propagate_euler(euler, 0.1, 1e-8, 1e-8, 1.3, 0.4, covariance, INERTIA, zero, zero)
+        frozen = mekf_gm.propagate(frozen, 0.1, 1e-8, 1e-8, 1.3, 0.4, covariance)
+    assert euler.omega == pytest.approx(omegas[-1], abs=1e-7)
+    assert np.linalg.norm(mekf.attitude_error(betas[-1], euler.beta)) < 1e-5
+    assert np.linalg.norm(frozen.omega - omegas[-1]) > 1e-3  # 60 s of Euler terms the frozen model misses
+
+
+def test_euler_propagation_handles_a_rotating_camera() -> None:
+    """omega_BC = omega_BN - [BC] omega_CN: a camera turning at a constant rate about its boresight with a
+    still target gives omega_BC = -[BC] omega_CN throughout."""
+    from pose.attitude import beta_to_dcm
+
+    covariance = full_covariance()
+    state = mekf_gm.initialise(random_beta(np.random.default_rng(8)), np.array([0.0, 0.0, 13.0]), covariance, 0.4)
+    omega_cn = np.array([0.0, 0.0, np.deg2rad(1.0)])
+    state.omega = -beta_to_dcm(state.beta) @ omega_cn
+    for _ in range(100):
+        state = mekf_gm.propagate_euler(state, 0.1, 1e-8, 1e-8, 1.3, 0.4, covariance, INERTIA, omega_cn, omega_cn)
+        assert state.omega == pytest.approx(-beta_to_dcm(state.beta) @ omega_cn, abs=1e-9)
+
+
+def test_euler_jacobian_matches_a_finite_difference() -> None:
+    omega = np.deg2rad(2.0) * np.array([0.3, -0.8, 0.5])
+    numeric = np.empty((3, 3))
+    h = 1e-7
+    for k in range(3):
+        step = np.zeros(3)
+        step[k] = h
+        numeric[:, k] = (mekf_gm.euler_omega_dot(omega + step, INERTIA) - mekf_gm.euler_omega_dot(omega - step, INERTIA)) / (2.0 * h)
+    assert mekf_gm.euler_jacobian(omega, INERTIA) == pytest.approx(numeric, rel=1e-6, abs=1e-12)
+
+
+def test_filter_step_uses_the_euler_variant_only_when_asked() -> None:
+    covariance = full_covariance()
+    state = mekf_gm.initialise(random_beta(np.random.default_rng(9)), np.array([0.0, 0.0, 13.0]), covariance, 0.4)
+    state.omega = np.deg2rad(2.0) * np.array([0.6, 0.48, 0.64])
+    frozen = mekf_gm.filter_step(state, 0.1, 1e-8, 1e-8, 1.3, 0.4, covariance)[0]
+    assert frozen.omega == pytest.approx(state.omega)
+    zero = np.zeros(3)
+    euler = mekf_gm.filter_step(state, 0.1, 1e-8, 1e-8, 1.3, 0.4, covariance, euler=(INERTIA, zero, zero))[0]
+    assert not np.allclose(euler.omega, state.omega, rtol=0, atol=1e-9)
