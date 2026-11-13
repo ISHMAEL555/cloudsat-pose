@@ -60,9 +60,19 @@ def initialise(
 
 
 def propagate(
-    state: GmState, dt: float, q_omega: float, q_v: float, tau: float, fraction: float, measurement_covariance: FloatArray
+    state: GmState,
+    dt: float,
+    q_omega: float,
+    q_v: float,
+    tau: float,
+    fraction: float,
+    measurement_covariance: FloatArray,
+    acceleration: FloatArray | None = None,
 ) -> GmState:
-    """Advance by dt; c decays towards zero and is driven to keep the stationary covariance f R."""
+    """Advance by dt; c decays towards zero and is driven to keep the stationary covariance f R.
+
+    acceleration is the known acceleration of r (Phase 7b), as in mekf.propagate.
+    """
     decay = np.exp(-dt / tau)
     transition = np.eye(GM_STATE_SIZE)
     transition[BASE, BASE] = mekf.transition_matrix(state.omega, dt)
@@ -71,11 +81,12 @@ def propagate(
     noise[BASE, BASE] = mekf.process_noise(state.omega, dt, q_omega, q_v)
     noise[ERROR, ERROR] = (1.0 - decay**2) * fraction * measurement_covariance
     covariance = transition @ state.covariance @ transition.T + noise
+    a = np.zeros(3) if acceleration is None else np.asarray(acceleration, dtype=float)
     return GmState(
         mekf.apply_rotation(state.beta, state.omega * dt),
         state.omega.copy(),
-        state.r + state.v * dt,
-        state.v.copy(),
+        state.r + state.v * dt + 0.5 * a * dt**2,
+        state.v + a * dt,
         decay * state.error,
         0.5 * (covariance + covariance.T),
     )
@@ -122,13 +133,14 @@ def filter_step(
     beta_measured: FloatArray | None = None,
     r_measured: FloatArray | None = None,
     gate: float = mekf.GATE_99_6_DOF,
+    acceleration: FloatArray | None = None,
 ) -> tuple[GmState, FloatArray, FloatArray, float, bool, bool]:
     """Propagate, then update if a measurement passes the gate.
 
     Without a measurement, covariance_now is the last frame's R, which keeps c's size. Returns the
     state, the innovation, S, the NIS, and whether there was a measurement and it was accepted.
     """
-    predicted = propagate(state, dt, q_omega, q_v, tau, fraction, covariance_now)
+    predicted = propagate(state, dt, q_omega, q_v, tau, fraction, covariance_now, acceleration)
     if beta_measured is None:
         blank = np.full(mekf.MEASUREMENT_SIZE, np.nan)
         return predicted, blank, np.outer(blank, blank), float("nan"), False, False

@@ -106,3 +106,17 @@ def test_filter_is_consistent_on_the_correlated_noise_it_models() -> None:
     results = np.array([simulate(seed) for seed in range(30)])
     assert results[:, 0].mean() == pytest.approx(12.0, abs=1.5)
     assert results[:, 1].mean() == pytest.approx(6.0, abs=0.3)
+
+
+def test_known_acceleration_enters_r_and_v_only() -> None:
+    covariance = full_covariance()
+    state = mekf_gm.initialise(random_beta(np.random.default_rng(5)), np.array([0.0, 0.0, 20.0]), covariance, 0.4)
+    a = np.array([2e-3, 0.0, -1e-3])
+    with_input = mekf_gm.propagate(state, 0.1, 1e-6, 1e-8, 1.3, 0.4, covariance, a)
+    without = mekf_gm.propagate(state, 0.1, 1e-6, 1e-8, 1.3, 0.4, covariance)
+    assert with_input.r == pytest.approx(without.r + 0.5 * a * 0.01)
+    assert with_input.v == pytest.approx(without.v + a * 0.1)
+    assert with_input.covariance == pytest.approx(without.covariance)
+    assert with_input.error == pytest.approx(without.error)
+    stepped = mekf_gm.filter_step(state, 0.1, 1e-6, 1e-8, 1.3, 0.4, covariance, acceleration=a)[0]
+    assert stepped.v == pytest.approx(with_input.v)

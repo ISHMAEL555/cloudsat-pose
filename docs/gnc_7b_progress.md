@@ -17,13 +17,19 @@ the last commit on the branch matches the "Done" list below, then carry on with 
   3.21; on the boresight at 13 m the lateral fraction is 0.19%, because val's lateral error carries
   the range error times the off-axis angle. `gnc/config.py` loads errors.yaml and nav.yaml.
 
+  Correction: the step-1 commit message says "395 passed"; that run stopped at the first failure
+  (an uncommitted CW EKF test). The first complete run over step 1 gave 401 passed.
+- Steps 2 and 3: `gnc/cw_ekf.py` (9 states, exact CW, Gauss-Markov position error, 3-dof gate) with
+  `tests/test_cw_ekf.py` (6 tests incl. a 400-run NEES check); optional known acceleration in
+  `filter/mekf.py` and `filter/mekf_gm.py`, zero by default, covariance untouched (2 tests).
+  Full suite 403 passed.
+
 ## In progress
 
-- Step 2: `gnc/cw_ekf.py` with tests (written, 6 tests pass; commit after the suite).
+- Step 4: `gnc/navigation.py`, `configs/gnc/nav.yaml`, sim wiring (written, first runs under way).
 
 ## Next
 
-3. Optional known acceleration input in `filter/mekf.py` and `filter/mekf_gm.py` (default zero).
 4. `gnc/navigation.py` with both filters and the guard; `configs/gnc/nav.yaml`; sim wiring.
 5. `gnc/pulses.py`, `vehicle.yaml` t_min, the quiet window; the thruster-only pointing check.
 6. `gnc/consistency.py` (NEES, NIS).
