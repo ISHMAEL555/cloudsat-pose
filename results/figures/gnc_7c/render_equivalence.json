@@ -1,0 +1,9 @@
+{
+ "poses": 50,
+ "pixel_mean_abs_grey": 0.05439724020612496,
+ "pixel_worst_pose_grey": 0.10854720979514954,
+ "keypoint_abs_diff_median_px": 0.015014078749325477,
+ "keypoint_diff_mean_px": 0.004534137163210503,
+ "tolerance_px": 0.2,
+ "passes": true
+}

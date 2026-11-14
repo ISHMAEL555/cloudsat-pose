@@ -1,0 +1,64 @@
+# Paired synthetic twin of scenario_7c_spin0.yaml (7c note, 6.1): identical except that the measurements come
+# from the 7b error model (configs/gnc/errors.yaml), for the model-against-rendering comparison run for run.
+name: 7c_spin0_synthetic
+seed: 0
+duration_s: 2000.0
+orbit:
+  mu_m3_s2: 398600441800000.0
+  semi_major_axis_m: 7083000.0
+chaser:
+  rho0_H_m:
+  - 0.0
+  - -30.0
+  - 0.0
+  v0_H_m_s:
+  - 0.0
+  - 0.0
+  - 0.0
+  initial_pointing_error_deg: 5.0
+  omega0_AN_rad_s:
+  - 0.0
+  - 0.0
+  - 0.0
+target:
+  spin_deg_s: 0.0
+  inertia_kg_m2:
+  - - 775.188
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 609.712
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 543.559
+  max_principal_alignment: 0.75
+hold:
+  hold_duration_s: 300.0
+  rho_hold_H_m:
+  - 0.0
+  - -13.0
+  - 0.0
+constraints:
+  corridor_half_angle_deg: 10.0
+  keep_out_radius_m: 7.0
+abort_trigger: none
+dispersion:
+  position_H_m:
+  - 1.0
+  - 2.0
+  - 1.0
+  velocity_H_m_s:
+  - 0.005
+  - 0.005
+  - 0.005
+navigation: filter
+min_on_time: true
+quiet_window: true
+measurements: synthetic
+sun:
+  beta_deg:
+  - 0.0
+  - 30.0
+  theta0_deg: null
+  eclipse_margin_s: 120.0

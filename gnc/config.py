@@ -23,6 +23,7 @@ class Configs:
     scenario: dict[str, Any]
     errors: dict[str, Any] | None = None  # 7b measurement-error model, with the scenario's overrides applied
     nav: dict[str, Any] | None = None  # 7b navigation filters
+    perception: dict[str, Any] | None = None  # 7c rendered perception
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -39,12 +40,14 @@ def load_configs(
     gnc: Path | str = CONFIG_DIR / "gnc.yaml",
     errors: Path | str = CONFIG_DIR / "errors.yaml",
     nav: Path | str = CONFIG_DIR / "nav.yaml",
+    perception: Path | str = CONFIG_DIR / "perception.yaml",
 ) -> Configs:
     """Load and validate the configs of one run; the scenario's `errors:` block overrides errors.yaml."""
     scenario_cfg = load_yaml(Path(scenario))
     errors_cfg = merged(load_yaml(Path(errors)), scenario_cfg.get("errors")) if Path(errors).exists() else None
     nav_cfg = load_yaml(Path(nav)) if Path(nav).exists() else None
-    configs = Configs(load_yaml(Path(vehicle)), load_yaml(Path(gnc)), scenario_cfg, errors_cfg, nav_cfg)
+    perception_cfg = merged(load_yaml(Path(perception)), scenario_cfg.get("perception")) if Path(perception).exists() else None
+    configs = Configs(load_yaml(Path(vehicle)), load_yaml(Path(gnc)), scenario_cfg, errors_cfg, nav_cfg, perception_cfg)
     validate(configs)
     return configs
 
@@ -104,7 +107,7 @@ def config_hash(configs: Configs) -> str:
 def write_provenance(run_dir: Path, configs: Configs, seed: int) -> None:
     """Save the configs as used, the seed and the git state into the run directory."""
     run_dir.mkdir(parents=True, exist_ok=True)
-    files = (("vehicle", configs.vehicle), ("gnc", configs.gnc), ("scenario", configs.scenario), ("errors", configs.errors), ("nav", configs.nav))
+    files = (("vehicle", configs.vehicle), ("gnc", configs.gnc), ("scenario", configs.scenario), ("errors", configs.errors), ("nav", configs.nav), ("perception", configs.perception))
     for name, data in files:
         if data is not None:
             (run_dir / f"{name}.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")

@@ -1,0 +1,10 @@
+{
+ "frames_ok": 400,
+ "frames_gross": 0,
+ "frames_failed": 0,
+ "raw_attitude_rms_deg": 3.0979338973739514,
+ "raw_boresight_rms_m": 0.1946925664362484,
+ "filter_attitude_rms_deg": 3.1680604920586046,
+ "filter_boresight_rms_m": 0.2075440066731306,
+ "dv_total_m_s": 0.0054696909587277085
+}
