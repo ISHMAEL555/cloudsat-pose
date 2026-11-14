@@ -38,7 +38,7 @@ lighting:
   force_backlit: false          # the forced back-lit seed set sets this true
   attitude_inflation: 2.8       # the errors are drawn from the inflated R; the filters see the nominal R
   position_inflation: 2.1
-  report_inflated_r: false      # 7b finding option: true hands the filters the inflated R on back-lit frames (Sun direction known)
+  report_inflated_r: true       # 7b review D3: the filters get the back-lit R on back-lit frames (the pipeline knows the Sun direction)
 
 failures:
   source: measured              # no PnP solution, adaptive-min-6 setting on val

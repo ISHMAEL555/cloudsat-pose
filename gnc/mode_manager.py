@@ -1,7 +1,9 @@
 """Mode manager: INIT, APPROACH, HOLD, ABORT (docs/gnc_7a_design.md, section 9).
 
 INIT is the attitude acquisition: APPROACH starts once the estimated pointing error has stayed
-below the acquisition threshold for the acquisition dwell (and t >= t_start). Abort triggers in
+below the acquisition threshold for the acquisition dwell (and t >= t_start). With the filters in
+the loop (7b review D2) INIT also waits for navigation to converge: the CW EKF's velocity sigma
+below a bound on every axis, so that GNC-NAV-06 holds wherever an abort can be triggered. Abort triggers in
 7a: a keep-out breach on the truth, and a scripted trigger. The vision-loss counter is here
 already, fed by the navigation's `valid` flag, so 7d only adds the NIS trigger.
 """
@@ -29,6 +31,7 @@ class ModeManager:
     dwell: float
     vision_loss_frames: int
     calibration_quiet: float
+    nav_convergence_sigma_v: float  # INIT -> APPROACH needs sigma_v below this on every axis (inf disables)
     rho_hold: FloatArray
     keep_out_radius: float
     scripted: dict[str, Any] | None
@@ -56,6 +59,7 @@ def from_config(gnc: dict[str, Any], scenario: dict[str, Any]) -> ModeManager:
         dwell=float(modes["dwell_s"]),
         vision_loss_frames=int(modes["vision_loss_frames"]),
         calibration_quiet=float(modes["calibration_quiet_s"]),
+        nav_convergence_sigma_v=float(modes.get("nav_convergence_sigma_v_m_s", float("inf"))),
         rho_hold=np.asarray(scenario["hold"]["rho_hold_H_m"], dtype=float),
         keep_out_radius=float(scenario["constraints"]["keep_out_radius_m"]),
         scripted=scripted if isinstance(scripted, dict) else None,
@@ -67,6 +71,18 @@ def in_hold_box(manager: ModeManager, nav: NavEstimate) -> bool:
     return bool(
         np.linalg.norm(nav.rho_H - manager.rho_hold) < manager.hold_box and np.linalg.norm(nav.v_H) < manager.hold_speed
     )
+
+
+def navigation_converged(manager: ModeManager, nav: NavEstimate) -> bool:
+    """Return whether the velocity knowledge is good enough to start the approach.
+
+    Perfect navigation (7a) has no covariance and counts as converged; with the filters, an estimate
+    without a covariance is the pre-start fallback and does not.
+    """
+    if nav.covariance is None:
+        return bool(nav.valid)
+    sigma_v = np.sqrt(np.diag(nav.covariance)[9:12])
+    return bool(np.all(sigma_v <= manager.nav_convergence_sigma_v))
 
 
 def scripted_trigger(manager: ModeManager, nav: NavEstimate) -> bool:
@@ -109,7 +125,7 @@ def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrust
             events.append(f"abort: {reason}")
 
     if manager.mode == Mode.INIT:
-        if pointing_error < manager.acquisition_pointing:
+        if pointing_error < manager.acquisition_pointing and navigation_converged(manager, nav):
             manager.acquisition_start = nav.t if manager.acquisition_start is None else manager.acquisition_start
             if nav.t >= manager.t_start and nav.t - manager.acquisition_start >= manager.acquisition_dwell:
                 enter(manager, Mode.APPROACH, nav.t, events)

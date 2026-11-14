@@ -144,17 +144,24 @@ def test_the_estimate_tracks_the_truth_at_the_hold() -> None:
 
 @pytest.fixture(scope="module")
 def burst_runs() -> dict[int, dict]:
-    """Closed loop from the hold: one burst of 10 or 15 frames at 90 s, after HOLD is entered."""
+    """Closed loop from the hold: one burst of 10 or 15 frames 5 s after HOLD is entered (after the
+    attitude and navigation-convergence gates and the 30 s dwell)."""
     runs = {}
     for frames in (10, 15):
-        configs = configs_at_hold(CLEAN, duration=110.0)
+        configs = configs_at_hold(CLEAN, duration=900.0)
         s = sim.build(configs, 11)
-        s.navigator.model.events = [measurement_model.Event("burst", 90.0, frames)]
-        for k in range(1100):
+        end = None
+        for k in range(9000):
             command, mode, nav = sim.control_step(s, 0.1, guidance_due=(k % 10 == 0))
+            if s.modes.hold_entered is not None and end is None:
+                s.navigator.model.events = [measurement_model.Event("burst", round(s.modes.hold_entered + 5.0, 6), frames)]
+                end = s.modes.hold_entered + 10.0
             s.accel_dv_prev = s.accel.delta_v.copy()
             for _ in range(10):
                 s.truth = dynamics.step(s.truth, command, s.bodies, 0.01)
+            if end is not None and s.truth.t >= end:
+                break
+        assert end is not None, "HOLD was never entered"
         runs[frames] = {"frame": s.log.frame(), "modes": s.modes}
     return runs
 
@@ -175,14 +182,27 @@ def test_a_15_frame_burst_aborts_on_the_15th_rejected_frame(burst_runs) -> None:
     assert first_abort - first_burst == pytest.approx(1.4, abs=1e-6)  # frames 1..15 at 10 Hz: the 15th is 1.4 s after the 1st
 
 
-def test_euler_shadow_estimates_the_spin_rate_better_than_the_frozen_filter() -> None:
-    """Decision 7: same frames, 2 deg/s tumble, 90 s at the hold; the shadow's omega_BN error is smaller."""
+def test_euler_operational_estimates_the_spin_rate_better_than_the_frozen_shadow() -> None:
+    """7b review D1: the Euler MEKF is operational and the frozen one runs as the shadow on the same
+    frames, 2 deg/s tumble, 90 s at the hold; the operational omega_BN error is the smaller."""
     rng = np.random.default_rng(12)
     navigator = navigation.from_config(configs_at_hold(CLEAN), navigation.load_keypoints(), rng)
-    assert navigator.shadow_inertia is not None
+    assert navigator.operational_euler and navigator.shadow_enabled and navigator.euler_inertia is not None
     out, _ = run_navigator(navigator, hold_truth(np.random.default_rng(13)), 900)
     late = [d for _, d in out[300:] if d.initialised]
-    frozen = np.sqrt(np.mean([np.sum(d.omega_BN_error_rad_s**2) for d in late]))
-    shadow = np.sqrt(np.mean([np.sum(d.shadow_omega_BN_error_rad_s**2) for d in late]))
-    assert shadow < 0.5 * frozen
+    operational = np.sqrt(np.mean([np.sum(d.omega_BN_error_rad_s**2) for d in late]))
+    frozen = np.sqrt(np.mean([np.sum(d.shadow_omega_BN_error_rad_s**2) for d in late]))
+    assert operational < 0.5 * frozen
     assert np.isfinite([d.shadow_nees_pose for d in late]).all()
+
+
+def test_the_frozen_filter_can_still_be_operational() -> None:
+    nav = copy.deepcopy(BASE.nav)
+    nav["mekf"]["propagation"] = "constant_omega"
+    nav["mekf"]["shadow"] = False
+    configs = config.Configs(BASE.vehicle, BASE.gnc, configs_at_hold(CLEAN).scenario, BASE.errors, nav)
+    navigator = navigation.from_config(configs, navigation.load_keypoints(), np.random.default_rng(14))
+    assert not navigator.operational_euler and navigator.euler_inertia is None
+    nav["mekf"]["propagation"] = "kalman"
+    with pytest.raises(ValueError):
+        navigation.from_config(config.Configs(BASE.vehicle, BASE.gnc, configs.scenario, BASE.errors, nav), navigation.load_keypoints(), np.random.default_rng(14))

@@ -42,6 +42,7 @@ modes:
   t_start_s: 0.0
   acquisition_pointing_deg: 1.0    # INIT -> APPROACH once the pointing error has been below this ...
   acquisition_dwell_s: 10.0        # ... for this long (attitude acquisition gate)
+  nav_convergence_sigma_v_m_s: 1.667e-3  # 7b review D2: ... and the CW EKF's velocity sigma below 5/3 mm/s per axis (3 sigma = GNC-NAV-06)
   hold_box_m: 0.5
   hold_speed_m_s: 0.02
   dwell_s: 30.0

@@ -5,12 +5,12 @@
 mekf:
   constants_from: configs/final.yaml      # filter: tau_s, correlated_fraction_of_r, q_omega, q_v, initial sigmas, gate; guard
   overrides: {}
-  propagation: constant_omega             # the frozen model; "euler" is decision 7, built only if GNC-NAV-03 fails
+  propagation: euler                      # 7b review D1: the Euler-propagation MEKF is operational (constant_omega = frozen Phase 6)
+  shadow: true                            # the other model (here the frozen one) runs beside it on the same frames, own gate
   thruster_input: true                    # the chaser's thruster and rotating-frame acceleration of r_C as a known input
-  euler:                                  # decision 7: the Euler-propagation variant, run as a shadow beside the frozen filter
-    shadow: true                          # same frames, own gate; the frozen filter keeps the operational decisions
+  euler:                                  # decision 7 constants, fixed before any run
     inertia_scale: [1.08, 0.93, 1.05]     # model inertia = scenario inertia x these on the diagonal (assumed CAD error)
-    q_omega_rad2_s3: 2.0e-8               # covers the inertia error: 8% of 1.2e-4 rad/s^2 at 2 deg/s, over ~90 s; fixed before any run
+    q_omega_rad2_s3: 6.0e-7               # 7b review: chosen on tuning seeds by gnc/tune_7b_mekf.py (NEES <= 8); was 2e-8 (NEES 17)
 
 cw_ekf:
   q_v_m2_s3: 1.0e-9                       # velocity random walk; tuned on seeds 1000-1019 (rev 2 value 1e-8)
