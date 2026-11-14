@@ -80,6 +80,8 @@ def scenario_block(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "abort_reasons": [r["abort_reason"] for r in aborts],
         "nav_latency_mean_ms": stats([r["latency_ms"]["navigation"]["mean_ms"] for r in rows]),
         "nav_latency_max_ms": stats([r["latency_ms"]["navigation"]["max_ms"] for r in rows]),
+        "mpc_fallbacks": sum(r.get("mpc_fallbacks", 0) for r in rows),
+        "mpc_cold_restarts": sum(r.get("mpc_cold_restarts", 0) for r in rows),
         "gnc_latency_mean_ms": stats([sum(r["latency_ms"][s]["mean_ms"] for s in ("guidance", "pointing", "control", "allocation")) for r in rows]),
     }
     return block
@@ -135,11 +137,12 @@ def envelope_rows(pooled: float, bands: dict[str, float]) -> list[dict[str, Any]
 def main() -> None:
     """Collect every set and write the requirement measurements."""
     out: dict[str, Any] = {}
-    for name in ("heldout_7b_spin0", "heldout_7b_spin2", "heldout_7b_backlit", "sweep_7b_fo0p0", "sweep_7b_fo0p03", "sweep_7b_fo0p5"):
+    for name in ("heldout_7b_spin0", "heldout_7b_spin2", "heldout_7b_backlit", "sweep_7b_fo0p0", "sweep_7b_fo0p03", "sweep_7b_fo0p5",
+                 "confirm_7b_spin0", "confirm_7b_spin2", "confirm_7b_backlit", "confirm_7b_backlit_aware_r"):
         rows = load(name)
         if rows:
             out[name] = scenario_block(rows)
-    for name in ("faults_7b_long", "faults_7b_burst15", "aborts_7b_approach", "aborts_7b_hold"):
+    for name in ("faults_7b_long", "faults_7b_burst15", "aborts_7b_approach", "aborts_7b_hold", "confirm_7b_abort_hold"):
         rows = load(name)
         if rows:
             out[name] = fault_block(rows)
