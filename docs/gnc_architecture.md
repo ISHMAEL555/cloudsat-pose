@@ -16,7 +16,7 @@ flowchart LR
     end
     subgraph loop [GNC, 10 Hz]
         NAV[navigation.step<br/>guard, MEKF pose + spin,<br/>CW EKF rho, v; 7a: perfect]
-        MM[mode_manager.update<br/>INIT, APPROACH, HOLD, ABORT]
+        MM[mode_manager.update<br/>INIT: attitude + nav convergence gates,<br/>APPROACH, HOLD, ABORT]
         GUI[guidance.plan, 1 Hz<br/>MPC on CW, OSQP]
         PNT[pointing.command<br/>boresight on target]
         CTL[control.wrench<br/>attitude PD + guidance force]
@@ -55,8 +55,9 @@ abort). A run writes `results/gnc/<name>/` with the configs as used, `provenance
 hash, git commit, dirty flag), `log.parquet` (one row per control step) and `summary.json` (the
 requirement measurements and the per-stage latency).
 
-What changes per sub-phase: 7b (done) adds `navigation.step` with the frozen Gauss-Markov MEKF
-for the target's pose and spin and the CW EKF for the relative motion, fed by the synthetic PnP
+What changes per sub-phase: 7b (done) adds `navigation.step` with the Gauss-Markov MEKF with
+Euler-equation propagation (operational since the 7b review; the frozen Phase 6 model runs as a
+shadow) for the target's pose and spin and the CW EKF for the relative motion, fed by the synthetic PnP
 generator `measurement_model.generate`, and the pulse accumulator behind the allocator; the 7a
 perfect navigation stays selectable per scenario (`navigation: truth | filter`). The chaser's own
 attitude is taken from the truth (no star tracker or gyro model, a known limit). 7c replaces

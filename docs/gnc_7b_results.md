@@ -4,9 +4,75 @@ Branch `phase7b-gnc-filter`. Design note `docs/gnc_7b_design.md` revision 2.1: t
 revision 1 is in its section 10, the changes found while building it in 10.1. The CW EKF was tuned
 on seeds 1000-1019 and the tuning committed and tagged `phase7b-tuning` (775be65) before any
 held-out seed ran. The held-out campaign then found three defects; they were fixed afterwards
-(tag `phase7b-fixes`, 42bfcb1) and the fixes checked on fresh seeds. **Every held-out number below
+(tag `phase7b-fixes`, 42bfcb1) and the fixes checked on fresh seeds. **The review is first on this page. Every held-out number after it
 is from the code at the tuning tag, as measured; the fixed code's numbers are in their own section
 and come from seeds no earlier run used.**
+
+## End-of-7b review (2026-11-14)
+
+The project owner delegated this review to Claude ("You do the review of 7b and start 7c"). The
+decisions, the reasons and the extra findings are below; the changes they make were verified on
+fresh seeds 5000-5049 and 5100-5119 ("Verification of the reviewed baseline" below) before 7c started.
+
+### Decisions
+
+| # | Question | Decision | Reason |
+|---|---|---|---|
+| 1 | NAV-03: the Euler-propagation MEKF | **Operational from now on**; the frozen Phase 6 filter runs as the shadow on the same frames. NAV-03 is **not relaxed** | It is better on every navigation number that the held-out runs measured (spin rate 4 to 15 times, attitude 1.33-1.67 against 1.82-1.92 deg). Relaxing a requirement because one design misses it by 3% is the owner's call, not the reviewer's; the miss stays on record. Review finding: with q_omega = 2e-8 it is over-confident under the full error model (pose NEES 20 on the 7b regression run), so q_omega was chosen on the tuning seeds with a rule written first: pose NEES <= 8 picks q_omega = 6e-7 (NEES 7.8 against 17.4 at 2e-8, `results/figures/gnc_7b/tuning_mekf_table.md`), which costs spin-rate accuracy: NAV-03 is then missed at both spins (below) |
+| 2 | NAV-06 | **Navigation convergence gate in INIT**: APPROACH also needs the CW EKF's velocity sigma <= 5/3 mm/s on every axis. NAV-06 stays as written | Replaying the tuned CW EKF on the tuning seeds: the gate opens 194-233 s after the start, and after it the worst velocity error in any of 40 runs is 2.3 mm/s (99.7th percentile <= 1.7 mm/s). Waiting at the V-bar start point costs nothing (it is a CW equilibrium) and no abort trigger is armed in INIT. The fallback abort beyond 60 m (1.1 m/s, 110 s burn) is rejected as disproportionate |
+| 3 | Back-lit false aborts | **Hand the filters the back-lit R on back-lit frames** (`errors.yaml: lighting.report_inflated_r: true`). Separating gate rejections from missing solutions in the vision-loss counter is **deferred to 7d** (FDIR) | On fresh seeds it took the back-lit set from 12 to 20 of 20 reaching HOLD and the MEKF NEES from 14.2 to 5.5. It assumes the pipeline knows when a frame is back-lit; in 7c that must come from the Sun direction, which the chaser knows from ephemeris and its own attitude (the 7c note says how) |
+| 4 | NAV-04 partial | **Accepted for 7b**; the CW EKF's correlated fraction, tau and q_v are re-tuned on 7c's rendered tuning seeds | The CW EKF's NEES runs from 1.0 to 8.1 over the f_o sweep: it is consistent only for the error structure it was tuned on, and that structure is what 7c measures |
+| 5 | The two post-campaign fixes | **Accepted** into the baseline, with the CW EKF lock-out guard | Correctness fixes, unit-tested; the 7a regression is unchanged |
+
+### Further findings of the review
+
+1. **Lighting held constant per run is wrong for a 30-minute approach.** The Sun direction in H turns
+   at the orbit rate n, 108 deg over 1800 s, and the 705 km orbit spends about a third of each orbit
+   in eclipse. The design note's sentence "a back-lit geometry lasts longer than a run" (section 3.2,
+   item 5) is wrong. 7b's forced back-lit set is therefore a worst case (back-lit for the whole run),
+   and eclipse was not modelled at all. 7c renders with the real Sun geometry and must treat eclipse.
+2. **False-abort rate has no requirement value.** 5 of 200 normal-light runs aborted when a burst and
+   a fault happened to be adjacent; whether 2.5% per approach is acceptable depends on a number
+   GNC-FDIR-01 does not give. 7d sets it, with the Clopper-Pearson bound.
+3. **The attitude delta-v line is an upper bound**, since opposing translation pulses in one step are
+   booked as attitude. The firm 0.1 m/s line stands; a per-thruster split is a 7d accounting item.
+4. **The Euler MEKF's spin-rate error at 2 deg/s is set by the assumed inertia error** (5-8%). Its
+   sensitivity was not measured; 7d's Monte Carlo disperses the inertia error.
+5. **The dirty provenance flag of the held-out runs** is accepted with the explanation on this page;
+   campaigns now run from a clean tree.
+
+7b is closed with these decisions. The verification of the changed baseline follows.
+
+### Verification of the reviewed baseline (tag `phase7b-reviewed`, 05aaac2, clean tree)
+
+140 runs on fresh seeds: 0 deg/s and 2 deg/s (5000-5049), forced back-lit (5100-5119, now with the
+back-lit R), scripted abort at 30 m (5000-5019). Pooled RMS over the HOLD steady state; velocity
+over every APPROACH and HOLD sample.
+
+| Requirement | 0 deg/s | 2 deg/s | Back-lit | Verdict |
+|---|---|---|---|---|
+| reached HOLD | 50 of 50 | 50 of 50 | 19 of 20 | the one abort: a fault, a burst and two failures in a row at 90 m (adjacent outage events) |
+| GNC-NAV-01 boresight / lateral, % of 13 m | 0.65 / 0.11 | 0.58 / 0.08 | 0.57 / 0.10 | pass, 3.1x |
+| GNC-NAV-02 attitude | 1.77 deg | 1.70 deg | 2.60 deg | **pass in every set** (back-lit was 3.11 deg) |
+| GNC-NAV-03 spin rate (frozen shadow) | 0.102 (0.430) deg/s | 0.121 (0.426) deg/s | 0.156 (0.487) deg/s | **fails by 2% / 21% / 56%**: the price of a consistent filter |
+| GNC-NAV-04 pose NEES / CW NEES, run medians | 7.8 / 6.9 | 8.4 / 3.0 | 9.6 / 3.2 | partial, as decided |
+| GNC-NAV-05 outliers rejected | 28 600 of 28 600 | 23 699 of 23 699 | 29 711 of 29 711 | pass |
+| **GNC-NAV-06** velocity 99.7th pct, worst axis | **1.0 mm/s** | **1.1 mm/s** | **1.4 mm/s** | **pass, 3.5x** (was 27-52 mm/s); largest single sample 2.5 mm/s |
+| APPROACH entered (the convergence gate) | 210-361 s | 209-262 s | 244-335 s | |
+| GNC-GUI-01 / CTL-01 | 0 violations, 0.33 deg | 0, 0.37 deg | 0, 0.28 deg | pass |
+| GNC-GUI-02 steady error / speed | 0.26 m / 1.8 mm/s | 0.23 m / 3.0 mm/s | 0.21 m / 3.6 mm/s | pass |
+| GNC-GUI-03 total / attitude delta-v, worst | 0.62 / 0.049 m/s | 0.62 / 0.047 m/s | 0.63 / 0.063 m/s | pass (0.91 m/s before: no velocity chasing at 100 m) |
+| GNC-PERF-01 navigation step, mean / worst | 3.5 / 86 ms | 3.5 / 34 ms | 3.5 / 30 ms | pass; the 86 ms is one step under 15 parallel runs |
+
+The scripted aborts at 30 m: velocity error at the trigger 0.5 mm/s worst axis, true post-burn
+velocity within 2.9 mm/s of v_post, minimum distance 28.0 m. **With the convergence gate, the
+measured velocity bound inside every range band is below 2 mm/s, so the 7a abort design holds at
+every trigger** (the closed form passes at 5 mm/s, `docs/gnc_7a_results.md`); the fallback design
+is not needed.
+
+**7b is closed.** Open on its record: NAV-03 (spin rate; relax it, or accept an over-confident
+filter, is the owner's choice), NAV-04 (partial; re-tuned in 7c), the false-abort rate (a 7d
+requirement value), and the known limits above.
 
 ## Summary
 
