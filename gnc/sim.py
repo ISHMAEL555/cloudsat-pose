@@ -104,8 +104,8 @@ class Simulation:
     abort_info: dict[str, Any] = field(default_factory=dict)  # velocity errors at the trigger and after the burn
 
 
-def build(configs: Configs, seed: int | None = None) -> Simulation:
-    """Set up one run from the configs and a seed."""
+def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = None) -> Simulation:
+    """Set up one run from the configs and a seed; rendered runs keep frames in frames_dir if given."""
     seed = int(configs.scenario["seed"] if seed is None else seed)
     rng = np.random.default_rng(seed)
     n = mean_motion(configs.scenario)
@@ -121,7 +121,7 @@ def build(configs: Configs, seed: int | None = None) -> Simulation:
     if configs.scenario.get("navigation", "truth") == "filter":
         if configs.nav is None or configs.errors is None:
             raise ValueError("navigation: filter needs configs/gnc/nav.yaml and errors.yaml")
-        navigator = navigation.from_config(configs, navigation.load_keypoints(), rng)
+        navigator = navigation.from_config(configs, navigation.load_keypoints(), rng, seed, frames_dir)
     sim = Simulation(
         configs=configs,
         seed=seed,
@@ -247,10 +247,15 @@ def nav_columns(diag: navigation.NavDiagnostics | None) -> dict[str, Any]:
         "att_err_deg": np.rad2deg(diag.attitude_error_rad), "nav_initialised": diag.initialised, "nav_restarted": diag.restarted,
         "keypoints": diag.keypoints_in_frame, "nav_started": diag.started,
         "shadow_att_err_deg": np.rad2deg(diag.shadow_attitude_error_rad), "shadow_nees_pose": diag.shadow_nees_pose,
+        "raw_nees": diag.raw_nees, "back_lit": diag.back_lit, "eclipse": diag.eclipse, "keypoints_confident": diag.keypoints_confident,
+        "t_perception_ms": diag.perception_ms[0], "t_render_ms": diag.perception_ms[1], "t_yolo_ms": diag.perception_ms[2], "t_pnp_ms": diag.perception_ms[3],
     }
+    for name, values in (("meas_err", diag.meas_error),):
+        for axis, value in zip(("ax", "ay", "az", "x", "y", "z"), values):
+            cols[f"{name}_{axis}"] = float(value)
     for name, values in (("omega_err", np.rad2deg(diag.omega_BN_error_rad_s)), ("rho_err_H", diag.rho_error_H), ("rho_err_C", diag.rho_error_C),
                          ("v_err_H", diag.v_error_H), ("v_err_C", diag.v_error_C), ("sig_rho_H", diag.sigma_rho_H), ("sig_v_H", diag.sigma_v_H),
-                         ("z_H", diag.z_H), ("u_H", diag.u_H), ("b_H", diag.b_H), ("shadow_omega_err", np.rad2deg(diag.shadow_omega_BN_error_rad_s))):
+                         ("z_H", diag.z_H), ("u_H", diag.u_H), ("b_H", diag.b_H), ("shadow_omega_err", np.rad2deg(diag.shadow_omega_BN_error_rad_s)), ("view_B", diag.view_B)):
         for axis, value in zip("xyz", values):
             cols[f"{name}_{axis}"] = float(value)
     for name, value in zip(("xx", "yy", "zz", "xy", "xz", "yz"), diag.r_H):
@@ -260,7 +265,7 @@ def nav_columns(diag: navigation.NavDiagnostics | None) -> dict[str, Any]:
 
 def run(configs: Configs, seed: int | None = None, run_dir: Path | None = None) -> dict[str, Any]:
     """Run the scenario to its end and return the summary; write the run directory if given."""
-    sim = build(configs, seed)
+    sim = build(configs, seed, run_dir / "frames" if run_dir is not None else None)
     rates = configs.gnc["rates"]
     dt_truth = 1.0 / rates["truth_hz"]
     dt_control = 1.0 / rates["control_hz"]
@@ -441,4 +446,22 @@ def nav_summary(sim: Simulation, frame: pl.DataFrame, guided: NDArray[np.bool_],
         "nav_gross_rejected": int((injected & ~accepted).sum()),
         "nav_long_fault_frames": int(long_fault.sum()),
         "nav_long_fault_accepted": int((long_fault & accepted).sum()),
+        **perception_summary(sim, frame),
+    }
+
+
+def perception_summary(sim: Simulation, frame: pl.DataFrame) -> dict[str, Any]:
+    """GNC-PERF-01 for rendered runs: YOLO + PnP + the filters per frame, rendering excluded (it stands in
+    for the camera); and the frame outcomes."""
+    if sim.navigator is None or sim.navigator.camera is None:
+        return {}
+    nav_ms = 1e3 * np.asarray(sim.latency["navigation"])
+    total, yolo, pnp = (np.nan_to_num(frame[c].to_numpy(), nan=0.0) for c in ("t_perception_ms", "t_yolo_ms", "t_pnp_ms"))
+    perf = yolo + pnp + (nav_ms[: total.size] - total)
+    kinds = frame["nav_kind"].to_numpy()
+    return {
+        "perf01_mean_ms": float(np.mean(perf[1:])), "perf01_p99_ms": float(np.percentile(perf[1:], 99)), "perf01_max_ms": float(np.max(perf[1:])),
+        "render_mean_ms": float(np.nanmean(frame["t_render_ms"].to_numpy())),
+        "frames_ok": int((kinds == "ok").sum()), "frames_gross": int((kinds == "gross").sum()), "frames_failed": int((kinds == "failed").sum()),
+        "frames_back_lit": int(frame["back_lit"].to_numpy().sum()), "frames_eclipse": int(frame["eclipse"].to_numpy().sum()),
     }

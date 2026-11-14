@@ -1,0 +1,23 @@
+# Rendered perception for Phase 7c (docs/gnc_7c_design.md, sections 2.1, 3). The YOLO weights and the
+# PnP settings are the frozen ones of configs/final.yaml; this file holds the renderer and the run's
+# lighting draws.
+
+renderer:
+  engine: cycles
+  samples: 16                 # as the training data (blender/render_dataset.py RENDER_SAMPLES)
+  denoise_on_gpu: true        # GPU OpenImageDenoise: 0.18 s per frame, image-equivalent (GNC-SW-03)
+  compute_device_type: CUDA   # OptiX does not initialise under WSL here
+  persistent_data: true
+  threads: 0                  # 0: Blender's default (all); the Monte Carlo sets it per process
+
+lighting:
+  sun_strength: [3.0, 8.0]    # the training data's normal range (blender/sampling.py), drawn once per run
+  ambient: [0.1, 0.4]         # Earthshine as the ambient term, drawn once per run
+  back_lit_cone_deg: 25.0     # Phase 2 definition: Sun within 25 deg of +z_C, behind the target
+
+detector:
+  final_config: configs/final.yaml   # weights path and sha256, detection_conf, imgsz, PnP settings
+  device: cuda                       # cuda or cpu
+
+frames:
+  keep_every: 0               # 0: keep none; the held-out scenarios set 10 for the final animation

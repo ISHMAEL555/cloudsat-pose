@@ -1,0 +1,71 @@
+# Phase 7c (docs/gnc_7c_design.md, 6.1): rendered frames through the frozen YOLO + PnP pipeline in the loop,
+# from 30 m on the V-bar (decision 1 A), the 7b dispersion scaled to the range, the reviewed 7b GNC.
+# The Sun: beta drawn in [0, 30] deg and the orbit phase in the sunlit window, from the seed's own stream.
+# Target tumbling at 2 deg/s. Seeds: 6003-6005 tuning, 6110-6119 held-out.
+name: 7c_spin2
+seed: 0
+duration_s: 2000.0
+orbit:
+  mu_m3_s2: 398600441800000.0
+  semi_major_axis_m: 7083000.0
+chaser:
+  rho0_H_m:
+  - 0.0
+  - -30.0
+  - 0.0
+  v0_H_m_s:
+  - 0.0
+  - 0.0
+  - 0.0
+  initial_pointing_error_deg: 5.0
+  omega0_AN_rad_s:
+  - 0.0
+  - 0.0
+  - 0.0
+target:
+  spin_deg_s: 2.0
+  inertia_kg_m2:
+  - - 775.188
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 609.712
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 543.559
+  max_principal_alignment: 0.75
+hold:
+  hold_duration_s: 300.0
+  rho_hold_H_m:
+  - 0.0
+  - -13.0
+  - 0.0
+constraints:
+  corridor_half_angle_deg: 10.0
+  keep_out_radius_m: 7.0
+abort_trigger: none
+dispersion:
+  position_H_m:
+  - 1.0
+  - 2.0
+  - 1.0
+  velocity_H_m_s:
+  - 0.005
+  - 0.005
+  - 0.005
+navigation: filter
+min_on_time: true
+quiet_window: true
+measurements: rendered
+sun:
+  beta_deg:
+  - 0.0
+  - 30.0
+  theta0_deg: null
+  eclipse_margin_s: 120.0
+perception:
+  renderer:
+    threads: 4
+  frames:
+    keep_every: 10

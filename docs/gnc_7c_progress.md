@@ -15,10 +15,21 @@ then carry on with "In progress".
 - Review of the note (delegated to Claude, 2026-11-14): revision 2, decisions in section 11
   (A: from 30 m; renderer approved with GNC-SW-03; start range by rule, capped at 40 m).
 
+- Steps 1 and 2: `gnc/lighting.py` (Sun in N from beta and phase, cylindrical eclipse, back-lit
+  cone, sunlit start window), `gnc/perception.py` (cached Blender scene and YOLO model per process,
+  the training data's image path, frozen PnP, back-lit R, per-stage timing), `configs/gnc/perception.yaml`,
+  `gnc/perception_bench.py`, navigation and sim wiring (`measurements: rendered`), 7c scenarios and
+  their synthetic twins, `gnc/error_model_7c.py` (estimators checked on the 7b generator).
+  Results: GNC-SW-03 passes (keypoint difference 0.015 px median, 0.2 allowed); the 200-frame range
+  sweep sets the start range rule to 35 m (40 m: 5.5% gross), scenarios start at 30 m; a rendered
+  40 s run costs 0.29 s per step, GNC-PERF-01 17 ms mean, 34 ms worst. Finding: back-lit on the
+  V-bar from behind happens only just after eclipse exit, so the back-lit scenario is back-lit in
+  INIT and the approach (16-775 s), not at HOLD entry. Full suite 457 passed (rendered tests local).
+
 ## In progress
 
-- Step 1: `gnc/lighting.py`, `gnc/perception.py` (renderer, detector, PnP adapter), the
-  characterization and equivalence tool.
+- Step 3: tuning runs 6000-6005 rendered and their synthetic twins; error-model comparison; CW EKF
+  re-tuning by replay; tag.
 
 ## Next
 

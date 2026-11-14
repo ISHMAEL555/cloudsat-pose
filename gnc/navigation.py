@@ -21,7 +21,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from filter import guard, mekf, mekf_gm
-from gnc import cw_ekf, measurement_model
+from gnc import cw_ekf, lighting, measurement_model
 from gnc.config import ROOT, load_yaml
 from gnc.cw import hill_dcm
 from gnc.dynamics import euler_omega_dot_torque, relative_pose
@@ -62,6 +62,13 @@ class NavDiagnostics:
     shadow_attitude_error_rad: float = float("nan")  # the shadow MEKF: the other propagation model on the same frames
     shadow_omega_BN_error_rad_s: FloatArray = field(default_factory=lambda: np.full(3, np.nan))
     shadow_nees_pose: float = float("nan")
+    meas_error: FloatArray = field(default_factory=lambda: np.full(6, np.nan))  # raw PnP error (dalpha, dr_C), measurement - truth
+    raw_nees: float = float("nan")  # the raw PnP error against the R handed to the filters
+    view_B: FloatArray = field(default_factory=lambda: np.full(3, np.nan))  # unit viewing direction in B (from target to camera)
+    back_lit: bool = False
+    eclipse: bool = False
+    keypoints_confident: int = -1  # rendered frames: keypoints with confidence > 0.5 (-1 for synthetic)
+    perception_ms: tuple[float, float, float, float] = (float("nan"),) * 4  # rendered: total, render, YOLO, PnP
 
 
 @dataclass
@@ -101,6 +108,8 @@ class Navigator:
     shadow_state: mekf_gm.GmState | None = None
     omega_cn_prev: FloatArray | None = None
     cw_rejections_in_a_row: int = 0
+    camera: Any = None  # gnc.perception.RenderedCamera in rendered runs (7c), None for the synthetic model
+    sun: lighting.SunGeometry | None = None
     cw_restart_after: int = 20
     cw_state: cw_ekf.CwState | None = None
     last_r: FloatArray | None = None
@@ -119,15 +128,28 @@ def frozen_constants(nav: dict[str, Any]) -> dict[str, Any]:
     return constants
 
 
-def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator) -> Navigator:
-    """Build the navigator from the configs (vehicle, gnc, scenario, errors, nav) and the run's rng."""
+def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator, run_seed: int | None = None, frames_dir: Path | None = None) -> Navigator:
+    """Build the navigator from the configs (vehicle, gnc, scenario, errors, nav, perception) and the run's rng.
+
+    With `measurements: rendered` in the scenario (7c) the frames come from gnc.perception; the
+    synthetic model is still built, so that a rendered run and its paired synthetic run draw the same
+    random numbers from the run's generator. The Sun and the camera's lighting use their own streams.
+    """
     nav, scenario, vehicle = configs.nav, configs.scenario, configs.vehicle
     dt = 1.0 / configs.gnc["rates"]["control_hz"]
     constants = frozen_constants(nav)
     cw = nav["cw_ekf"]
     model = measurement_model.from_config(configs.errors, points_b, rng, dt, float(scenario["duration_s"]))
     orbit = scenario["orbit"]
-    return Navigator(
+    camera, sun = None, None
+    if scenario.get("measurements", "synthetic") == "rendered":
+        from gnc import perception  # noqa: PLC0415  (Blender and YOLO only when rendering)
+
+        seed = int(scenario["seed"] if run_seed is None else run_seed)
+        n_orbit = float(np.sqrt(orbit["mu_m3_s2"] / orbit["semi_major_axis_m"] ** 3))
+        sun = lighting.from_config(scenario["sun"], float(orbit["semi_major_axis_m"]), n_orbit, float(scenario["duration_s"]), np.random.default_rng([seed, 8]))
+        camera = perception.from_config(configs.perception, configs.errors, points_b, seed, frames_dir)
+    navigator = Navigator(
         model=model,
         dcm_CA=np.asarray(vehicle["dcm_CA"], dtype=float),
         n=float(np.sqrt(orbit["mu_m3_s2"] / orbit["semi_major_axis_m"] ** 3)),
@@ -156,6 +178,8 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator) ->
         planned_v_H=np.asarray(scenario["chaser"]["v0_H_m_s"], dtype=float),
         **mekf_variants(nav, scenario),
     )
+    navigator.camera, navigator.sun = camera, sun
+    return navigator
 
 
 def mekf_variants(nav: dict[str, Any], scenario: dict[str, Any]) -> dict[str, Any]:
@@ -241,7 +265,13 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
     dcm_bc_true, omega_bc_true = relative_pose(truth, nav.dcm_CA)
     dcm_hc = dcm_HC(truth, nav.dcm_CA, nav.n)
     r_c_true = -dcm_hc.T @ truth.rho_H
-    meas = measurement_model.generate(nav.model, truth.t, dcm_to_beta(dcm_bc_true), r_c_true)
+    if nav.camera is not None:
+        from gnc import perception  # noqa: PLC0415
+
+        sun_c = lighting.sun_in_C(nav.sun, beta_to_dcm(truth.beta_AN), nav.dcm_CA)
+        meas = perception.observe(nav.camera, truth.t, dcm_to_beta(dcm_bc_true), r_c_true, sun_c, lighting.in_eclipse(nav.sun, truth.t))
+    else:
+        meas = measurement_model.generate(nav.model, truth.t, dcm_to_beta(dcm_bc_true), r_c_true)
     count(nav, f"kind_{meas.kind}")
     nav.replay = {}
     restarted = False
@@ -374,6 +404,7 @@ def diagnostics(
         sigma_rho = sigma_v = np.full(3, np.nan)
         attitude_error = float("nan")
     shadow = shadow_errors(nav, truth, dcm_bc_true, omega_bc_true) if initialised and nav.shadow_state is not None else (float("nan"), np.full(3, np.nan), float("nan"))
+    frame = frame_record(nav, truth, meas, dcm_bc_true, dcm_hc)
     replay = nav.replay
     r_h = replay.get("r_H")
     r_h6 = np.array([r_h[0, 0], r_h[1, 1], r_h[2, 2], r_h[0, 1], r_h[0, 2], r_h[1, 2]]) if r_h is not None else np.full(6, np.nan)
@@ -381,8 +412,21 @@ def diagnostics(
         meas.kind, meas.valid, accepted, cw_accepted, nis_mekf, nis_cw, nees_pose, nees_trans, attitude_error, omega_bn_err,
         rho_err_h, dcm_hc.T @ rho_err_h, v_err_h, dcm_hc.T @ v_err_h, sigma_rho, sigma_v, initialised, restarted, meas.keypoints_in_frame,
         bool(replay.get("started", False)), replay.get("z_H", np.full(3, np.nan)), r_h6, replay.get("u_H", np.full(3, np.nan)),
-        replay.get("b_H", np.full(3, np.nan)), *shadow,
+        replay.get("b_H", np.full(3, np.nan)), *shadow, *frame,
     )
+
+
+def frame_record(nav: Navigator, truth: TruthState, meas: measurement_model.PnpMeasurement, dcm_bc_true: FloatArray, dcm_hc: FloatArray) -> tuple:
+    """Return the raw measurement's error, its NEES, the viewing direction in B and the lighting flags."""
+    r_c_true = -dcm_hc.T @ truth.rho_H
+    view_b = -dcm_bc_true @ r_c_true / np.linalg.norm(r_c_true)  # from the target towards the camera, in B
+    raw_nees = float(meas.true_error @ np.linalg.solve(meas.covariance, meas.true_error)) if meas.valid else float("nan")
+    if nav.camera is not None:
+        last = nav.camera.last
+        eclipse = lighting.in_eclipse(nav.sun, truth.t)
+        timing = (1e3 * last.total_s, 1e3 * last.render_s, 1e3 * last.detect_s, 1e3 * last.pnp_s)
+        return np.asarray(meas.true_error, dtype=float), raw_nees, view_b, bool(last.back_lit), bool(eclipse), int(last.keypoints_confident), timing
+    return np.asarray(meas.true_error, dtype=float), raw_nees, view_b, bool(nav.model.backlit), False, -1, (float("nan"),) * 4
 
 
 def shadow_errors(nav: Navigator, truth: TruthState, dcm_bc_true: FloatArray, omega_bc_true: FloatArray) -> tuple[float, FloatArray, float]:
