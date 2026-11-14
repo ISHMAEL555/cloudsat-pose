@@ -1,6 +1,8 @@
 # Phase 7c design note: vision in the loop
 
-**Status: revision 1, for review. No 7c code exists.** 7c replaces the synthetic PnP generator of 7b
+**Status: revision 2, reviewed and approved for implementation.** The review of revision 1 was
+delegated to Claude by the project owner on 2026-11-14 ("You do the review of 7c and start the
+code"); section 11 records the decisions and the findings. 7c replaces the synthetic PnP generator of 7b
 (`gnc/measurement_model.py`) with rendered images through the trained pipeline: Blender (the Phase 2
 scene and renderer) -> YOLOv8n-pose (the frozen Phase 3 weights) -> EPnP + RANSAC + LM with the
 calibrated R (the frozen Phase 4 settings). Everything else is the reviewed 7b baseline (tag
@@ -263,3 +265,25 @@ current:
 3. The 7c start range set from the 200-frame characterization by the rule in section 5.
 4. The seed sets and the cost rule of section 6.1 (about 12 hours of rendering).
 5. The model-against-rendering comparison as a 7c deliverable, with a revised `errors.yaml` for 7d.
+
+## 11. Review of revision 1 (revision 2)
+
+| # | Decision | Reason |
+|---|---|---|
+| 1 | **A**: 7c runs from 30 m; the 100-30 m leg stays on the synthetic model. B (retrain to 110 m) is recorded as the step before 7d if the full approach must run on vision; C is not taken up | 7c's job is to verify the qualified pipeline in the loop. Retraining changes the frozen Phase 3/4 artefacts that Phase 6's result is tied to, which is a larger decision than 7c should take on the way |
+| 2 | **Approved**: Cycles 16 spp, CPU path tracing, GPU OpenImageDenoise, persistent data; GNC-SW-03 as the gate before any closed-loop run | measured equivalence 0.06 grey levels; the check repeats it at the keypoint level |
+| 3 | **Approved**: the start range from the 200-frame characterization by the section 5 rule, never beyond 40 m (the training range) | the rule alone could pick 45 m on a lucky sample; the cap keeps 7c inside the qualified range |
+| 4 | **Approved** with the cost rule of section 6.1 | |
+| 5 | **Approved** | 7d's Monte Carlo needs a measured error model |
+
+Findings folded into the implementation (not changes of design):
+
+- **The rendered frames get a gross/ok label from the truth only for the logs**; the filters never see
+  it. The raw PnP error and its NEES against the reported R are logged every frame, for section 4.
+- **Bursts and faults are off in rendered runs** (real dropouts only), so GNC-FDIR-01's timing is
+  not re-measured in 7c; it was measured in 7b and does not depend on the measurement source.
+- **GPU memory per process is assumed** (1.5 GB); step 2 measures it and sets the parallel count.
+- **Frame storage**: every 10th frame of 20 held-out runs is about 2300 PNGs, about 0.3 GB under
+  `results/` (not committed); only the animation's frames are kept beyond the review.
+- **The lighting draw uses its own random stream** (per seed), so the truth, dispersion and filter draws
+  of a rendered run are the same as those of its paired synthetic run.
