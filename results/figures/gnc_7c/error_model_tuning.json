@@ -1,0 +1,642 @@
+{
+ "tuning_7c_spin0": {
+  "runs": 3,
+  "bands": {
+   "12-15 normal": {
+    "frames": 16286,
+    "boresight_rms": 0.011584541929017641,
+    "boresight_bias": 0.007031429115486478,
+    "lateral_rms": [
+     0.0025201288203652427,
+     0.0013822569489529688
+    ],
+    "attitude_rms_deg": 2.86900922042756,
+    "raw_nees_mean": 3.0117317444276464,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "12-15 back_lit": {
+    "frames": 2127,
+    "boresight_rms": 0.011436133823891977,
+    "boresight_bias": 0.010822548030736444,
+    "lateral_rms": [
+     0.001231126683800682,
+     0.0014396300357712873
+    ],
+    "attitude_rms_deg": 1.7814307204259974,
+    "raw_nees_mean": 0.6372470737651036,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "15-20 normal": {
+    "frames": 2493,
+    "boresight_rms": 0.004532292031623139,
+    "boresight_bias": 0.0023809115990208844,
+    "lateral_rms": [
+     0.0009024864482229635,
+     0.0015084325414878
+    ],
+    "attitude_rms_deg": 1.7034506377970384,
+    "raw_nees_mean": 0.8982350379636254,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "15-20 back_lit": {
+    "frames": 5175,
+    "boresight_rms": 0.006119056466835912,
+    "boresight_bias": -0.00024083391197667105,
+    "lateral_rms": [
+     0.0012160379372644916,
+     0.0009752863835228659
+    ],
+    "attitude_rms_deg": 2.0631911608162725,
+    "raw_nees_mean": 0.45380721153900166,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "20-25 normal": {
+    "frames": 1072,
+    "boresight_rms": 0.005961544001541343,
+    "boresight_bias": -0.004885417683800677,
+    "lateral_rms": [
+     0.0011643046884108306,
+     0.001779892725032442
+    ],
+    "attitude_rms_deg": 2.462619341446239,
+    "raw_nees_mean": 1.4006377238732755,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "20-25 back_lit": {
+    "frames": 2196,
+    "boresight_rms": 0.008761702324004363,
+    "boresight_bias": -0.0001414176182204404,
+    "lateral_rms": [
+     0.0016258707158229241,
+     0.0010252526345960623
+    ],
+    "attitude_rms_deg": 2.6233398942487014,
+    "raw_nees_mean": 1.0309435366750976,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "25-32 normal": {
+    "frames": 4051,
+    "boresight_rms": 0.010311552911368751,
+    "boresight_bias": 0.002365750702344205,
+    "lateral_rms": [
+     0.0013871210487092671,
+     0.0010508375439356812
+    ],
+    "attitude_rms_deg": 4.7815428574451895,
+    "raw_nees_mean": 3.8030939859285287,
+    "failed_share": 0.0,
+    "gross_share": 0.002221673660824488
+   },
+   "25-32 back_lit": {
+    "frames": 4071,
+    "boresight_rms": 0.017024630847247035,
+    "boresight_bias": -0.00039671059192478435,
+    "lateral_rms": [
+     0.0008405496447649416,
+     0.0006781044692771733
+    ],
+    "attitude_rms_deg": 2.4371454664841115,
+    "raw_nees_mean": 1.8112671042459338,
+    "failed_share": 0.0,
+    "gross_share": 0.0004912797838368951
+   }
+  },
+  "time": {
+   "lag1": 0.9491771100868129,
+   "fraction": 0.9777790909105902,
+   "tau_s": 30.0
+  },
+  "orientation_share": {
+   "ax": 0.7374963755977341,
+   "ay": 0.761020185279136,
+   "az": 0.5679664957013512,
+   "x": 0.7179453761571507,
+   "y": 0.6452201327058732,
+   "z": 0.7083058273512851
+  },
+  "orientation_runs": 3,
+  "dropouts": {
+   "runs": 3,
+   "episodes": {
+    "INIT": {
+     "count": 3,
+     "longest_s": 0.5,
+     "over_1.5_s": 0
+    },
+    "APPROACH": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    },
+    "HOLD": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    },
+    "ABORT": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 0,
+    "3.0": 0,
+    "5.0": 0,
+    "10.0": 0
+   }
+  }
+ },
+ "tuning_7c_spin2_r2": {
+  "runs": 3,
+  "bands": {
+   "12-15 normal": {
+    "frames": 14848,
+    "boresight_rms": 0.013409552235214051,
+    "boresight_bias": 0.0013198326493340027,
+    "lateral_rms": [
+     0.0017794143550776032,
+     0.0017673380990527424
+    ],
+    "attitude_rms_deg": 2.589240113580458,
+    "raw_nees_mean": 3.479914403400398,
+    "failed_share": 0.029027478448275863,
+    "gross_share": 0.011098009294582784
+   },
+   "15-20 normal": {
+    "frames": 5892,
+    "boresight_rms": 0.01059506883801356,
+    "boresight_bias": 0.0022453313809077864,
+    "lateral_rms": [
+     0.0013615935968999662,
+     0.001367730639221209
+    ],
+    "attitude_rms_deg": 2.432542526843412,
+    "raw_nees_mean": 2.6730771974472636,
+    "failed_share": 0.0,
+    "gross_share": 0.0006788866259334691
+   },
+   "15-20 back_lit": {
+    "frames": 1417,
+    "boresight_rms": 0.01548721987632248,
+    "boresight_bias": 0.004929485794283334,
+    "lateral_rms": [
+     0.0009858853185872446,
+     0.0013752659507940824
+    ],
+    "attitude_rms_deg": 2.376421860789485,
+    "raw_nees_mean": 1.005093415264383,
+    "failed_share": 0.0,
+    "gross_share": 0.16654904728299225
+   },
+   "20-25 normal": {
+    "frames": 2131,
+    "boresight_rms": 0.01387703074258148,
+    "boresight_bias": 0.007312192951044116,
+    "lateral_rms": [
+     0.001121983487193053,
+     0.0010157253137374218
+    ],
+    "attitude_rms_deg": 2.331039017076239,
+    "raw_nees_mean": 2.3147684344867656,
+    "failed_share": 0.04692632566870014,
+    "gross_share": 0.0
+   },
+   "20-25 back_lit": {
+    "frames": 1067,
+    "boresight_rms": 0.017898767208885582,
+    "boresight_bias": -0.0010324159679101176,
+    "lateral_rms": [
+     0.0010493947670949032,
+     0.0008852855903125101
+    ],
+    "attitude_rms_deg": 2.962326606293765,
+    "raw_nees_mean": 1.2611488650680196,
+    "failed_share": 0.0,
+    "gross_share": 0.0018744142455482662
+   },
+   "25-32 normal": {
+    "frames": 4028,
+    "boresight_rms": 0.012916521008800782,
+    "boresight_bias": -0.0011607472399221344,
+    "lateral_rms": [
+     0.0008867266895971021,
+     0.0008088273143705935
+    ],
+    "attitude_rms_deg": 2.8633073154994,
+    "raw_nees_mean": 4.346936886849499,
+    "failed_share": 0.01638530287984111,
+    "gross_share": 0.0020191822311963654
+   },
+   "25-32 back_lit": {
+    "frames": 4425,
+    "boresight_rms": 0.017073304053329446,
+    "boresight_bias": 0.000893594301838125,
+    "lateral_rms": [
+     0.0009222946670526772,
+     0.0008153212927402314
+    ],
+    "attitude_rms_deg": 2.799266773435096,
+    "raw_nees_mean": 2.0918647930987806,
+    "failed_share": 0.0,
+    "gross_share": 0.04700564971751412
+   }
+  },
+  "time": {
+   "lag1": 0.9571894252138232,
+   "fraction": 0.9793110265409734,
+   "tau_s": 10.963879598662208
+  },
+  "orientation_share": {
+   "ax": 0.10966155341568844,
+   "ay": 0.09413223502360235,
+   "az": 0.07268763125150986,
+   "x": 0.09759499265055276,
+   "y": 0.11380065212821448,
+   "z": 0.03918911231015554
+  },
+  "orientation_runs": 3,
+  "dropouts": {
+   "runs": 3,
+   "episodes": {
+    "INIT": {
+     "count": 10,
+     "longest_s": 0.5,
+     "over_1.5_s": 0
+    },
+    "APPROACH": {
+     "count": 44,
+     "longest_s": 8.4,
+     "over_1.5_s": 5
+    },
+    "HOLD": {
+     "count": 7,
+     "longest_s": 9.3,
+     "over_1.5_s": 1
+    },
+    "ABORT": {
+     "count": 3,
+     "longest_s": 16.0,
+     "over_1.5_s": 2
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 3,
+    "3.0": 2,
+    "5.0": 2,
+    "10.0": 0
+   }
+  }
+ },
+ "tuning_7c_spin2": {
+  "runs": 3,
+  "bands": {
+   "12-15 normal": {
+    "frames": 1390,
+    "boresight_rms": 0.014208260092075091,
+    "boresight_bias": 0.005472658892267801,
+    "lateral_rms": [
+     0.00126793866940173,
+     0.0024739284693931956
+    ],
+    "attitude_rms_deg": 3.521367356655287,
+    "raw_nees_mean": 3.245995593498769,
+    "failed_share": 0.053237410071942444,
+    "gross_share": 0.0
+   },
+   "15-20 normal": {
+    "frames": 977,
+    "boresight_rms": 0.009938957217055065,
+    "boresight_bias": 0.0029344374030299317,
+    "lateral_rms": [
+     0.001519232694226955,
+     0.0012003158263526668
+    ],
+    "attitude_rms_deg": 2.770766140571547,
+    "raw_nees_mean": 1.6145099880929337,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "15-20 back_lit": {
+    "frames": 1417,
+    "boresight_rms": 0.01548721987632248,
+    "boresight_bias": 0.004929485794283334,
+    "lateral_rms": [
+     0.0009858853185872446,
+     0.0013752659507940824
+    ],
+    "attitude_rms_deg": 2.376421860789485,
+    "raw_nees_mean": 1.005093415264383,
+    "failed_share": 0.0,
+    "gross_share": 0.16654904728299225
+   },
+   "20-25 normal": {
+    "frames": 1750,
+    "boresight_rms": 0.012593979766559573,
+    "boresight_bias": 0.0007127315385232672,
+    "lateral_rms": [
+     0.0011070739433228444,
+     0.0008041706264490014
+    ],
+    "attitude_rms_deg": 2.215144598605377,
+    "raw_nees_mean": 2.774981669502581,
+    "failed_share": 0.021714285714285714,
+    "gross_share": 0.04614485981308411
+   },
+   "20-25 back_lit": {
+    "frames": 1067,
+    "boresight_rms": 0.017898767208885582,
+    "boresight_bias": -0.0010324159679101176,
+    "lateral_rms": [
+     0.0010493947670949032,
+     0.0008852855903125101
+    ],
+    "attitude_rms_deg": 2.962326606293765,
+    "raw_nees_mean": 1.2611488650680196,
+    "failed_share": 0.0,
+    "gross_share": 0.0018744142455482662
+   },
+   "25-32 normal": {
+    "frames": 4740,
+    "boresight_rms": 0.013224921407172161,
+    "boresight_bias": -0.0005516627407058716,
+    "lateral_rms": [
+     0.0009012706567385978,
+     0.0008302880715938387
+    ],
+    "attitude_rms_deg": 2.814248262628761,
+    "raw_nees_mean": 4.134480864544889,
+    "failed_share": 0.043459915611814344,
+    "gross_share": 0.00176444640494045
+   },
+   "25-32 back_lit": {
+    "frames": 4425,
+    "boresight_rms": 0.017073304053329446,
+    "boresight_bias": 0.000893594301838125,
+    "lateral_rms": [
+     0.0009222946670526772,
+     0.0008153212927402314
+    ],
+    "attitude_rms_deg": 2.799266773435096,
+    "raw_nees_mean": 2.0918647930987806,
+    "failed_share": 0.0,
+    "gross_share": 0.04700564971751412
+   }
+  },
+  "time": {
+   "lag1": 0.9498658708232128,
+   "fraction": 0.97287350859831,
+   "tau_s": 9.070234113712374
+  },
+  "orientation_share": {
+   "ax": 0.23635673309426372,
+   "ay": 0.13879682886843311,
+   "az": 0.16142019284264117,
+   "x": 0.09671487827520715,
+   "y": 0.14800527389212056,
+   "z": 0.12010602636791878
+  },
+  "orientation_runs": 3,
+  "dropouts": {
+   "runs": 3,
+   "episodes": {
+    "INIT": {
+     "count": 10,
+     "longest_s": 0.5,
+     "over_1.5_s": 0
+    },
+    "APPROACH": {
+     "count": 13,
+     "longest_s": 0.4,
+     "over_1.5_s": 0
+    },
+    "HOLD": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    },
+    "ABORT": {
+     "count": 18,
+     "longest_s": 7.9,
+     "over_1.5_s": 5
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 0,
+    "3.0": 0,
+    "5.0": 0,
+    "10.0": 0
+   }
+  }
+ },
+ "tuning_7c_spin0_synthetic": {
+  "runs": 3,
+  "bands": {
+   "12-15 normal": {
+    "frames": 18234,
+    "boresight_rms": 0.014000737299001585,
+    "boresight_bias": 0.0017481959792418587,
+    "lateral_rms": [
+     0.0019920977885910128,
+     0.0017486360601134882
+    ],
+    "attitude_rms_deg": 2.6432195201921345,
+    "raw_nees_mean": 5.79036513313419,
+    "failed_share": 0.024021059559065482,
+    "gross_share": 0.014834794335805798
+   },
+   "15-20 normal": {
+    "frames": 7595,
+    "boresight_rms": 0.013771093539788306,
+    "boresight_bias": -0.0017517468244052212,
+    "lateral_rms": [
+     0.001402629847754107,
+     0.0013730580653968888
+    ],
+    "attitude_rms_deg": 2.9000096542415887,
+    "raw_nees_mean": 5.390930377863995,
+    "failed_share": 0.022909809084924293,
+    "gross_share": 0.014957552890446032
+   },
+   "20-25 normal": {
+    "frames": 3276,
+    "boresight_rms": 0.01373589280325899,
+    "boresight_bias": -0.003117652012760493,
+    "lateral_rms": [
+     0.0010116616360461282,
+     0.0011188856951942292
+    ],
+    "attitude_rms_deg": 2.8366939879753197,
+    "raw_nees_mean": 5.329644553143055,
+    "failed_share": 0.027167277167277168,
+    "gross_share": 0.01725760903671164
+   },
+   "25-32 normal": {
+    "frames": 7398,
+    "boresight_rms": 0.013634269365813158,
+    "boresight_bias": -0.0028587380244160187,
+    "lateral_rms": [
+     0.0007627797135042117,
+     0.0007834031782507274
+    ],
+    "attitude_rms_deg": 2.7738888746853747,
+    "raw_nees_mean": 5.254236859493989,
+    "failed_share": 0.026899161935658285,
+    "gross_share": 0.013890818169190165
+   }
+  },
+  "time": {
+   "lag1": 0.39485052393560344,
+   "fraction": 0.38975746163208347,
+   "tau_s": 2.093645484949833
+  },
+  "orientation_share": {
+   "ax": 0.02159476812390178,
+   "ay": 0.04628718982713117,
+   "az": 0.05731364767845929,
+   "x": 0.14378329538728749,
+   "y": 0.03281746320374842,
+   "z": 0.07803880048405587
+  },
+  "orientation_runs": 3,
+  "dropouts": {
+   "runs": 3,
+   "episodes": {
+    "INIT": {
+     "count": 208,
+     "longest_s": 2.5,
+     "over_1.5_s": 1
+    },
+    "APPROACH": {
+     "count": 884,
+     "longest_s": 1.1,
+     "over_1.5_s": 0
+    },
+    "HOLD": {
+     "count": 371,
+     "longest_s": 1.0,
+     "over_1.5_s": 0
+    },
+    "ABORT": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 0,
+    "3.0": 0,
+    "5.0": 0,
+    "10.0": 0
+   }
+  }
+ },
+ "tuning_7c_spin2_r2_synthetic": {
+  "runs": 3,
+  "bands": {
+   "12-15 normal": {
+    "frames": 18335,
+    "boresight_rms": 0.01514539882676384,
+    "boresight_bias": 0.00413833355136798,
+    "lateral_rms": [
+     0.001799916729423463,
+     0.0017380777311891004
+    ],
+    "attitude_rms_deg": 2.641496299162193,
+    "raw_nees_mean": 5.998158016184963,
+    "failed_share": 0.023561494409599128,
+    "gross_share": 0.012847008881193096
+   },
+   "15-20 normal": {
+    "frames": 7526,
+    "boresight_rms": 0.014467828096490628,
+    "boresight_bias": 0.000833386937731569,
+    "lateral_rms": [
+     0.0014589490114777664,
+     0.0014337429357339229
+    ],
+    "attitude_rms_deg": 2.7259894330723786,
+    "raw_nees_mean": 5.92306284439519,
+    "failed_share": 0.027238905128886527,
+    "gross_share": 0.014615489687201203
+   },
+   "20-25 normal": {
+    "frames": 3198,
+    "boresight_rms": 0.01484397299191766,
+    "boresight_bias": 0.003678046964385857,
+    "lateral_rms": [
+     0.001148943118560321,
+     0.0011598938561242075
+    ],
+    "attitude_rms_deg": 2.767336739201953,
+    "raw_nees_mean": 5.840161337533906,
+    "failed_share": 0.022201375859912446,
+    "gross_share": 0.015030380556443877
+   },
+   "25-32 normal": {
+    "frames": 7607,
+    "boresight_rms": 0.015461730913687402,
+    "boresight_bias": 0.0035176283945169665,
+    "lateral_rms": [
+     0.0008143199878964043,
+     0.000820635558457995
+    ],
+    "attitude_rms_deg": 2.630245830873914,
+    "raw_nees_mean": 5.952194436995952,
+    "failed_share": 0.024056789798869462,
+    "gross_share": 0.014951508620689655
+   }
+  },
+  "time": {
+   "lag1": 0.4911449919132893,
+   "fraction": 0.4708701211729444,
+   "tau_s": 3.688294314381271
+  },
+  "orientation_share": {
+   "ax": 0.17831693913837798,
+   "ay": 0.14506707499346025,
+   "az": 0.15088782622366492,
+   "x": 0.17197203136138092,
+   "y": 0.14024827452235275,
+   "z": 0.2031034604335988
+  },
+  "orientation_runs": 3,
+  "dropouts": {
+   "runs": 3,
+   "episodes": {
+    "INIT": {
+     "count": 192,
+     "longest_s": 1.0,
+     "over_1.5_s": 0
+    },
+    "APPROACH": {
+     "count": 888,
+     "longest_s": 1.1,
+     "over_1.5_s": 0
+    },
+    "HOLD": {
+     "count": 332,
+     "longest_s": 1.1,
+     "over_1.5_s": 0
+    },
+    "ABORT": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 0,
+    "3.0": 0,
+    "5.0": 0,
+    "10.0": 0
+   }
+  }
+ }
+}

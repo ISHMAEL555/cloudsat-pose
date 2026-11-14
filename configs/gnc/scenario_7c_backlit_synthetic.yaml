@@ -60,3 +60,8 @@ sun:
   beta_deg: 10.0
   theta0_deg: 246.0
   eclipse_margin_s: 120.0
+nav:
+  cw_ekf:
+    q_v_m2_s3: 3.0e-09
+    correlated_fraction: 0.4
+    tau_s: 10.0

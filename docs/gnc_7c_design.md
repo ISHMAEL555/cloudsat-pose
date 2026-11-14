@@ -314,6 +314,18 @@ spin-2 tuning runs are repeated under the new rule (seeds 6003-6005 again); the 
 as the evidence (`results/gnc/tuning_7c_spin2`, rule of 15 frames). The 7a and 7b regressions
 reproduce unchanged (no 15-frame outage without a solution occurs in them).
 
+### 12.1 The coast limit from the reruns (revision 3.1)
+
+The spin-2 tuning seeds rerun under the 10 s rule still lost one run (seed 6004): at 13.7 m, 103 of
+106 frames had only 5 confident keypoints and the dropout lasted 16.0 s. Over the six rendered
+2 deg/s tuning runs (both rules, 42 dropouts), the longest dropouts were 16.0, 8.4, 7.9, 7.4 and
+5.8 s; the static spin-0 runs had none. **Decision (review, delegated):** vision loss after **30 s**
+without an accepted frame (`gnc.yaml: modes.vision_loss_frames: 300`), twice the longest dropout
+seen. Coasting 30 s with velocity known to 2.4 mm/s (the worst 99.7th percentile of the tuning runs)
+drifts 7 cm, against the 6 m between the hold and the keep-out sphere. The rejection rule (15 solved
+frames rejected in a row) is unchanged. Not re-run on the tuning seeds: the held-out runs measure
+the rule, and longer dropouts at other geometries are possible and would show there.
+
 ### 12.2 Bursts of biased solutions and the CW EKF restart (revision 3.2)
 
 Rerun seed 6003 reached HOLD but its navigation failed there: 0.32 m boresight error (2.5% of range)

@@ -41,3 +41,11 @@ then carry on with "In progress".
    re-tuning by replay, tagged commit.
 4. Held-out, back-lit and abort runs from a clean tree; paired synthetic runs.
 5. `docs/gnc_7c_results.md`, figures, frame strip, architecture diagram.
+
+## Automated chain (unattended, scratchpad chain_7c.sh)
+
+- Tuning runs finished (spin 0: 6000-6002; spin 2: 6003-6005 rerun under the split vision-loss rule, the first set kept as evidence); analysis branch merged (rule split abb7432); CW EKF re-tuned on the rendered tuning runs by
+  the 7b rule (`results/figures/gnc_7c/tuning_cw_table.md`), written as a `nav:` override into every 7c
+  scenario; error-model table of the tuning runs in `results/figures/gnc_7c/error_model_tuning.md`.
+  Tagged `phase7c-tuning`. Held-out campaign (6100-6119, 6200-6203, 6300-6303, then synthetic twins)
+  launched from a clean tree; log `results/gnc/heldout_7c.log`.
