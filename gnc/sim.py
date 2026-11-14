@@ -234,7 +234,22 @@ def record(sim: Simulation, nav: NavEstimate, mode: ModeState, command: Thruster
         burn_active=sim.burn.active, burn_remaining=float(np.linalg.norm(sim.burn.remaining)) if sim.burn.active else 0.0,
         events="; ".join(mode.events),
         **nav_columns(sim.nav_diag),
+        **pose_columns(sim, nav),
     )
+
+
+def pose_columns(sim: Simulation, nav: NavEstimate) -> dict[str, Any]:
+    """Return the true relative pose (beta_BC, r_C) and the estimated beta_BC, for overlays on rendered frames."""
+    if sim.navigator is None:
+        return {}
+    dcm_bc, _ = dynamics.relative_pose(sim.truth, sim.dcm_CA)
+    dcm_hc = navigation.dcm_HC(sim.truth, sim.dcm_CA, sim.n)
+    r_c = -dcm_hc.T @ sim.truth.rho_H
+    beta_true = dcm_to_beta(dcm_bc)
+    cols = {f"true_beta_BC_{i}": float(v) for i, v in enumerate(beta_true)}
+    cols.update({f"true_r_C_{a}": float(v) for a, v in zip("xyz", r_c)})
+    cols.update({f"est_beta_BC_{i}": float(v) for i, v in enumerate(nav.beta_BC)})
+    return cols
 
 
 def nav_columns(diag: navigation.NavDiagnostics | None) -> dict[str, Any]:

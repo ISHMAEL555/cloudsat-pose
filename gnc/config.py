@@ -45,7 +45,7 @@ def load_configs(
     """Load and validate the configs of one run; the scenario's `errors:` block overrides errors.yaml."""
     scenario_cfg = load_yaml(Path(scenario))
     errors_cfg = merged(load_yaml(Path(errors)), scenario_cfg.get("errors")) if Path(errors).exists() else None
-    nav_cfg = load_yaml(Path(nav)) if Path(nav).exists() else None
+    nav_cfg = merged(load_yaml(Path(nav)), scenario_cfg.get("nav")) if Path(nav).exists() else None  # 7c: per-scenario filter settings
     perception_cfg = merged(load_yaml(Path(perception)), scenario_cfg.get("perception")) if Path(perception).exists() else None
     configs = Configs(load_yaml(Path(vehicle)), load_yaml(Path(gnc)), scenario_cfg, errors_cfg, nav_cfg, perception_cfg)
     validate(configs)

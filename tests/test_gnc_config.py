@@ -35,3 +35,16 @@ def test_provenance_is_written(tmp_path) -> None:
     assert len(provenance["commit"]) in (7, 40) or provenance["commit"] == "unknown"
     assert provenance["config_sha256"] == config.config_hash(configs)
     assert (tmp_path / "scenario.yaml").exists()
+
+
+def test_a_scenario_can_override_the_navigation_settings(tmp_path) -> None:
+    """7c: the CW EKF re-tuned on rendered seeds applies to the 7c scenarios only."""
+    import yaml
+
+    scenario = config.load_yaml(config.CONFIG_DIR / "scenario_7c_spin2.yaml")
+    scenario["nav"] = {"cw_ekf": {"tau_s": 3.0}}
+    path = tmp_path / "scenario.yaml"
+    path.write_text(yaml.safe_dump(scenario))
+    configs = config.load_configs(path)
+    assert configs.nav["cw_ekf"]["tau_s"] == 3.0
+    assert configs.nav["cw_ekf"]["q_v_m2_s3"] == config.load_configs(config.CONFIG_DIR / "scenario_7c_spin2.yaml").nav["cw_ekf"]["q_v_m2_s3"]
