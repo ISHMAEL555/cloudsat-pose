@@ -175,7 +175,7 @@ def test_a_10_frame_burst_is_rejected_without_an_abort(burst_runs) -> None:
 
 def test_a_15_frame_burst_aborts_on_the_15th_rejected_frame(burst_runs) -> None:
     frame = burst_runs[15]["frame"]
-    assert burst_runs[15]["modes"].abort_reason == "vision loss"
+    assert burst_runs[15]["modes"].abort_reason == "measurement rejection"  # a burst is solved but wrong: rejected
     times = frame["t"].to_numpy()
     first_abort = times[np.flatnonzero(frame["mode"].to_numpy() == "ABORT")[0]]
     first_burst = times[np.flatnonzero(frame["nav_kind"].to_numpy() == "burst")[0]]

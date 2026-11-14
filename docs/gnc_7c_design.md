@@ -1,6 +1,6 @@
 # Phase 7c design note: vision in the loop
 
-**Status: revision 2, reviewed and approved for implementation.** The review of revision 1 was
+**Status: revision 3 (section 12: the vision-loss rule split after the tuning runs), approved for implementation.** The review of revision 1 was
 delegated to Claude by the project owner on 2026-11-14 ("You do the review of 7c and start the
 code"); section 11 records the decisions and the findings. 7c replaces the synthetic PnP generator of 7b
 (`gnc/measurement_model.py`) with rendered images through the trained pipeline: Blender (the Phase 2
@@ -287,3 +287,29 @@ Findings folded into the implementation (not changes of design):
   `results/` (not committed); only the animation's frames are kept beyond the review.
 - **The lighting draw uses its own random stream** (per seed), so the truth, dispersion and filter draws
   of a rendered run are the same as those of its paired synthetic run.
+
+## 12. Finding on the tuning seeds: real dropouts and the vision-loss rule (revision 3)
+
+All three rendered tuning runs at 2 deg/s (seeds 6003-6005) aborted on vision loss during the
+approach, at 28, 22 and 15 m. Each time the tumble brought the target to an attitude where only 5
+keypoints had a confidence above 0.5; the frozen PnP needs 6, so no solution existed for longer than
+the 15 frames (1.5 s) of the 7a rule. In seed 6003 such dropouts lasted up to 7.9 s, and 5.2% of all
+frames had only 5 confident keypoints. The 7b model drew failures independently per frame (2.5%);
+real failures depend on the viewing direction and last as long as the tumble keeps the target there.
+
+**Decision (review, delegated; this changes a rule the owner fixed in 7a, so it is stated here):** the
+15-frame rule is split by cause.
+
+- **Measurement rejection**: 15 solved frames in a row rejected by the MEKF gate abort, as before. This
+  is the fault protection of 7a and 7b (it acts before the MEKF restart at 20 adopts a same-bias
+  fault), and the 7b fault cases keep their outcome.
+- **Vision loss**: frames without a PnP solution are coasted on the dynamics (the CW EKF propagates
+  on the known thrust, the MEKF on the Euler equations); vision loss is declared when no frame has
+  been accepted for 10 s (`gnc.yaml: modes.vision_loss_frames: 100`). At the hold, 10 s of coasting
+  with velocity known to 2 mm/s drifts 2 cm; the longest dropout seen is 7.9 s.
+
+GNC-FDIR-01 (burn within 2 s of the declared loss) is unchanged. The frozen PnP minimum of 6 points and
+the 0.5 confidence gate stay as they are; lowering them would change the Phase 4 calibration. The
+spin-2 tuning runs are repeated under the new rule (seeds 6003-6005 again); the first set is kept
+as the evidence (`results/gnc/tuning_7c_spin2`, rule of 15 frames). The 7a and 7b regressions
+reproduce unchanged (no 15-frame outage without a solution occurs in them).

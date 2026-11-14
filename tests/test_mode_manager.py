@@ -74,14 +74,38 @@ def test_keep_out_breach_aborts_within_one_step_and_is_terminal() -> None:
     assert state.mode == Mode.ABORT
 
 
-def test_vision_loss_counter_aborts_at_the_configured_frames() -> None:
+def nav_frame(t: float, valid: bool, measured: bool) -> NavEstimate:
+    return NavEstimate(t, np.array([0.0, -50.0, 0.0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), None, valid, 0.0, measured)
+
+
+def test_rejected_solutions_abort_at_the_reject_count() -> None:
+    """Solved frames the gate rejects (possible faults) abort after vision_reject_frames, the 7a rule."""
     m = manager()
     acquire(m)
+    for k in range(m.vision_reject_frames - 1):
+        assert mode_manager.update(m, nav_frame(100.0 + 0.1 * (k + 1), False, True), 50.0, False, 0.0).mode == Mode.APPROACH
+    state = mode_manager.update(m, nav_frame(100.0 + 0.1 * m.vision_reject_frames, False, True), 50.0, False, 0.0)
+    assert state.mode == Mode.ABORT and state.abort_reason == "measurement rejection"
+
+
+def test_frames_without_a_solution_are_coasted_until_the_outage_limit() -> None:
+    """7c review: no PnP solution (too few confident keypoints) is coasted; vision loss after vision_loss_frames."""
+    m = manager()
+    acquire(m)
+    assert m.vision_loss_frames > m.vision_reject_frames
     for k in range(m.vision_loss_frames - 1):
-        state = mode_manager.update(m, nav(100.0 + 0.1 * (k + 1), [0, -50, 0], [0, 0, 0], valid=False), 50.0, False, 0.0)
-        assert state.mode == Mode.APPROACH
-    state = mode_manager.update(m, nav(100.0 + 0.1 * m.vision_loss_frames, [0, -50, 0], [0, 0, 0], valid=False), 50.0, False, 0.0)
+        assert mode_manager.update(m, nav_frame(100.0 + 0.1 * (k + 1), False, False), 50.0, False, 0.0).mode == Mode.APPROACH
+    state = mode_manager.update(m, nav_frame(100.0 + 0.1 * m.vision_loss_frames, False, False), 50.0, False, 0.0)
     assert state.mode == Mode.ABORT and state.abort_reason == "vision loss"
+
+
+def test_an_accepted_frame_resets_both_counters() -> None:
+    m = manager()
+    acquire(m)
+    for k in range(m.vision_reject_frames - 1):
+        mode_manager.update(m, nav_frame(100.0 + 0.1 * k, False, True), 50.0, False, 0.0)
+    mode_manager.update(m, nav_frame(102.0, True, True), 50.0, False, 0.0)
+    assert m.rejected_frames == 0 and m.missing_frames == 0
 
 
 def test_scripted_triggers() -> None:

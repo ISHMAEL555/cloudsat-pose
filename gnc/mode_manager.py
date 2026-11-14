@@ -29,7 +29,8 @@ class ModeManager:
     hold_box: float
     hold_speed: float
     dwell: float
-    vision_loss_frames: int
+    vision_loss_frames: int  # no accepted frame for this long: vision loss (7c review: 100 frames, 10 s)
+    vision_reject_frames: int  # this many solved frames in a row rejected by the gate: abort (15, before the MEKF restart at 20)
     calibration_quiet: float
     nav_convergence_sigma_v: float  # INIT -> APPROACH needs sigma_v below this on every axis (inf disables)
     rho_hold: FloatArray
@@ -41,6 +42,7 @@ class ModeManager:
     dwell_start: float | None = None
     hold_entered: float | None = None
     missing_frames: int = 0
+    rejected_frames: int = 0
     thrusters_off_since: float | None = None
     calibrated_at: float | None = None  # when the thrusters had last been off for calibration_quiet (7b quiet window)
     abort_reason: str = ""
@@ -58,6 +60,7 @@ def from_config(gnc: dict[str, Any], scenario: dict[str, Any]) -> ModeManager:
         hold_speed=float(modes["hold_speed_m_s"]),
         dwell=float(modes["dwell_s"]),
         vision_loss_frames=int(modes["vision_loss_frames"]),
+        vision_reject_frames=int(modes.get("vision_reject_frames", modes["vision_loss_frames"])),
         calibration_quiet=float(modes["calibration_quiet_s"]),
         nav_convergence_sigma_v=float(modes.get("nav_convergence_sigma_v_m_s", float("inf"))),
         rho_hold=np.asarray(scenario["hold"]["rho_hold_H_m"], dtype=float),
@@ -109,12 +112,21 @@ def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrust
         manager.thrusters_off_since = nav.t
     if manager.thrusters_off_since is not None and nav.t - manager.thrusters_off_since >= manager.calibration_quiet:
         manager.calibrated_at = nav.t
-    manager.missing_frames = 0 if nav.valid else manager.missing_frames + 1
+    # Frames with no PnP solution are coasted on the dynamics; solved frames the gate rejects are possible
+    # faults (7c review: the two are counted apart).
+    if nav.valid:
+        manager.missing_frames = manager.rejected_frames = 0
+    else:
+        manager.missing_frames += 1
+        if nav.measured:
+            manager.rejected_frames += 1
 
     if manager.mode in (Mode.APPROACH, Mode.HOLD):
         reason = ""
         if truth_distance < manager.keep_out_radius:
             reason = "keep-out breach"
+        elif manager.rejected_frames >= manager.vision_reject_frames:
+            reason = "measurement rejection"
         elif manager.missing_frames >= manager.vision_loss_frames:
             reason = "vision loss"
         elif scripted_trigger(manager, nav):
