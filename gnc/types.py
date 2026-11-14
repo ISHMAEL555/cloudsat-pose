@@ -47,8 +47,9 @@ class NavEstimate:
     beta_BC: FloatArray
     omega_BC: FloatArray
     covariance: FloatArray | None
-    valid: bool
+    valid: bool  # a measurement was accepted on this step
     nis: float
+    measured: bool = True  # a measurement existed on this step (False: no PnP solution, the frame is coasted)
 
 
 @dataclass(frozen=True)

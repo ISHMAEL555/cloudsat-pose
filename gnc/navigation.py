@@ -354,13 +354,13 @@ def assemble(nav: Navigator, truth: TruthState, dcm_hc: FloatArray, meas: measur
             rho = nav.last_raw_rho_H if nav.last_raw_rho_H is not None else nav.planned_rho_H
             v = nav.planned_v_H
         beta_bc = nav.last_raw_beta_BC if nav.last_raw_beta_BC is not None else np.array([1.0, 0.0, 0.0, 0.0])  # no estimate yet
-        return NavEstimate(truth.t, rho.copy(), v.copy(), truth.beta_AN.copy(), truth.omega_AN.copy(), beta_bc, np.zeros(3), None, False, float("nan"))
+        return NavEstimate(truth.t, rho.copy(), v.copy(), truth.beta_AN.copy(), truth.omega_AN.copy(), beta_bc, np.zeros(3), None, False, float("nan"), bool(meas.valid))
     covariance = np.zeros((12, 12))
     covariance[:6, :6] = nav.mekf_state.covariance[:6, :6]
     covariance[6:, 6:] = nav.cw_state.covariance[:6, :6]
     return NavEstimate(
         truth.t, nav.cw_state.rho.copy(), nav.cw_state.v.copy(), truth.beta_AN.copy(), truth.omega_AN.copy(),
-        nav.mekf_state.beta.copy(), nav.mekf_state.omega.copy(), covariance, bool(meas.valid and accepted), float("nan"),
+        nav.mekf_state.beta.copy(), nav.mekf_state.omega.copy(), covariance, bool(meas.valid and accepted), float("nan"), bool(meas.valid),
     )
 
 
