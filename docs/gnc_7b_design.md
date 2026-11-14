@@ -1,6 +1,6 @@
 # Phase 7b design note: the navigation filter in the loop
 
-**Status: revision 2.2, implemented; 7b complete and stopped for the end-of-7b review.** The review of revision 1 was
+**Status: revision 2.2, implemented and reviewed (end-of-7b review at the top of `docs/gnc_7b_results.md`); 7b closed.** The review of revision 1 was
 delegated to Claude by the project owner on 2026-11-13 ("you do the review and finish the work");
 section 10 records the decisions and the review findings, and the changes they made to
 sections 2 to 7 are marked **(rev 2)**. 7b replaces the perfect navigation of 7a

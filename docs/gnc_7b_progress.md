@@ -75,15 +75,16 @@ the last commit on the branch matches the "Done" list below, then carry on with 
   `results/figures/gnc_7b/`, results page `docs/gnc_7b_results.md`, design note rev 2.2
   (section 10.2), CI test list extended.
 
+- End-of-7b review (delegated to Claude, 2026-11-14): D1 Euler MEKF operational (q_omega 6e-7 chosen on
+  tuning seeds by `gnc/tune_7b_mekf.py`), D2 navigation convergence gate in INIT, D3 back-lit R to
+  the filters, D4 NAV-04 partial accepted, D5 fixes accepted. Commit 05aaac2, tag `phase7b-reviewed`,
+  verified on fresh seeds 5000-5049 / 5100-5119 (140 runs): NAV-06 passes (1.0-1.4 mm/s), NAV-02
+  passes, 119 of 120 guided runs reach HOLD; NAV-03 fails by 2-56%. Recorded at the top of
+  `docs/gnc_7b_results.md`.
+
 ## In progress
 
-- Nothing. **7b is complete and stopped for the end-of-7b review** (rule of the design note).
-
-## Next
-
-- The end-of-7b review: decisions 1 to 5 at the end of `docs/gnc_7b_results.md` (Euler MEKF as the
-  operational filter, NAV-06 convergence gate, back-lit R, NAV-04 scope, accepting the two fixes).
-- Then 7c (vision in the loop) on its own branch, design note first.
+- Nothing: **7b is closed.** 7c (vision in the loop) starts on branch `phase7c-gnc-vision`.
 
 ## Earlier plan (kept for the record)
 
