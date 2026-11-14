@@ -12,11 +12,15 @@ then carry on with "In progress".
   0.18 s per frame, image-equivalent to the training renderer), perception against range (pose lost
   beyond about 55 m with the frozen weights), Sun motion and eclipse geometry.
 
+- Review of the note (delegated to Claude, 2026-11-14): revision 2, decisions in section 11
+  (A: from 30 m; renderer approved with GNC-SW-03; start range by rule, capped at 40 m).
+
 ## In progress
 
-- Waiting for the review of the 7c design note. **No 7c code until it is approved.**
+- Step 1: `gnc/lighting.py`, `gnc/perception.py` (renderer, detector, PnP adapter), the
+  characterization and equivalence tool.
 
-## Next (after approval)
+## Next
 
 1. `gnc/lighting.py` with tests; range characterization tool (200 frames per range); render
    equivalence check (GNC-SW-03).
