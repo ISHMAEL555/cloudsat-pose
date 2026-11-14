@@ -1,0 +1,49 @@
+# Fixed-seed regression of Phase 7b (GNC-SW-02): the 2 deg/s scenario shortened to start at 30 m,
+# no dispersion, 150 s of HOLD, seed 1000 (a tuning seed). tests/test_sim_7b.py compares its summary
+# with tests/reference/gnc_7b_reference.json.
+name: 7b_regression
+seed: 1000
+duration_s: 1200.0
+orbit:
+  mu_m3_s2: 398600441800000.0
+  semi_major_axis_m: 7083000.0
+chaser:
+  rho0_H_m:
+  - 0.0
+  - -30.0
+  - 0.0
+  v0_H_m_s:
+  - 0.0
+  - 0.0
+  - 0.0
+  initial_pointing_error_deg: 5.0
+  omega0_AN_rad_s:
+  - 0.0
+  - 0.0
+  - 0.0
+target:
+  spin_deg_s: 2.0
+  inertia_kg_m2:
+  - - 775.188
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 609.712
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 543.559
+  max_principal_alignment: 0.75
+hold:
+  hold_duration_s: 150.0
+  rho_hold_H_m:
+  - 0.0
+  - -13.0
+  - 0.0
+constraints:
+  corridor_half_angle_deg: 10.0
+  keep_out_radius_m: 7.0
+abort_trigger: none
+navigation: filter
+min_on_time: true
+quiet_window: true

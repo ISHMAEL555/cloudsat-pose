@@ -1,6 +1,6 @@
 # Phase 7b design note: the navigation filter in the loop
 
-**Status: revision 2, reviewed and approved for implementation.** The review of revision 1 was
+**Status: revision 2.2, implemented; 7b complete and stopped for the end-of-7b review.** The review of revision 1 was
 delegated to Claude by the project owner on 2026-11-13 ("you do the review and finish the work");
 section 10 records the decisions and the review findings, and the changes they made to
 sections 2 to 7 are marked **(rev 2)**. 7b replaces the perfect navigation of 7a
@@ -516,3 +516,32 @@ fails; nothing else before the end-of-7b review.
   The page reports the pooled figure against the requirement as written, the same by range band,
   and the value at the scripted abort triggers; the fallback design is run at the pooled bound if
   it fails.
+
+### 10.2 After the held-out campaign (rev 2.2)
+
+The held-out campaign ran at the tag `phase7b-tuning` and is reported as measured in
+`docs/gnc_7b_results.md`. It found three defects and one wrong reading of this note, handled as
+follows; the fixes are tagged `phase7b-fixes` and were checked on fresh seeds (4000-4049,
+4100-4119), never on the held-out seeds.
+
+- **Guidance on an infeasible QP (fixed).** The hard speed bound v_lim = 0.15 m/s made the QP
+  primal infeasible when a back-lit velocity estimate exceeded it by more than u_max dt, and
+  `guidance.plan` used the iterate. The speed bound is now soft with the step's L1 slack (as the
+  corridor and keep-out), only a solved QP is used, a failure is retried cold and otherwise the
+  previous plan's next input is held. This changes the 7a guidance; the 7a regression reproduces.
+- **Quiet window margin (fixed).** 10.5 s instead of 10 s (the 10 s calibration needs one step of
+  margin for the mode manager's bookkeeping).
+- **Back-lit gate rejections cause false aborts (not fixed, decision for review).** Section 3.2
+  item 5 decided that the filter sees the nominal R on back-lit frames; with that, the MEKF gate
+  rejects 22% of clean back-lit frames and 15-frame runs of them trigger vision loss. The option
+  `errors.yaml: lighting.report_inflated_r` hands the filter the back-lit R and is demonstrated on
+  fresh seeds; it stays off until the review decides.
+- **GNC-NAV-06 (section 7 item 3 was wrong about the cause).** Section 7 predicted the risk from the
+  orientation field; the measured failure is the CW EKF's convergence in its first 200 s after the
+  start at 100 m. The field sets the value inside 60 m. Proposed for review: a navigation
+  convergence gate in INIT.
+
+Confirmation on fresh seeds (160 runs, `docs/gnc_7b_results.md`): no QP failure with the soft
+speed bound, 19 of 19 HOLD aborts calibrated with the 10.5 s window, and the lighting-aware R
+option takes the forced back-lit set from 12 to 20 of 20 runs reaching HOLD. The end-of-7b review
+decides decisions 1 to 5 of the results page.

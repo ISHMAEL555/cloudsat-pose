@@ -171,12 +171,13 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {}
     groups = {}
-    for name in ("heldout_7b_spin0", "heldout_7b_spin2", "heldout_7b_backlit"):
+    for name in ("heldout_7b_spin0", "heldout_7b_spin2", "heldout_7b_backlit", "confirm_7b_spin2", "confirm_7b_backlit_aware_r"):
         directory = RUNS / name
         if not (directory / "summaries.json").exists():  # only completed sets
             continue
         frames = logs(directory)
-        groups[name.replace("heldout_7b_", "")] = frames
+        if name.startswith("heldout"):
+            groups[name.replace("heldout_7b_", "")] = frames
         report[name] = {"consistency": consistency_figure(frames, f"{name}: ensemble consistency", OUT / f"consistency_{name}.png"),
                         "v_p997_m_s": pooled_p997(frames), "v_p997_by_range_m_s": pooled_by_range(frames), "runs": len(frames)}
         error_figure(frames[0], f"{name}, first seed: position error and pointing", OUT / f"errors_{name}.png")

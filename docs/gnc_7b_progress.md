@@ -69,12 +69,23 @@ the last commit on the branch matches the "Done" list below, then carry on with 
   (3) 10.5 s quiet window, and an option (off) for (2): lighting-aware R. 7a regression unchanged.
   Full suite 434 passed. Tagged `phase7b-fixes`.
 
+- Step 9c: confirmation on fresh seeds (160 runs at 42bfcb1, clean): no QP failure, 19 of 19 HOLD
+  aborts calibrated, lighting-aware R takes back-lit from 12 to 20 of 20 reaching HOLD.
+- Step 10: 7b regression (`scenario_7b_regression.yaml`, `tests/test_sim_7b.py`), figures in
+  `results/figures/gnc_7b/`, results page `docs/gnc_7b_results.md`, design note rev 2.2
+  (section 10.2), CI test list extended.
+
 ## In progress
 
-- Step 9c: confirmation on fresh seeds 4000-4049 / 4100-4119 with the fixes (spin 0, spin 2,
-  back-lit, back-lit with the aware-R option, HOLD abort); then figures, rows, results page.
+- Nothing. **7b is complete and stopped for the end-of-7b review** (rule of the design note).
 
 ## Next
 
-10. Held-out runs 2000-2049, forced back-lit 3000-3019, f_o sweep, fault scenarios, results page,
+- The end-of-7b review: decisions 1 to 5 at the end of `docs/gnc_7b_results.md` (Euler MEKF as the
+  operational filter, NAV-06 convergence gate, back-lit R, NAV-04 scope, accepting the two fixes).
+- Then 7c (vision in the loop) on its own branch, design note first.
+
+## Earlier plan (kept for the record)
+
+1. Held-out runs 2000-2049, forced back-lit 3000-3019, f_o sweep, fault scenarios, results page,
    7a comparison, architecture diagram.

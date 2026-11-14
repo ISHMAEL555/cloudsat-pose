@@ -1,0 +1,23 @@
+{
+ "final_mode": "HOLD",
+ "hold_entered_s": 811.7999999994067,
+ "approach_entered_s": 31.100000000002062,
+ "min_distance_m": 12.940106198491316,
+ "corridor_violations": 0,
+ "keep_out_violations": 0,
+ "hold_error_steady_max_m": 0.02981331241082758,
+ "hold_speed_steady_max_m_s": 0.0008874035128660972,
+ "pointing_error_max_deg": 0.23179968553441052,
+ "dv_total_m_s": 0.3172797886778562,
+ "dv_trans_m_s": 0.301957290176484,
+ "nav_att_rms_steady_deg": 1.4180417863949044,
+ "nav_omega_rms_steady_deg_s": 0.3779620883213,
+ "nav_shadow_omega_rms_steady_deg_s": 0.05349394711720259,
+ "nav_nees_trans_mean": 4.4074435525157725,
+ "nav_nees_pose_mean": 6.072274918253485,
+ "nav_gross_rejected": 179,
+ "nav_gross_injected": 179,
+ "nav_restarts": 0,
+ "mpc_fallbacks": 0,
+ "burn_calibrated": false
+}
