@@ -35,12 +35,14 @@ GRID = {
 NEES_BAND = (4.5, 8.0)
 COLUMNS = ["t", "mode", "x", "y", "z", "vx", "vy", "vz", "nav_started", "nav_initialised"] + [
     f"{n}_{a}" for n in ("z_H", "u_H", "b_H") for a in "xyz"] + [f"r_H_{c}" for c in ("xx", "yy", "zz", "xy", "xz", "yz")]
+RESTART_COLUMNS = [f"restart_rho_H_{a}" for a in "xyz"]
 
 
 def load_run(path: Path) -> dict[str, np.ndarray]:
     """Read the columns the replay needs from one run's log."""
-    frame = pl.read_parquet(path / "log.parquet", columns=COLUMNS)
-    return {c: frame[c].to_numpy() for c in COLUMNS}
+    frame = pl.read_parquet(path / "log.parquet")
+    columns = COLUMNS + [c for c in RESTART_COLUMNS if c in frame.columns]
+    return {c: frame[c].to_numpy() for c in columns}
 
 
 def r_matrix(run: dict[str, np.ndarray], i: int) -> np.ndarray:
@@ -76,7 +78,10 @@ def replay(
                 if offered:
                     in_a_row = 0 if result.accepted else in_a_row + 1
                     if in_a_row >= restart_after:
-                        state = cw_ekf.initialise(z, state.v.copy(), r_matrix(run, i), fraction, sigma_v0, sigma_bias, b)
+                        # The closed loop restarts from the MEKF's position (logged); older logs from the frame.
+                        restart = np.array([run[c][i] for c in RESTART_COLUMNS]) if RESTART_COLUMNS[0] in run else np.full(3, np.nan)
+                        start = restart if np.all(np.isfinite(restart)) else z
+                        state = cw_ekf.initialise(start, state.v.copy(), r_matrix(run, i), fraction, sigma_v0, sigma_bias, b)
                         in_a_row, restarts = 0, restarts + 1
         if state is not None:
             truth = np.array([run["x"][i], run["y"][i], run["z"][i], run["vx"][i], run["vy"][i], run["vz"][i]])
