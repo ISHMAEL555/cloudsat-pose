@@ -1,6 +1,6 @@
 # Phase 7c design note: vision in the loop
 
-**Status: revision 3 (section 12: the vision-loss rule split after the tuning runs), approved for implementation.** The review of revision 1 was
+**Status: revision 3.2 (section 12: changes found on the tuning seeds), approved for implementation.** The review of revision 1 was
 delegated to Claude by the project owner on 2026-11-14 ("You do the review of 7c and start the
 code"); section 11 records the decisions and the findings. 7c replaces the synthetic PnP generator of 7b
 (`gnc/measurement_model.py`) with rendered images through the trained pipeline: Blender (the Phase 2
@@ -313,3 +313,21 @@ the 0.5 confidence gate stay as they are; lowering them would change the Phase 4
 spin-2 tuning runs are repeated under the new rule (seeds 6003-6005 again); the first set is kept
 as the evidence (`results/gnc/tuning_7c_spin2`, rule of 15 frames). The 7a and 7b regressions
 reproduce unchanged (no 15-frame outage without a solution occurs in them).
+
+### 12.2 Bursts of biased solutions and the CW EKF restart (revision 3.2)
+
+Rerun seed 6003 reached HOLD but its navigation failed there: 0.32 m boresight error (2.5% of range)
+and 75 mm/s along-track velocity error (99.7%). Cause: bursts of rendered PnP solutions with range
+errors of 5-16% (median 8.5%) and normal attitude errors, lasting a few seconds, with 8-9 confident
+keypoints and a reported R far too small for them (raw NEES median 26). The MEKF accepted 160 of 163
+of these frames: a sustained error is what its Gauss-Markov error state is built to absorb, so the
+innovation stays small (the Phase 5 known limit "a fault with the same error for more than 2 s gets
+adopted", now produced by the pipeline itself). The CW EKF rejected them, and its lock-out guard
+(7b tuning) then restarted it from one frame of the burst, 1.4 m off, which caused the velocity
+error and a drift of the hold.
+
+**Decision (review, delegated):** the lock-out guard restarts the CW EKF from the MEKF's position
+estimate, which excludes the error state that absorbs the bias, not from a frame. The restart point
+is logged so the replay stays exact. Detecting the bursts themselves (a dynamics-consistency check or
+a second hypothesis) is fault detection and goes to 7d; 7c measures how often they occur and what
+they cost. Not re-run on the tuning seeds (the held-out runs measure it).

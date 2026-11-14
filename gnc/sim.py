@@ -270,7 +270,7 @@ def nav_columns(diag: navigation.NavDiagnostics | None) -> dict[str, Any]:
             cols[f"{name}_{axis}"] = float(value)
     for name, values in (("omega_err", np.rad2deg(diag.omega_BN_error_rad_s)), ("rho_err_H", diag.rho_error_H), ("rho_err_C", diag.rho_error_C),
                          ("v_err_H", diag.v_error_H), ("v_err_C", diag.v_error_C), ("sig_rho_H", diag.sigma_rho_H), ("sig_v_H", diag.sigma_v_H),
-                         ("z_H", diag.z_H), ("u_H", diag.u_H), ("b_H", diag.b_H), ("shadow_omega_err", np.rad2deg(diag.shadow_omega_BN_error_rad_s)), ("view_B", diag.view_B)):
+                         ("z_H", diag.z_H), ("u_H", diag.u_H), ("b_H", diag.b_H), ("restart_rho_H", diag.restart_rho_H), ("shadow_omega_err", np.rad2deg(diag.shadow_omega_BN_error_rad_s)), ("view_B", diag.view_B)):
         for axis, value in zip("xyz", values):
             cols[f"{name}_{axis}"] = float(value)
     for name, value in zip(("xx", "yy", "zz", "xy", "xz", "yz"), diag.r_H):

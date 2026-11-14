@@ -69,6 +69,7 @@ class NavDiagnostics:
     eclipse: bool = False
     keypoints_confident: int = -1  # rendered frames: keypoints with confidence > 0.5 (-1 for synthetic)
     perception_ms: tuple[float, float, float, float] = (float("nan"),) * 4  # rendered: total, render, YOLO, PnP
+    restart_rho_H: FloatArray = field(default_factory=lambda: np.full(3, np.nan))  # where a CW lock-out restart put rho (7c 12.2)
 
 
 @dataclass
@@ -325,9 +326,12 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
         if z is not None:
             nav.cw_rejections_in_a_row = 0 if cw_accepted else nav.cw_rejections_in_a_row + 1
             if nav.cw_rejections_in_a_row >= nav.cw_restart_after:
-                # Lock-out guard: frames the MEKF trusts keep failing the CW gate, so the CW EKF's own state
-                # is wrong. Restart it from this frame, keeping its velocity with the initial uncertainty.
-                nav.cw_state = cw_ekf.initialise(z, nav.cw_state.v.copy(), r_h, nav.fraction_cw, nav.sigma_v0_cw, nav.sigma_bias, b)
+                # Lock-out guard: frames the MEKF trusts keep failing the CW gate. Restart from the MEKF's
+                # position, not from one frame (7c note 12.2): the MEKF carries a sustained bias in its
+                # Gauss-Markov error state, while a single frame of a biased burst was 1.4 m off.
+                restart_rho = -dcm_hc @ nav.mekf_state.r
+                nav.cw_state = cw_ekf.initialise(restart_rho, nav.cw_state.v.copy(), r_h, nav.fraction_cw, nav.sigma_v0_cw, nav.sigma_bias, b)
+                nav.replay["restart_rho_H"] = restart_rho
                 nav.cw_rejections_in_a_row = 0
                 count(nav, "cw_restarts")
         if measured and nav.rejections.record(accepted):
@@ -413,6 +417,7 @@ def diagnostics(
         rho_err_h, dcm_hc.T @ rho_err_h, v_err_h, dcm_hc.T @ v_err_h, sigma_rho, sigma_v, initialised, restarted, meas.keypoints_in_frame,
         bool(replay.get("started", False)), replay.get("z_H", np.full(3, np.nan)), r_h6, replay.get("u_H", np.full(3, np.nan)),
         replay.get("b_H", np.full(3, np.nan)), *shadow, *frame,
+        restart_rho_H=np.asarray(replay.get("restart_rho_H", np.full(3, np.nan)), dtype=float),
     )
 
 
