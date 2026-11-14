@@ -1,6 +1,7 @@
 """Tests for the mode manager."""
 
 import numpy as np
+import pytest
 
 from gnc import config, mode_manager
 from gnc.types import Mode, NavEstimate
@@ -113,3 +114,31 @@ def test_no_calibration_when_the_thrusters_never_rest_long_enough() -> None:
     for k in range(100):
         mode_manager.update(m, nav(0.5 * k, [0, -50, 0], [0, 0, 0]), 50.0, k % 18 == 17, 0.0)  # fire every 9 s
     assert not mode_manager.calibration_available(m, 50.0)
+
+
+def test_init_waits_for_the_navigation_to_converge() -> None:
+    """7b review D2: with a covariance, APPROACH needs sigma_v <= the bound on every axis as well as the pointing."""
+    m = manager()
+    m.nav_convergence_sigma_v = 5e-3 / 3.0
+
+    def nav_with(t: float, sigma_v: float) -> NavEstimate:
+        covariance = np.eye(12) * 1e-4
+        covariance[9:12, 9:12] = np.eye(3) * sigma_v**2
+        return NavEstimate(t, np.array([0.0, -100.0, 0.0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), covariance, True, float("nan"))
+
+    for k in range(300):  # pointing acquired throughout, velocity sigma too large
+        state = mode_manager.update(m, nav_with(0.1 * k, 3e-3), 100.0, False, 0.0)
+    assert state.mode == Mode.INIT
+    for k in range(300, 420):  # converged: the acquisition dwell then runs
+        state = mode_manager.update(m, nav_with(0.1 * k, 1e-3), 100.0, False, 0.0)
+    assert state.mode == Mode.APPROACH
+    assert m.mode_entered == pytest.approx(30.0 + m.acquisition_dwell, abs=0.11)
+
+
+def test_the_pre_start_fallback_does_not_count_as_converged() -> None:
+    m = manager()
+    m.nav_convergence_sigma_v = 5e-3 / 3.0
+    fallback = NavEstimate(0.0, np.array([0.0, -100.0, 0.0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), None, False, float("nan"))
+    assert not mode_manager.navigation_converged(m, fallback)
+    perfect = NavEstimate(0.0, np.array([0.0, -100.0, 0.0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), None, True, float("nan"))
+    assert mode_manager.navigation_converged(m, perfect)  # 7a: no covariance, valid

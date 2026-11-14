@@ -59,7 +59,7 @@ class NavDiagnostics:
     r_H: FloatArray = field(default_factory=lambda: np.full(6, np.nan))  # its R_H: xx, yy, zz, xy, xz, yz
     u_H: FloatArray = field(default_factory=lambda: np.full(3, np.nan))  # the known acceleration used
     b_H: FloatArray = field(default_factory=lambda: np.full(3, np.nan))  # the range-bias column
-    shadow_attitude_error_rad: float = float("nan")  # the Euler-propagation shadow MEKF (decision 7)
+    shadow_attitude_error_rad: float = float("nan")  # the shadow MEKF: the other propagation model on the same frames
     shadow_omega_BN_error_rad_s: FloatArray = field(default_factory=lambda: np.full(3, np.nan))
     shadow_nees_pose: float = float("nan")
 
@@ -94,8 +94,10 @@ class Navigator:
     planned_rho_H: FloatArray
     planned_v_H: FloatArray
     mekf_state: mekf_gm.GmState | None = None
-    shadow_inertia: FloatArray | None = None  # set when the Euler-propagation shadow runs
-    shadow_q_omega: float = 0.0
+    euler_inertia: FloatArray | None = None  # the Euler model's inertia (scenario inertia with the assumed CAD error)
+    euler_q_omega: float = 0.0
+    operational_euler: bool = False  # 7b review D1: the Euler-propagation MEKF is the operational filter
+    shadow_enabled: bool = False  # run the other propagation model beside it, for comparison
     shadow_state: mekf_gm.GmState | None = None
     omega_cn_prev: FloatArray | None = None
     cw_rejections_in_a_row: int = 0
@@ -152,18 +154,38 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator) ->
         cw_restart_after=int(cw["restart_after_rejections"]),
         planned_rho_H=np.asarray(scenario["chaser"]["rho0_H_m"], dtype=float),
         planned_v_H=np.asarray(scenario["chaser"]["v0_H_m_s"], dtype=float),
-        **shadow_settings(nav, scenario),
+        **mekf_variants(nav, scenario),
     )
 
 
-def shadow_settings(nav: dict[str, Any], scenario: dict[str, Any]) -> dict[str, Any]:
-    """Return the Euler shadow's model inertia (the scenario's, with the assumed CAD error) and q_omega, if enabled."""
-    euler = nav["mekf"].get("euler") or {}
-    if not euler.get("shadow", False):
+def mekf_variants(nav: dict[str, Any], scenario: dict[str, Any]) -> dict[str, Any]:
+    """Return which propagation model is operational, whether the other runs as a shadow, and the Euler
+    model's inertia (the scenario's with the assumed CAD error) and q_omega."""
+    mekf_cfg = nav["mekf"]
+    propagation = mekf_cfg.get("propagation", "constant_omega")
+    if propagation not in ("constant_omega", "euler"):
+        raise ValueError(f"nav.yaml mekf.propagation must be constant_omega or euler, not {propagation}")
+    shadow = bool(mekf_cfg.get("shadow", False))
+    if propagation == "constant_omega" and not shadow:
         return {}
+    euler = mekf_cfg["euler"]
     inertia = np.asarray(scenario["target"]["inertia_kg_m2"], dtype=float)
     scale = np.sqrt(np.asarray(euler["inertia_scale"], dtype=float))
-    return {"shadow_inertia": inertia * np.outer(scale, scale), "shadow_q_omega": float(euler["q_omega_rad2_s3"])}
+    return {
+        "euler_inertia": inertia * np.outer(scale, scale),
+        "euler_q_omega": float(euler["q_omega_rad2_s3"]),
+        "operational_euler": propagation == "euler",
+        "shadow_enabled": shadow,
+    }
+
+
+def variant(nav: Navigator, use_euler: bool, truth: TruthState) -> tuple[float, tuple[FloatArray, FloatArray, FloatArray] | None]:
+    """Return (q_omega, euler argument of mekf_gm.filter_step) for one propagation model."""
+    if not use_euler:
+        return nav.q_omega, None
+    omega_cn = nav.dcm_CA @ truth.omega_AN
+    start = nav.omega_cn_prev if nav.omega_cn_prev is not None else omega_cn
+    return nav.euler_q_omega, (nav.euler_inertia, start, omega_cn)
 
 
 def perfect(truth: TruthState, dcm_CA: FloatArray) -> NavEstimate:
@@ -200,7 +222,7 @@ def count(nav: Navigator, key: str) -> None:
 def start_filters(nav: Navigator, meas: measurement_model.PnpMeasurement, dcm_hc: FloatArray, v_h: FloatArray) -> None:
     """Initialise both filters from an accepted start-up frame."""
     nav.mekf_state = mekf_gm.initialise(meas.beta_BC, meas.r_C, meas.covariance, nav.fraction_mekf, nav.sigma_omega0, nav.sigma_v0_mekf)
-    if nav.shadow_inertia is not None:
+    if nav.shadow_enabled:
         nav.shadow_state = mekf_gm.initialise(meas.beta_BC, meas.r_C, meas.covariance, nav.fraction_mekf, nav.sigma_omega0, nav.sigma_v0_mekf)
     r_h = dcm_hc @ meas.covariance[3:, 3:] @ dcm_hc.T
     rho = -dcm_hc @ meas.r_C
@@ -245,16 +267,16 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
     else:
         a_c = camera_frame_acceleration(nav, truth, force_A, torque_A)
         r_now = meas.covariance if meas.valid else nav.last_r
+        q_omega, euler = variant(nav, nav.operational_euler, truth)
         result = mekf_gm.filter_step(
-            nav.mekf_state, nav.dt, nav.q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
-            meas.beta_BC, meas.r_C, nav.gate_mekf, acceleration=a_c,
+            nav.mekf_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
+            meas.beta_BC, meas.r_C, nav.gate_mekf, acceleration=a_c, euler=euler,
         )
         nav.mekf_state, _, _, nis_mekf, measured, accepted = result
         if nav.shadow_state is not None:
-            omega_cn = nav.dcm_CA @ truth.omega_AN
-            euler = (nav.shadow_inertia, nav.omega_cn_prev if nav.omega_cn_prev is not None else omega_cn, omega_cn)
+            q_omega, euler = variant(nav, not nav.operational_euler, truth)
             nav.shadow_state = mekf_gm.filter_step(
-                nav.shadow_state, nav.dt, nav.shadow_q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
+                nav.shadow_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
                 meas.beta_BC, meas.r_C, nav.gate_mekf, acceleration=a_c, euler=euler,
             )[0]
         if meas.valid:
@@ -364,7 +386,7 @@ def diagnostics(
 
 
 def shadow_errors(nav: Navigator, truth: TruthState, dcm_bc_true: FloatArray, omega_bc_true: FloatArray) -> tuple[float, FloatArray, float]:
-    """Return the Euler shadow's attitude error, omega_BN error and 6-dof pose NEES."""
+    """Return the shadow MEKF's attitude error, omega_BN error and 6-dof pose NEES."""
     state = nav.shadow_state
     dalpha = mekf.attitude_error(dcm_to_beta(dcm_bc_true), state.beta)
     pose_err = np.concatenate((dalpha, omega_bc_true - state.omega))

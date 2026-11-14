@@ -159,9 +159,10 @@ def test_gross_frames_are_gross_and_carry_the_nominal_r() -> None:
     assert out.covariance == pytest.approx(nominal)
 
 
-def test_backlit_draws_larger_errors_but_reports_the_nominal_r() -> None:
+def test_backlit_draws_larger_errors_and_without_the_option_reports_the_nominal_r() -> None:
+    """The rev 2 behaviour (report_inflated_r false); the 7b review made the back-lit R the default."""
     normal = model(10, **clean())
-    backlit = model(10, **merged(clean(), {"lighting": {"force_backlit": True}}))
+    backlit = model(10, **merged(clean(), {"lighting": {"force_backlit": True, "report_inflated_r": False}}))
     assert backlit.backlit and not normal.backlit
     beta, r = random_beta(np.random.default_rng(8)), np.array([0.0, 0.0, 20.0])
     e_normal = np.array([mm.generate(normal, i * DT, beta, r).true_error for i in range(10000)])
