@@ -27,7 +27,7 @@ def synthetic_run(seed: int, f_o: float, frames: int = 6000) -> pl.DataFrame:
     for i in range(frames):
         out = mm.generate(model, i * 0.1, betas[i], r_c)
         view = -beta_to_dcm(betas[i]) @ r_c / 13.0
-        rows.append({"t": i * 0.1, "range_m": 13.0, "nav_kind": out.kind, "back_lit": False, "raw_nees": 6.0,
+        rows.append({"t": i * 0.1, "mode": "HOLD", "range_m": 13.0, "nav_kind": out.kind, "nav_accepted": out.kind == "ok", "back_lit": False, "raw_nees": 6.0,
                      **{f"meas_err_{a}": float(v) for a, v in zip(("ax", "ay", "az", "x", "y", "z"), out.true_error)},
                      **{f"view_B_{a}": float(v) for a, v in zip("xyz", view)}})
     return pl.DataFrame(rows)
@@ -57,3 +57,14 @@ def test_band_fractions_match_the_generator(runs) -> None:
     band = em.summarise(runs[0.0])["bands"]["12-15 normal"]
     assert band["boresight_rms"] == pytest.approx(0.014, abs=0.003)
     assert band["failed_share"] == 0.0 and band["gross_share"] == 0.0
+
+
+def test_dropout_episodes_and_thresholds() -> None:
+    kinds = np.array(["ok"] * 5 + ["failed"] * 20 + ["ok"] * 5 + ["failed"] * 40)
+    modes = np.array(["INIT"] * 30 + ["APPROACH"] * 40)
+    accepted = kinds == "ok"
+    assert em.episodes(kinds, modes, accepted) == [(20, "INIT"), (40, "APPROACH")]
+    frame = pl.DataFrame({"nav_kind": kinds, "mode": modes, "nav_accepted": accepted})
+    summary = em.dropout_summary([frame])
+    assert summary["episodes"]["APPROACH"]["longest_s"] == pytest.approx(4.0)
+    assert summary["runs_aborted_by_threshold_s"] == {"1.5": 1, "3.0": 1, "5.0": 0, "10.0": 0}

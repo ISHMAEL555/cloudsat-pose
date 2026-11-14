@@ -31,7 +31,7 @@ FloatArray = NDArray[np.float64]
 DT = 0.1
 BANDS_M = ((12.0, 15.0), (15.0, 20.0), (20.0, 25.0), (25.0, 32.0))
 MAX_LAG = 30
-COLUMNS = ["t", "range_m", "nav_kind", "back_lit", "raw_nees"] + [f"meas_err_{a}" for a in ("ax", "ay", "az", "x", "y", "z")] + [f"view_B_{a}" for a in "xyz"]
+COLUMNS = ["t", "mode", "range_m", "nav_kind", "nav_accepted", "back_lit", "raw_nees"] + [f"meas_err_{a}" for a in ("ax", "ay", "az", "x", "y", "z")] + [f"view_B_{a}" for a in "xyz"]
 
 
 def load(run_dir: Path) -> pl.DataFrame:
@@ -122,7 +122,45 @@ def summarise(frames: list[pl.DataFrame]) -> dict[str, Any]:
             shares[a].append(orientation_share(values, views))
     out["orientation_share"] = {a: (float(np.nanmean(v)) if v else float("nan")) for a, v in shares.items()}
     out["orientation_runs"] = len(shares["z"])
+    out["dropouts"] = dropout_summary(frames)
     return out
+
+
+THRESHOLDS_S = (1.5, 3.0, 5.0, 10.0)
+
+
+def episodes(kinds: NDArray[np.str_], modes: NDArray[np.str_], accepted: NDArray[np.bool_]) -> list[tuple[int, str]]:
+    """Return (length in frames, mode at its end) of every run of frames without an accepted measurement."""
+    out, start = [], None
+    bad = ~accepted
+    for i, b in enumerate(bad):
+        if b and start is None:
+            start = i
+        if (not b or i == len(bad) - 1) and start is not None:
+            end = i if not b else i + 1
+            out.append((end - start, str(modes[end - 1])))
+            start = None
+    return out
+
+
+def dropout_summary(frames: list[pl.DataFrame]) -> dict[str, Any]:
+    """Dropouts (no accepted frame) by mode, and how many runs each vision-loss threshold would have
+    aborted; only APPROACH and HOLD count, as in the mode manager."""
+    lengths = {"INIT": [], "APPROACH": [], "HOLD": [], "ABORT": []}
+    would_abort = {t: 0 for t in THRESHOLDS_S}
+    for f in frames:
+        eps = episodes(f["nav_kind"].to_numpy(), f["mode"].to_numpy(), f["nav_accepted"].to_numpy().astype(bool))
+        for length, mode in eps:
+            lengths.setdefault(mode, []).append(length)
+        guided = [length for length, mode in eps if mode in ("APPROACH", "HOLD")]
+        for t in THRESHOLDS_S:
+            if any(length * DT >= t for length in guided):
+                would_abort[t] += 1
+    return {
+        "runs": len(frames),
+        "episodes": {m: {"count": len(v), "longest_s": DT * max(v) if v else 0.0, "over_1.5_s": sum(1 for x in v if x * DT >= 1.5)} for m, v in lengths.items()},
+        "runs_aborted_by_threshold_s": {str(t): n for t, n in would_abort.items()},
+    }
 
 
 def model_values(errors: dict[str, Any]) -> dict[str, Any]:
