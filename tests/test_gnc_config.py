@@ -47,4 +47,4 @@ def test_a_scenario_can_override_the_navigation_settings(tmp_path) -> None:
     path.write_text(yaml.safe_dump(scenario))
     configs = config.load_configs(path)
     assert configs.nav["cw_ekf"]["tau_s"] == 3.0
-    assert configs.nav["cw_ekf"]["q_v_m2_s3"] == config.load_configs(config.CONFIG_DIR / "scenario_7c_spin2.yaml").nav["cw_ekf"]["q_v_m2_s3"]
+    assert configs.nav["cw_ekf"]["q_v_m2_s3"] == config.load_yaml(config.CONFIG_DIR / "nav.yaml")["cw_ekf"]["q_v_m2_s3"]  # keys not overridden keep nav.yaml

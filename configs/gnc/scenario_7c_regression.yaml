@@ -57,3 +57,8 @@ perception:
     threads: 0
   frames:
     keep_every: 0
+nav:
+  cw_ekf:
+    q_v_m2_s3: 3.0e-09
+    correlated_fraction: 0.4
+    tau_s: 10.0
