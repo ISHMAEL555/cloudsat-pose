@@ -7,7 +7,7 @@ control step; the run directory holds the configs, seed, git state, log and summ
 
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,8 @@ import polars as pl
 from numpy.typing import NDArray
 
 from gnc import abort, allocation, control, dynamics, fdir, guidance, measurement_model, mode_manager, navigation, pointing, pulses, sensors
+from gnc import fdir_nav
+from gnc import summary as run_summary
 from gnc.config import Configs, mean_motion, write_provenance
 from gnc.cw import hill_dcm
 from gnc.types import GuidanceCommand, Mode, ModeState, NavEstimate, ThrusterCommand, TruthState, Wrench, zero_wrench
@@ -102,6 +104,8 @@ class Simulation:
     accel_dv_prev: FloatArray = field(default_factory=lambda: np.zeros(3))
     nav_diag: navigation.NavDiagnostics | None = None
     abort_info: dict[str, Any] = field(default_factory=dict)  # velocity errors at the trigger and after the burn
+    thruster_fault: dict[str, Any] | None = None  # 7d: the scenario's injected fault {index, kind, start_s}
+    thruster_monitor: fdir.ThrusterMonitor | None = None  # 7d: FDIR thruster isolation (scenario fdir_thrusters: true)
 
 
 def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = None) -> Simulation:
@@ -139,7 +143,53 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
         navigator=navigator,
         pulser=pulses.from_config(vehicle, 1.0 / configs.gnc["rates"]["control_hz"]) if configs.scenario.get("min_on_time", False) else None,
     )
+    sim.thruster_fault = configs.scenario.get("thruster_fault")
+    if configs.scenario.get("fdir_thrusters", False):
+        settings = configs.gnc["fdir"]["thrusters"]
+        sigma = np.r_[np.full(3, float(settings["sigma_force_n"])), np.full(3, float(settings["sigma_torque_nm"]))]
+        sim.thruster_monitor = fdir.ThrusterMonitor(sim.allocator.b_matrix, sim.allocator.f_max, sigma, int(settings["window_steps"]), float(settings["detect_sigmas"]))
     return sim
+
+
+def delivered(sim: Simulation, command: ThrusterCommand, dt: float) -> ThrusterCommand:
+    """Return what the thrusters really deliver: the command, or with the scenario's thruster fault (7d)."""
+    fault = sim.thruster_fault
+    if fault is None or sim.truth.t < float(fault["start_s"]):
+        return command
+    thrust = command.thrust_n.copy()
+    valve_closed = sim.thruster_monitor is not None and sim.thruster_monitor.fault is not None and sim.thruster_monitor.fault.index == int(fault["index"])
+    thrust[int(fault["index"])] = sim.allocator.f_max if fault["kind"] == "stuck_on" and not valve_closed else 0.0
+    achieved = sim.allocator.b_matrix @ thrust
+    return ThrusterCommand(command.t, thrust, thrust / sim.allocator.f_max * dt, Wrench(command.t, achieved[:3], achieved[3:]), command.residual)
+
+
+def monitor_thrusters(sim: Simulation, command: ThrusterCommand, omega_start: FloatArray, dt: float) -> None:
+    """Run the 7d thruster monitor on the step just finished; on isolation close the thruster's valve and reconfigure."""
+    if sim.thruster_monitor is None:
+        return
+    specific_force = (sim.accel.delta_v - sim.accel_dv_prev) / dt
+    inertia = sim.bodies.chaser_inertia
+    measured = fdir.measured_wrench(sim.bodies.chaser_mass, inertia, specific_force, omega_start, sim.truth.omega_AN, dt)
+    commanded = np.r_[command.achieved.force_A, command.achieved.torque_A]
+    fault = fdir.monitor_step(sim.thruster_monitor, sim.truth.t, measured, commanded, command.thrust_n)
+    if fault is None:
+        return
+    # Recovery (7d note 4.5, revision 3): the thruster's latch valve is closed, so a stuck-on thruster stops
+    # too, and the allocator works with the other eleven; no abort is needed for a single thruster fault.
+    sim.allocator = allocation.with_fault(sim.allocator, fault.index, 0.0)
+    sim.abort_info.update(thruster_fault_detected_s=sim.thruster_monitor.detected_t, thruster_fault_isolated_s=sim.thruster_monitor.isolated_t,
+                          thruster_fault_index=fault.index, thruster_fault_kind=fault.kind)
+
+
+def burn_estimate(sim: Simulation, nav: NavEstimate, mode: ModeState) -> NavEstimate:
+    """Return the estimate the abort burn starts from: after an NIS divergence, the CW EKF from before the
+    NIS window coasted to now (7d note 4.4; 7a 9.1 known limit 1), otherwise the current estimate."""
+    window = sim.navigator.nis_window if sim.navigator is not None else None
+    if mode.abort_reason != "NIS divergence" or window is None or not window.snapshots:
+        return nav
+    n = sim.navigator
+    state = fdir_nav.pre_window_estimate(window, n.n, n.dt, n.q_v_cw, n.tau_cw, n.fraction_cw, n.replay["r_H"])  # this step's R_H
+    return replace(nav, rho_H=state.rho.copy(), v_H=state.v.copy())
 
 
 def in_quiet_window(sim: Simulation, t: float) -> bool:
@@ -172,7 +222,7 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
     mode = mode_manager.update(sim.modes, nav, truth_distance, thrusting, estimated_pointing)
     for event in mode.events:
         if event.startswith("abort"):
-            abort.start(sim.burn, nav, sim.accel, mode_manager.calibration_available(sim.modes, nav.t))
+            abort.start(sim.burn, burn_estimate(sim, nav, mode), sim.accel, mode_manager.calibration_available(sim.modes, nav.t))
             guidance.reset(sim.mpc)
             sim.abort_info["v_error_at_trigger_H_m_s"] = (nav.v_H - sim.truth.v_H).tolist()  # GNC-NAV-06 at the trigger
         if event.endswith("-> HOLD") and sim.navigator is not None:
@@ -302,181 +352,21 @@ def run(configs: Configs, seed: int | None = None, run_dir: Path | None = None) 
             abort_entered = sim.truth.t
         t0 = time.perf_counter()
         sim.accel_dv_prev = sim.accel.delta_v.copy()
+        actual = delivered(sim, command, dt_control)
+        omega_start = sim.truth.omega_AN.copy()
         for _ in range(truth_per_control):
-            specific_force = command.achieved.force_A / sim.bodies.chaser_mass
+            specific_force = actual.achieved.force_A / sim.bodies.chaser_mass
             sensors.measure(sim.accel, specific_force, dt_truth, sim.rng)
-            sim.truth = dynamics.step(sim.truth, command, sim.bodies, dt_truth)
+            sim.truth = dynamics.step(sim.truth, actual, sim.bodies, dt_truth)
         timed(sim, "truth", t0)
+        monitor_thrusters(sim, command, omega_start, dt_control)
         if hold_entered is not None and sim.truth.t - hold_entered >= hold_duration:
             break
         if abort_entered is not None and not sim.burn.active and sim.truth.t - abort_entered >= configs.gnc["abort"]["post_burn_log_s"]:
             break
-    summary = summarise(sim, hold_entered, abort_entered)
+    summary = run_summary.summarise(sim, hold_entered, abort_entered)
     if run_dir is not None:
         write_provenance(run_dir, configs, sim.seed)
         sim.log.frame().write_parquet(run_dir / "log.parquet")
         (run_dir / "summary.json").write_text(json.dumps(summary, indent=1, default=float), encoding="utf-8")
     return summary
-
-
-def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float | None) -> dict[str, Any]:
-    """Compute the requirement measurements of the run."""
-    frame = sim.log.frame()
-    scenario = sim.configs.scenario
-    rho_hold = np.asarray(scenario["hold"]["rho_hold_H_m"], dtype=float)
-    tan_c = np.tan(np.deg2rad(scenario["constraints"]["corridor_half_angle_deg"]))
-    r_ko = scenario["constraints"]["keep_out_radius_m"]
-    pos = frame.select(["x", "y", "z"]).to_numpy()
-    vel = frame.select(["vx", "vy", "vz"]).to_numpy()
-    modes = frame["mode"].to_numpy()
-    guided = np.isin(modes, [Mode.APPROACH.value, Mode.HOLD.value])
-    corridor = (np.maximum(np.abs(pos[:, 0]), np.abs(pos[:, 2])) - (-pos[:, 1]) * tan_c)[guided]
-    keep_out_all = r_ko - np.linalg.norm(pos, axis=1)
-    times = frame["t"].to_numpy()
-    evaluation = sim.configs.gnc["evaluation"]
-    hold = modes == Mode.HOLD.value
-    hold_steady = hold & (times >= (hold_entered if hold_entered is not None else np.inf) + evaluation["hold_steady_from_s"])
-    hold_entry = hold & ~hold_steady
-    pointing = frame["pointing_err_deg"].to_numpy()
-    init = modes == Mode.INIT.value
-    pointing_steady = guided & (times >= evaluation["pointing_steady_from_s"])
-    pointing_entry = guided & ~pointing_steady
-
-    def peak(values: FloatArray, mask: NDArray[np.bool_]) -> float:
-        return float(values[mask].max()) if mask.any() else float("nan")
-
-    hold_err = np.linalg.norm(pos - rho_hold, axis=1)
-    hold_speed = np.linalg.norm(vel, axis=1)
-    dv_total = float(frame["dv_total"][-1])
-    dv_trans = float(frame["dv_trans"][-1])
-    latency = {stage: {"mean_ms": 1e3 * float(np.mean(v)), "max_ms": 1e3 * float(np.max(v))} for stage, v in sim.latency.items() if v}
-    return {
-        "seed": sim.seed,
-        "duration_s": float(frame["t"][-1]),
-        "final_mode": str(modes[-1]),
-        "hold_entered_s": hold_entered,
-        "abort_entered_s": abort_entered,
-        "abort_reason": sim.modes.abort_reason,
-        "corridor_violations": int((corridor > 0.0).sum()),
-        "corridor_max_violation_m": float(max(corridor.max(), 0.0)) if corridor.size else 0.0,
-        "keep_out_violations": int((keep_out_all > 0.0).sum()),
-        "min_distance_m": float(np.linalg.norm(pos, axis=1).min()),
-        "hold_error_max_m": peak(hold_err, hold),
-        "hold_error_entry_max_m": peak(hold_err, hold_entry),
-        "hold_error_steady_max_m": peak(hold_err, hold_steady),
-        "hold_speed_max_m_s": peak(hold_speed, hold),
-        "hold_speed_entry_max_m_s": peak(hold_speed, hold_entry),
-        "hold_speed_steady_max_m_s": peak(hold_speed, hold_steady),
-        "approach_entered_s": float(times[guided].min()) if guided.any() else np.nan,
-        "pointing_error_init_max_deg": peak(pointing, init),
-        "pointing_error_max_deg": peak(pointing, guided),
-        "pointing_error_transient_max_deg": peak(pointing, pointing_entry),
-        "pointing_error_steady_max_deg": peak(pointing, pointing_steady),
-        "dv_total_m_s": dv_total,
-        "dv_trans_m_s": dv_trans,
-        "dv_att_m_s": dv_total - dv_trans,
-        "dv_abort_m_s": sim.burn.delta_v_spent,
-        "burn_start_delay_s": sim.burn.start_delay,
-        "burn_duration_s": sim.burn.duration,
-        "burn_residual_m_s": float(np.abs(sim.burn.remaining).max()) if sim.burn.started else np.nan,  # per axis, as the termination rule
-        "burn_calibrated": sim.burn.calibrated,
-        "mpc_solve_ms_max": float(frame["solve_ms"].max()),
-        "mpc_slack_max": float(np.nanmax(frame["slack"].to_numpy())),
-        "mpc_fallbacks": guidance_count(sim, frame, "fallback"),
-        "mpc_cold_restarts": guidance_count(sim, frame, "cold"),
-        "latency_ms": latency,
-        **sim.abort_info,
-        **fault_timing(sim, abort_entered),
-        **nav_summary(sim, frame, guided, hold_steady),
-    }
-
-
-def fault_timing(sim: Simulation, abort_entered: float | None) -> dict[str, Any]:
-    """Return the time from the start of the long injected event (fault or 15-frame burst) to the abort."""
-    if sim.navigator is None:
-        return {}
-    long_events = [e for e in sim.navigator.model.events if e.kind in ("long_fault", "long_burst")]
-    if not long_events or abort_entered is None:
-        return {}
-    return {"abort_after_fault_s": float(abort_entered - long_events[0].start_t)}
-
-
-def guidance_count(sim: Simulation, frame: pl.DataFrame, prefix: str) -> int:
-    """Return how many MPC solves had a status starting with prefix (each holds for one guidance period)."""
-    rates = sim.configs.gnc["rates"]
-    rows = sum(1 for status in frame["mpc_status"].to_list() if status.startswith(prefix))
-    return int(round(rows / (rates["control_hz"] // rates["guidance_hz"])))
-
-
-def nav_summary(sim: Simulation, frame: pl.DataFrame, guided: NDArray[np.bool_], hold_steady: NDArray[np.bool_]) -> dict[str, Any]:
-    """Return the navigation measurements of the run (GNC-NAV-01 to 06), empty with perfect navigation."""
-    if sim.navigator is None or "nav_kind" not in frame.columns:
-        return {}
-    nav = sim.navigator
-    init = frame["nav_initialised"].to_numpy()
-    steady = hold_steady & init
-    window = guided & init
-
-    def rms(column: str, mask: NDArray[np.bool_]) -> float:
-        values = frame[column].to_numpy()[mask]
-        return float(np.sqrt(np.mean(values**2))) if values.size else float("nan")
-
-    def pct997(column: str, mask: NDArray[np.bool_]) -> float:
-        values = np.abs(frame[column].to_numpy()[mask])
-        return float(np.percentile(values, 99.7)) if values.size else float("nan")
-
-    def mean(column: str, mask: NDArray[np.bool_]) -> float:
-        values = frame[column].to_numpy()[mask]
-        return float(np.nanmean(values)) if values.size and np.isfinite(values).any() else float("nan")
-
-    kinds = frame["nav_kind"].to_numpy()
-    clean = window & (kinds == "ok") & frame["nav_accepted"].to_numpy()
-    accepted = frame["nav_accepted"].to_numpy()
-    injected = np.isin(kinds, ["gross", "burst", "fault"]) & init
-    long_fault = np.isin(kinds, ["long_fault", "long_burst"]) & init
-    return {
-        "nav_backlit": bool(nav.model.backlit),
-        "nav_first_valid_s": float(frame["t"].to_numpy()[init].min()) if init.any() else float("nan"),
-        "nav_restarts": int(nav.restarts),
-        "nav_counts": dict(nav.counts),
-        "nav_rho_rms_C_steady_m": [rms(f"rho_err_C_{a}", steady) for a in "xyz"],
-        "nav_rho_rms_H_steady_m": [rms(f"rho_err_H_{a}", steady) for a in "xyz"],
-        "nav_att_rms_steady_deg": rms("att_err_deg", steady),
-        "nav_omega_rms_steady_deg_s": float(np.sqrt(sum(rms(f"omega_err_{a}", steady) ** 2 for a in "xyz"))),
-        "nav_omega_rms_guided_deg_s": float(np.sqrt(sum(rms(f"omega_err_{a}", window) ** 2 for a in "xyz"))),
-        "nav_att_rms_guided_deg": rms("att_err_deg", window),
-        "nav_shadow_att_rms_steady_deg": rms("shadow_att_err_deg", steady),
-        "nav_shadow_omega_rms_steady_deg_s": float(np.sqrt(sum(rms(f"shadow_omega_err_{a}", steady) ** 2 for a in "xyz"))),
-        "nav_shadow_omega_rms_guided_deg_s": float(np.sqrt(sum(rms(f"shadow_omega_err_{a}", window) ** 2 for a in "xyz"))),
-        "nav_shadow_nees_pose_mean": mean("shadow_nees_pose", window),
-        "nav_v_p997_H_guided_m_s": [pct997(f"v_err_H_{a}", window) for a in "xyz"],
-        "nav_v_p997_C_guided_m_s": [pct997(f"v_err_C_{a}", window) for a in "xyz"],
-        "nav_v_rms_H_steady_m_s": [rms(f"v_err_H_{a}", steady) for a in "xyz"],
-        "nav_nees_pose_mean": mean("nees_pose", window),
-        "nav_nees_trans_mean": mean("nees_trans", window),
-        "nav_nis_mekf_mean": mean("nis_mekf", clean),  # accepted clean frames: the gate truncates the rest
-        "nav_nis_cw_mean": mean("nis_cw", clean & frame["nav_cw_accepted"].to_numpy()),
-        "nav_accepted_fraction": float(np.mean(accepted[window & frame["nav_measured"].to_numpy()])) if window.any() else float("nan"),
-        "nav_gross_injected": int(injected.sum()),
-        "nav_gross_rejected": int((injected & ~accepted).sum()),
-        "nav_long_fault_frames": int(long_fault.sum()),
-        "nav_long_fault_accepted": int((long_fault & accepted).sum()),
-        **perception_summary(sim, frame),
-    }
-
-
-def perception_summary(sim: Simulation, frame: pl.DataFrame) -> dict[str, Any]:
-    """GNC-PERF-01 for rendered runs: YOLO + PnP + the filters per frame, rendering excluded (it stands in
-    for the camera); and the frame outcomes."""
-    if sim.navigator is None or sim.navigator.camera is None:
-        return {}
-    nav_ms = 1e3 * np.asarray(sim.latency["navigation"])
-    total, yolo, pnp = (np.nan_to_num(frame[c].to_numpy(), nan=0.0) for c in ("t_perception_ms", "t_yolo_ms", "t_pnp_ms"))
-    perf = yolo + pnp + (nav_ms[: total.size] - total)
-    kinds = frame["nav_kind"].to_numpy()
-    return {
-        "perf01_mean_ms": float(np.mean(perf[1:])), "perf01_p99_ms": float(np.percentile(perf[1:], 99)), "perf01_max_ms": float(np.max(perf[1:])),
-        "render_mean_ms": float(np.nanmean(frame["t_render_ms"].to_numpy())),
-        "frames_ok": int((kinds == "ok").sum()), "frames_gross": int((kinds == "gross").sum()), "frames_failed": int((kinds == "failed").sum()),
-        "frames_back_lit": int(frame["back_lit"].to_numpy().sum()), "frames_eclipse": int(frame["eclipse"].to_numpy().sum()),
-    }

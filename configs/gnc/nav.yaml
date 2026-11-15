@@ -24,3 +24,20 @@ cw_ekf:
 
 startup:
   planned_rho_from_scenario: true         # before the first PnP solution, navigation outputs the planned start point
+
+fdir:                                     # 7d disagreement flag (docs/gnc_7d_design.md, 4.1); off: the 7c lock-out guard
+  enabled: false
+  clear_after_frames: 10                  # frames accepted by both filters that clear the flag
+  restart_after_frames: 20                # flagged frames consistent with the MEKF's coasting prediction that restart the CW EKF
+  coasting_gate_nis_3_dof: 11.3449        # chi-square(3) at 99%
+  flip_reprojection_factor: 1.5           # 4.3: the prediction-seeded PnP may replace a rejected rendered frame if its reprojection RMS is within this factor
+  nis_window_frames: 50                   # 4.4: windowed mean of the MEKF NIS over this many measured frames
+  nis_bound: null                         # 4.4: set after the MEKF refit on the tuning seeds (null: no NIS trigger)
+
+attitude_knowledge:                       # 7d (docs/gnc_7d_design.md, 6); off: the chaser's attitude from the truth (7a-7c)
+  enabled: false
+  sigma_arcsec: [10.0, 10.0, 60.0]        # star tracker, stated: cross-boresight, cross-boresight, about the boresight
+  tau_s: 100.0
+  gyro_arw_deg_sqrt_h: 0.005
+  gyro_bias_deg_h: 0.01
+  gyro_bias_tau_s: 100.0

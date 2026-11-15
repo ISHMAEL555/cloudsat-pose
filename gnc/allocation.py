@@ -78,7 +78,7 @@ def solve(allocator: Allocator, wrench: FloatArray) -> FloatArray:
 def allocate(allocator: Allocator, wrench: Wrench, dt: float) -> ThrusterCommand:
     """Allocate a wrench for one control step and report what was achieved."""
     commanded = np.concatenate((wrench.force_A, wrench.torque_A))
-    thrust = solve(allocator, commanded)
+    thrust = solve_with_fixed(allocator, commanded) if isinstance(allocator, FaultyAllocator) else solve(allocator, commanded)
     achieved = allocator.b_matrix @ thrust
     return ThrusterCommand(
         wrench.t,
@@ -87,6 +87,32 @@ def allocate(allocator: Allocator, wrench: Wrench, dt: float) -> ThrusterCommand
         Wrench(wrench.t, achieved[:3], achieved[3:]),
         achieved - commanded,
     )
+
+
+def with_fault(allocator: Allocator, index: int, thrust_n: float) -> Allocator:
+    """Return the allocator after FDIR isolated a fault (7d note 4.5): thruster `index` delivers a fixed
+    thrust (0 when stuck off, f_max when stuck on). Its column is removed from the problem, and its fixed
+    force and torque are subtracted from every wrench, so the other thrusters cancel a stuck-on one."""
+    return FaultyAllocator(allocator.b_matrix, allocator.f_max, allocator.weights, allocator.fuel_penalty,
+                           allocator.uniqueness_penalty, int(index), float(thrust_n))
+
+
+@dataclass(frozen=True)
+class FaultyAllocator(Allocator):
+    """An allocator with one thruster fixed at a known thrust."""
+
+    fixed_index: int = -1
+    fixed_thrust: float = 0.0
+
+
+def solve_with_fixed(allocator: FaultyAllocator, wrench: FloatArray) -> FloatArray:
+    """Return the thrust vector with the fixed thruster at its thrust and the others allocated around it."""
+    keep = np.arange(allocator.count) != allocator.fixed_index
+    reduced = Allocator(allocator.b_matrix[:, keep], allocator.f_max, allocator.weights, allocator.fuel_penalty, allocator.uniqueness_penalty)
+    thrust = np.zeros(allocator.count)
+    thrust[keep] = solve(reduced, wrench - allocator.b_matrix[:, allocator.fixed_index] * allocator.fixed_thrust)
+    thrust[allocator.fixed_index] = allocator.fixed_thrust
+    return thrust
 
 
 def max_acceleration(allocator: Allocator, mass: float, direction: FloatArray, torque_reserve: float) -> float:

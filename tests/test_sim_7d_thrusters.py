@@ -1,0 +1,36 @@
+"""GNC-FDIR-04 in the loop: a thruster stuck on is isolated within 5 s and valved off (7d note 4.5, 16)."""
+import copy
+
+import numpy as np
+import pytest
+
+from gnc import sim
+from gnc.config import CONFIG_DIR, load_configs
+
+
+def run_with(fault: dict | None, duration_s: float = 300.0, monitor: bool = True) -> dict:
+    """Run the 7a scenario (perfect navigation) for a while with an injected fault."""
+    base = load_configs(CONFIG_DIR / "scenario_7a.yaml")
+    scenario = copy.deepcopy(base.scenario)
+    scenario.update(duration_s=duration_s, fdir_thrusters=monitor)
+    if fault is not None:
+        scenario["thruster_fault"] = fault
+    return sim.run(base.__class__(**{**base.__dict__, "scenario": scenario}), seed=0)
+
+
+@pytest.mark.parametrize("index", [5, 8])
+def test_stuck_on_is_isolated_and_valved_off(index: int) -> None:
+    """The fault is found within 5 s, the right thruster is named, and the run goes on without a violation."""
+    out = run_with({"index": index, "kind": "stuck_on", "start_s": 200.0})
+    assert out["thruster_fault_index"] == index and out["thruster_fault_kind"] == "stuck_on"
+    assert out["thruster_fault_isolated_s"] - 200.0 <= 5.0
+    assert out["keep_out_violations"] == 0 and out["corridor_violations"] == 0
+    assert out["final_mode"] != "ABORT"
+
+
+def test_monitor_is_silent_without_a_fault() -> None:
+    """With the monitor on and no fault the run is identical to the run without the monitor."""
+    with_monitor, without = run_with(None, 250.0, True), run_with(None, 250.0, False)
+    assert "thruster_fault_index" not in with_monitor
+    for key in ("dv_total_m_s", "min_distance_m", "pointing_error_max_deg"):
+        assert np.isclose(with_monitor[key], without[key], rtol=0, atol=0)

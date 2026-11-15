@@ -46,6 +46,7 @@ class ModeManager:
     thrusters_off_since: float | None = None
     calibrated_at: float | None = None  # when the thrusters had last been off for calibration_quiet (7b quiet window)
     abort_reason: str = ""
+    fdir_abort: str = ""  # set by FDIR (7d, e.g. a thruster stuck on); aborts at the next update in APPROACH or HOLD
 
 
 def from_config(gnc: dict[str, Any], scenario: dict[str, Any]) -> ModeManager:
@@ -114,7 +115,10 @@ def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrust
         manager.calibrated_at = nav.t
     # Frames with no PnP solution are coasted on the dynamics; solved frames the gate rejects are possible
     # faults (7c review: the two are counted apart).
-    if nav.valid:
+    if nav.valid and nav.disputed:  # 7d burst: the gate passed, so no rejection, but no usable position either
+        manager.rejected_frames = 0
+        manager.missing_frames += 1
+    elif nav.valid:
         manager.missing_frames = manager.rejected_frames = 0
     else:
         manager.missing_frames += 1
@@ -131,6 +135,10 @@ def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrust
             reason = "vision loss"
         elif scripted_trigger(manager, nav):
             reason = "scripted"
+        elif manager.fdir_abort:
+            reason = manager.fdir_abort
+        elif nav.diverged:
+            reason = "NIS divergence"
         if reason:
             enter(manager, Mode.ABORT, nav.t, events)
             manager.abort_reason = reason
