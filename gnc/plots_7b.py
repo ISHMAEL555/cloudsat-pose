@@ -152,7 +152,7 @@ def pooled_p997(frames: list[pl.DataFrame]) -> list[float]:
 
 
 def pooled_by_range(frames: list[pl.DataFrame]) -> dict[str, list[float]]:
-    """Per-axis 99.7th percentile of |v error| in H over the guided samples, by range band."""
+    """Per-axis 99.7th percentile of |v error| in H over the guided samples, by range band (NaN, 0 if empty)."""
     out = {}
     for lo, hi in BANDS:
         values = []
@@ -162,6 +162,9 @@ def pooled_by_range(frames: list[pl.DataFrame]) -> dict[str, list[float]]:
             mask &= (r >= lo) & (r < hi)
             values.append(np.column_stack([np.abs(f[f"v_err_H_{a}"].to_numpy()[mask]) for a in "xyz"]))
         stacked = np.concatenate(values)
+        if stacked.shape[0] == 0:
+            out[f"{lo:g}-{hi:g}"] = [float("nan")] * 3 + [0]
+            continue
         out[f"{lo:g}-{hi:g}"] = [float(np.percentile(stacked[:, k], 99.7)) for k in range(3)] + [int(stacked.shape[0])]
     return out
 
