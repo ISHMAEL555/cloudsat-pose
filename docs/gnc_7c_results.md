@@ -103,7 +103,7 @@ separate that bias from the truth.
 
 ## The 7b error model against rendering (section 4 of the note)
 
-`results/gnc/error_model_7c_heldout/table.md`, from the raw PnP error of every frame against the
+`results/figures/gnc_7c/error_model_heldout.md` (and `.json`), from the raw PnP error of every frame against the
 truth:
 
 | Quantity | 7b model | spin 0 | spin 2 | back-lit | synthetic twins |
@@ -175,7 +175,7 @@ Their results are added here when they finish (in progress at this commit).
   run with the true keypoints, the PnP solution and the filter's estimate reprojected.
 - `paired_errors_spin2.png`: raw PnP error and filter attitude error, rendered against the twin.
 - `velocity_exceedance.png`, `consistency_heldout_7c_*.png`: NAV-06 and NAV-04.
-- `results/figures/gnc_7c/error_model_tuning.md` and `results/gnc/error_model_7c_heldout/table.md`:
+- `results/figures/gnc_7c/error_model_tuning.md`, `error_model_heldout.md` and `requirements_7c.json`:
   the error-model tables.
 
 ## Known limits
