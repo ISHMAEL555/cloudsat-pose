@@ -72,3 +72,19 @@ def observe(k: AttitudeKnowledge, truth: TruthState) -> TruthState:
     k.gyro_bias = gauss_markov_step(k.gyro_bias, k.bias_sigma_rad_s, k.bias_tau_s, k.dt, k.rng)
     rate_noise = k.arw_rad_sqrt_s / np.sqrt(k.dt) * k.rng.standard_normal(3)
     return replace(truth, beta_AN=mekf.apply_rotation(truth.beta_AN, k.attitude_error), omega_AN=truth.omega_AN + k.gyro_bias + rate_noise)
+
+
+def observed_torque(nav: Any, known: TruthState, torque_A: FloatArray) -> FloatArray:
+    """Return the commanded torque plus the torque observer's disturbance estimate (7d; nav.yaml
+    mekf.torque_observer_s). The gyro's rate change over the step just finished gives the torque that
+    acted, I domega/dt + omega x I omega; its difference from the command (thruster misalignment, a
+    stuck thruster) is low-passed with time constant T, so the gyro's white noise is averaged out.
+    `nav` is the gnc.navigation.Navigator, which holds the observer's state."""
+    if nav.torque_observer_s is None:
+        return torque_A
+    if nav.omega_an_prev is not None:
+        omega_mid = 0.5 * (nav.omega_an_prev + known.omega_AN)
+        acted = nav.inertia_A @ ((known.omega_AN - nav.omega_an_prev) / nav.dt) + np.cross(omega_mid, nav.inertia_A @ omega_mid)
+        nav.torque_disturbance += nav.dt / nav.torque_observer_s * (acted - torque_A - nav.torque_disturbance)
+    nav.omega_an_prev = known.omega_AN.copy()
+    return torque_A + nav.torque_disturbance

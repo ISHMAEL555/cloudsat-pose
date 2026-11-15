@@ -39,10 +39,10 @@ def test_burst_never_restarts_and_clears_after_agreement() -> None:
     """Frames that fail both the CW gate and the MEKF's coasting prediction do not restart the CW EKF."""
     flag, settings = fn.Disagreement(), fn.Settings()
     assert fn.record(flag, settings, True, False, 50.0) == "none" and flag.active
-    assert not fn.position_update_allowed(flag)
+    assert not fn.position_update_allowed(flag, False) and fn.position_update_allowed(flag, True)
     for _ in range(200):
         assert fn.record(flag, settings, True, False, 50.0) == "none"
-    actions = [fn.record(flag, settings, True, True, 1.0) for _ in range(settings.clear_after)]
+    actions = [fn.record(flag, settings, False, True, 1.0) for _ in range(settings.clear_after)]  # the CW EKF's acceptance clears it
     assert actions[-1] == "cleared" and not flag.active and flag.restarts == 0
 
 

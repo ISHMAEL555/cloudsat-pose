@@ -106,6 +106,7 @@ class Simulation:
     abort_info: dict[str, Any] = field(default_factory=dict)  # velocity errors at the trigger and after the burn
     thruster_fault: dict[str, Any] | None = None  # 7d: the scenario's injected fault {index, kind, start_s}
     thruster_monitor: fdir.ThrusterMonitor | None = None  # 7d: FDIR thruster isolation (scenario fdir_thrusters: true)
+    b_true: FloatArray | None = None  # 7d: the thrusters' true configuration matrix (misalignment dispersion); None: nominal
 
 
 def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = None) -> Simulation:
@@ -144,6 +145,9 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
         pulser=pulses.from_config(vehicle, 1.0 / configs.gnc["rates"]["control_hz"]) if configs.scenario.get("min_on_time", False) else None,
     )
     sim.thruster_fault = configs.scenario.get("thruster_fault")
+    misalignment = (configs.scenario.get("dispersion") or {}).get("thruster_misalignment_deg")
+    if misalignment:
+        sim.b_true = misaligned_matrix(vehicle, float(misalignment), np.random.default_rng([seed, 13]))
     if configs.scenario.get("fdir_thrusters", False):
         settings = configs.gnc["fdir"]["thrusters"]
         sigma = np.r_[np.full(3, float(settings["sigma_force_n"])), np.full(3, float(settings["sigma_torque_nm"]))]
@@ -151,15 +155,29 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
     return sim
 
 
+def misaligned_matrix(vehicle: dict[str, Any], sigma_deg: float, rng: np.random.Generator) -> FloatArray:
+    """Return B with each thruster's direction turned by a random small rotation (sigma_deg per axis, 7d)."""
+    from pose.pnp_ransac import rotation_matrix  # noqa: PLC0415  (exact rotation: thrust magnitudes unchanged)
+
+    thrusters = vehicle["thrusters"]["list"]
+    positions = np.array([t["position_A_m"] for t in thrusters], dtype=float)
+    directions = np.array([rotation_matrix(np.deg2rad(sigma_deg) * rng.standard_normal(3)) @ np.asarray(t["direction_A"], dtype=float) for t in thrusters])
+    return allocation.configuration_matrix(positions, directions)
+
+
 def delivered(sim: Simulation, command: ThrusterCommand, dt: float) -> ThrusterCommand:
-    """Return what the thrusters really deliver: the command, or with the scenario's thruster fault (7d)."""
+    """Return what the thrusters really deliver: the command through the true configuration matrix, with
+    the scenario's thruster fault if it has started (7d)."""
     fault = sim.thruster_fault
     if fault is None or sim.truth.t < float(fault["start_s"]):
-        return command
+        if sim.b_true is None:
+            return command
+        achieved = sim.b_true @ command.thrust_n
+        return ThrusterCommand(command.t, command.thrust_n, command.on_time_s, Wrench(command.t, achieved[:3], achieved[3:]), command.residual)
     thrust = command.thrust_n.copy()
     valve_closed = sim.thruster_monitor is not None and sim.thruster_monitor.fault is not None and sim.thruster_monitor.fault.index == int(fault["index"])
     thrust[int(fault["index"])] = sim.allocator.f_max if fault["kind"] == "stuck_on" and not valve_closed else 0.0
-    achieved = sim.allocator.b_matrix @ thrust
+    achieved = (sim.b_true if sim.b_true is not None else sim.allocator.b_matrix) @ thrust
     return ThrusterCommand(command.t, thrust, thrust / sim.allocator.f_max * dt, Wrench(command.t, achieved[:3], achieved[3:]), command.residual)
 
 

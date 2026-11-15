@@ -39,3 +39,18 @@ def test_other_fields_are_the_truth() -> None:
     t = truth()
     known = ak.observe(k, t)
     assert np.array_equal(known.rho_H, t.rho_H) and np.array_equal(known.beta_BN, t.beta_BN)
+
+
+def test_torque_observer_finds_a_constant_disturbance() -> None:
+    """With the true rate following command + 0.02 N m, the observer's estimate converges to 0.02 N m."""
+    from types import SimpleNamespace
+
+    inertia = np.diag([30.5, 30.5, 25.0])
+    nav = SimpleNamespace(torque_observer_s=2.0, omega_an_prev=None, torque_disturbance=np.zeros(3), inertia_A=inertia, dt=0.1)
+    command, disturbance = np.array([0.01, 0.0, -0.005]), np.array([0.02, 0.0, 0.0])
+    omega, t = np.zeros(3), truth()
+    for _ in range(300):
+        t = TruthState(t.t + 0.1, t.rho_H, t.v_H, t.beta_AN, omega.copy(), t.beta_BN, t.omega_BN)
+        out = ak.observed_torque(nav, t, command)
+        omega = omega + np.linalg.solve(inertia, command + disturbance) * 0.1  # small rates: omega x I omega negligible
+    assert np.allclose(out - command, disturbance, atol=1e-3)

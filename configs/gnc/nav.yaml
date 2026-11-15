@@ -8,6 +8,7 @@ mekf:
   propagation: euler                      # 7b review D1: the Euler-propagation MEKF is operational (constant_omega = frozen Phase 6)
   shadow: true                            # the other model (here the frozen one) runs beside it on the same frames, own gate
   thruster_input: true                    # the chaser's thruster and rotating-frame acceleration of r_C as a known input
+  torque_observer_s: null                 # 7d: low-pass time constant of the gyro-based torque-disturbance observer (null: commanded torque, 7b-7c)
   euler:                                  # decision 7 constants, fixed before any run
     inertia_scale: [1.08, 0.93, 1.05]     # model inertia = scenario inertia x these on the diagonal (assumed CAD error)
     q_omega_rad2_s3: 6.0e-7               # 7b review: chosen on tuning seeds by gnc/tune_7b_mekf.py (NEES <= 8); was 2e-8 (NEES 17)
