@@ -46,3 +46,12 @@ def test_misaligned_matrix_keeps_magnitudes_and_turns_directions() -> None:
     assert np.allclose(np.linalg.norm(b_true[:3], axis=0), 1.0)
     angles = np.rad2deg(np.arccos(np.clip(np.sum(b_true[:3].T * nominal, axis=1), -1, 1)))
     assert 0.5 < np.median(angles) < 6.0
+
+
+def test_drawn_fault_is_seeded_and_in_range() -> None:
+    """A random fault draws its thruster and start time per seed, reproducibly."""
+    spec = {"index": "random", "kind": "stuck_off", "start_s": [100.0, 200.0]}
+    a, b = sim.drawn_fault(spec, 5, 12), sim.drawn_fault(spec, 5, 12)
+    assert a == b and 0 <= a["index"] < 12 and 100.0 <= a["start_s"] <= 200.0 and a["kind"] == "stuck_off"
+    assert sim.drawn_fault({"index": 3, "kind": "stuck_on", "start_s": 50.0}, 5, 12)["index"] == 3
+    assert sim.drawn_fault(None, 5, 12) is None
