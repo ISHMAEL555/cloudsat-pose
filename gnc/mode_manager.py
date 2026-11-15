@@ -30,7 +30,7 @@ class ModeManager:
     hold_speed: float
     dwell: float
     vision_loss_frames: int  # no accepted frame for this long: vision loss (7c review: 100 frames, 10 s)
-    vision_reject_frames: int  # this many solved frames in a row rejected by the gate: abort (15, before the MEKF restart at 20)
+    vision_reject_frames: int | None  # this many solved frames in a row rejected by the gate: abort (15, before the MEKF restart at 20); None: no such abort (7d note 18)
     calibration_quiet: float
     nav_convergence_sigma_v: float  # INIT -> APPROACH needs sigma_v below this on every axis (inf disables)
     rho_hold: FloatArray
@@ -49,8 +49,12 @@ class ModeManager:
     fdir_abort: str = ""  # set by FDIR (7d, e.g. a thruster stuck on); aborts at the next update in APPROACH or HOLD
 
 
-def from_config(gnc: dict[str, Any], scenario: dict[str, Any]) -> ModeManager:
-    """Build the mode manager from the configs."""
+def from_config(gnc: dict[str, Any], scenario: dict[str, Any], rejection_abort: bool = True) -> ModeManager:
+    """Build the mode manager from the configs.
+
+    rejection_abort False drops the measurement-rejection abort: with the 7d guarded restart a rejected
+    fault cannot be adopted, and rejected frames count towards vision loss (docs/gnc_7d_design.md, 18).
+    """
     modes = gnc["modes"]
     scripted = scenario.get("abort_trigger")
     return ModeManager(
@@ -61,7 +65,7 @@ def from_config(gnc: dict[str, Any], scenario: dict[str, Any]) -> ModeManager:
         hold_speed=float(modes["hold_speed_m_s"]),
         dwell=float(modes["dwell_s"]),
         vision_loss_frames=int(modes["vision_loss_frames"]),
-        vision_reject_frames=int(modes.get("vision_reject_frames", modes["vision_loss_frames"])),
+        vision_reject_frames=int(modes.get("vision_reject_frames", modes["vision_loss_frames"])) if rejection_abort else None,
         calibration_quiet=float(modes["calibration_quiet_s"]),
         nav_convergence_sigma_v=float(modes.get("nav_convergence_sigma_v_m_s", float("inf"))),
         rho_hold=np.asarray(scenario["hold"]["rho_hold_H_m"], dtype=float),
@@ -129,7 +133,7 @@ def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrust
         reason = ""
         if truth_distance < manager.keep_out_radius:
             reason = "keep-out breach"
-        elif manager.rejected_frames >= manager.vision_reject_frames:
+        elif manager.vision_reject_frames is not None and manager.rejected_frames >= manager.vision_reject_frames:
             reason = "measurement rejection"
         elif manager.missing_frames >= manager.vision_loss_frames:
             reason = "vision loss"

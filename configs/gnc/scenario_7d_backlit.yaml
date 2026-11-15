@@ -76,9 +76,13 @@ nav:
     tau_s: 10.0
   mekf:
     torque_observer_s: 2.0
+    overrides:  # 7d note 5: refit on the rendered tuning runs 7000-7005 (gnc/tune_7d.py, results/gnc/tune_7d.json)
+      tau_s: 3.0
+      correlated_fraction_of_r: 0.8
   fdir:
     enabled: true
     degraded_measurement: true
+    guarded_restart: true
   attitude_knowledge:
     enabled: true
 fdir_thrusters: true

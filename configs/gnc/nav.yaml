@@ -33,7 +33,8 @@ fdir:                                     # 7d disagreement flag (docs/gnc_7d_de
   coasting_gate_nis_3_dof: 11.3449        # chi-square(3) at 99%
   flip_reprojection_factor: 1.5           # 4.3: the prediction-seeded PnP may replace a rejected rendered frame if its reprojection RMS is within this factor
   degraded_measurement: false             # 4.2: position-only measurement from 4-5 confident keypoints (after the qualification)
-  nis_window_frames: 50                   # 4.4: windowed mean of the MEKF NIS over this many measured frames
+  guarded_restart: false                  # 18: the MEKF restarts only on frames the coasting CW EKF's gate accepts (the CW EKF is kept), and measurement rejection no longer aborts
+  nis_window_frames: 50                   # 4.4: windowed mean of the MEKF NIS over this many accepted frames (18, item 3)
   nis_bound: null                         # 4.4: set after the MEKF refit on the tuning seeds (null: no NIS trigger)
 
 attitude_knowledge:                       # 7d (docs/gnc_7d_design.md, 6); off: the chaser's attitude from the truth (7a-7c)

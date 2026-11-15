@@ -13,6 +13,7 @@ the disagreement flag's attitude-only updates), which the results state.
 import argparse
 import itertools
 import json
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -94,11 +95,15 @@ def main() -> None:
     """Command line: replay the grid over the given sets and write results/gnc/tune_7d.json."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("sets", nargs="+", type=Path)
+    parser.add_argument("--jobs", type=int, default=8, help="worker processes (the replays are independent)")
     args = parser.parse_args()
     runs = [d for s in args.sets for d in sorted(s.glob("seed_*"))]
+    grid = list(itertools.product(TAUS_S, FRACTIONS))
+    with ProcessPoolExecutor(args.jobs) as pool:
+        futures = {(tau, fraction, d): pool.submit(replay, d, tau, fraction) for tau, fraction in grid for d in runs}
     table = {}
-    for tau, fraction in itertools.product(TAUS_S, FRACTIONS):
-        rows = [replay(d, tau, fraction) for d in runs]
+    for tau, fraction in grid:
+        rows = [futures[(tau, fraction, d)].result() for d in runs]
         table[f"tau {tau:g} f {fraction:g}"] = {"tau_s": tau, "fraction": fraction, "nees_run_median": float(np.median([r["nees_median"] for r in rows])),
                                                 "att_rms_deg": float(np.sqrt(np.mean([r["att_rms_deg"] ** 2 for r in rows]))),
                                                 "accepted_share": float(np.mean([r["accepted_share"] for r in rows])), "runs": rows}
