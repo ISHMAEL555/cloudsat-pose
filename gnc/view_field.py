@@ -25,6 +25,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial import cKDTree
+from scipy.stats import norm
 
 FloatArray = NDArray[np.float64]
 POSE = 6
@@ -58,13 +59,21 @@ class ViewField:
 
 @dataclass
 class FieldState:
-    """One run's draws: the failure and gross thresholds and the correlated unit process."""
+    """One run's draws: the failure and gross thresholds and the correlated unit process.
+
+    With `threshold_tau_s` set, the thresholds vary in time: u = Phi(z) with z a unit Gauss-Markov process
+    of that time constant (revision 3: whether a view fails depends on the lighting too, which changes
+    slowly; a threshold fixed per run made a static marginal view fail for the whole run). Without it,
+    u_fail and u_gross are fixed per run (revision 2).
+    """
 
     u_fail: float
     u_gross: float
     white_fraction: float
     tau_s: float
     correlated: FloatArray
+    threshold_tau_s: float | None = None
+    z_thresholds: FloatArray | None = None
 
 
 def to_view(vector_c: FloatArray, roll: float) -> FloatArray:
@@ -140,7 +149,7 @@ def build(samples: dict[str, FloatArray], directions: FloatArray, rolls: FloatAr
     return ViewField(np.asarray(directions, float), np.asarray(rolls, float), np.asarray(ranges, float), **out)
 
 
-def interpolation_weights(f: ViewField, view_b: FloatArray, roll: float, range_m: float) -> list[tuple[int, int, int, float]]:
+def interpolation_weights(f: ViewField, view_b: FloatArray, roll: float | None, range_m: float) -> list[tuple[int, int, int, float]]:
     """Return (range, direction, roll bin, weight) terms: 3 nearest directions by inverse angle, linear in roll and range."""
     distance, index = f.tree().query(view_b / np.linalg.norm(view_b), k=3)
     if distance[0] < 1e-12:
@@ -148,11 +157,14 @@ def interpolation_weights(f: ViewField, view_b: FloatArray, roll: float, range_m
     else:
         inv = 1.0 / distance
         w_dir = [(int(i), float(v / inv.sum())) for i, v in zip(index, inv, strict=True)]
-    step = 2.0 * np.pi / len(f.rolls)
-    position = ((roll - f.rolls[0]) % (2.0 * np.pi)) / step
-    k0 = int(np.floor(position)) % len(f.rolls)
-    frac_k = position - np.floor(position)
-    w_roll = [(k0, 1.0 - frac_k), ((k0 + 1) % len(f.rolls), frac_k)]
+    if roll is None:  # roll unknown (logs without the true attitude): the average over the roll bins
+        w_roll = [(k, 1.0 / len(f.rolls)) for k in range(len(f.rolls))]
+    else:
+        step = 2.0 * np.pi / len(f.rolls)
+        position = ((roll - f.rolls[0]) % (2.0 * np.pi)) / step
+        k0 = int(np.floor(position)) % len(f.rolls)
+        frac_k = position - np.floor(position)
+        w_roll = [(k0, 1.0 - frac_k), ((k0 + 1) % len(f.rolls), frac_k)]
     r = float(np.clip(range_m, f.ranges[0], f.ranges[-1]))
     m1 = int(np.clip(np.searchsorted(f.ranges, r), 1, len(f.ranges) - 1))
     frac_m = (r - f.ranges[m1 - 1]) / (f.ranges[m1] - f.ranges[m1 - 1])
@@ -160,7 +172,7 @@ def interpolation_weights(f: ViewField, view_b: FloatArray, roll: float, range_m
     return [(m, d, k, wm * wd * wk) for m, wm in w_range for d, wd in w_dir for k, wk in w_roll if wm * wd * wk > 0.0]
 
 
-def query(f: ViewField, view_b: FloatArray, roll: float, range_m: float) -> dict[str, Any]:
+def query(f: ViewField, view_b: FloatArray, roll: float | None, range_m: float) -> dict[str, Any]:
     """Return the interpolated field at a geometry; NaN nodes (no sweep data) are left out of the average."""
     terms = interpolation_weights(f, view_b, roll, range_m)
     out: dict[str, Any] = {}
@@ -175,18 +187,26 @@ def query(f: ViewField, view_b: FloatArray, roll: float, range_m: float) -> dict
     return out
 
 
-def new_state(rng: np.random.Generator, white_fraction: float, tau_s: float) -> FieldState:
-    """Draw one run's thresholds and start its correlated process in steady state."""
-    return FieldState(float(rng.uniform()), float(rng.uniform()), float(white_fraction), float(tau_s), rng.standard_normal(POSE))
+def new_state(rng: np.random.Generator, white_fraction: float, tau_s: float, threshold_tau_s: float | None = None) -> FieldState:
+    """Draw one run's thresholds and start its correlated processes in steady state."""
+    state = FieldState(float(rng.uniform()), float(rng.uniform()), float(white_fraction), float(tau_s), rng.standard_normal(POSE))
+    if threshold_tau_s is not None:
+        state.threshold_tau_s, state.z_thresholds = float(threshold_tau_s), rng.standard_normal(2)
+        state.u_fail, state.u_gross = (float(v) for v in norm.cdf(state.z_thresholds))
+    return state
 
 
 def step_correlated(state: FieldState, rng: np.random.Generator, dt: float) -> None:
-    """Advance the unit Gauss-Markov process by dt (exact discretisation, unit steady-state variance)."""
+    """Advance the unit Gauss-Markov processes by dt (exact discretisation, unit steady-state variance)."""
     phi = np.exp(-dt / state.tau_s)
     state.correlated = phi * state.correlated + np.sqrt(1.0 - phi**2) * rng.standard_normal(POSE)
+    if state.threshold_tau_s is not None:
+        phi_u = np.exp(-dt / state.threshold_tau_s)
+        state.z_thresholds = phi_u * state.z_thresholds + np.sqrt(1.0 - phi_u**2) * rng.standard_normal(2)
+        state.u_fail, state.u_gross = (float(v) for v in norm.cdf(state.z_thresholds))
 
 
-def draw(f: ViewField, state: FieldState, rng: np.random.Generator, dt: float, view_b: FloatArray, roll: float,
+def draw(f: ViewField, state: FieldState, rng: np.random.Generator, dt: float, view_b: FloatArray, roll: float | None,
          range_m: float) -> tuple[str, FloatArray]:
     """Return the frame's kind ('failed', 'gross', 'ok') and its error (attitude in B, position in C in metres)."""
     step_correlated(state, rng, dt)  # every frame, so the time structure does not depend on the outcome
@@ -194,10 +214,11 @@ def draw(f: ViewField, state: FieldState, rng: np.random.Generator, dt: float, v
     q = query(f, view_b, roll, range_m)
     if not np.isfinite(q["fail_share"]) or q["fail_share"] > state.u_fail:
         return "failed", np.full(POSE, np.nan)
+    roll_c = roll if roll is not None else 0.0  # roll unknown: the lateral components are not meaningful
     if np.isfinite(q["gross_share"]) and q["gross_share"] > state.u_gross and np.all(np.isfinite(q["gross_mean"])):
-        return "gross", physical_error(q["gross_mean"], roll, range_m)
+        return "gross", physical_error(q["gross_mean"], roll_c, range_m)
     unit = np.sqrt(1.0 - state.white_fraction) * state.correlated + np.sqrt(state.white_fraction) * white
-    return "ok", physical_error(q["mean"] + q["scatter"] * unit, roll, range_m)
+    return "ok", physical_error(q["mean"] + q["scatter"] * unit, roll_c, range_m)
 
 
 def save(f: ViewField, path: Path) -> None:
@@ -237,7 +258,9 @@ def from_config(cfg: dict[str, Any], run_seed: int, dt: float) -> FieldModel:
         raise ValueError(f"view field {path} has sha256 {digest}, the config expects {cfg['sha256']}")
     rng = np.random.default_rng([int(run_seed), 10])  # its own stream: the other draws of a run stay as they were
     degraded = cfg.get("degraded")
-    return FieldModel(load(path), new_state(rng, float(cfg["white_fraction"]), float(cfg["tau_s"])), rng, float(dt), dict(degraded) if degraded else None)
+    threshold_tau = cfg.get("threshold_tau_s")
+    state = new_state(rng, float(cfg["white_fraction"]), float(cfg["tau_s"]), float(threshold_tau) if threshold_tau is not None else None)
+    return FieldModel(load(path), state, rng, float(dt), dict(degraded) if degraded else None)
 
 
 def degraded_draw(model: FieldModel, share_degraded: float, share_failed: float, r_c: FloatArray) -> tuple[FloatArray, FloatArray] | None:
