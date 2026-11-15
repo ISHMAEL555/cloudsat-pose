@@ -35,10 +35,10 @@ then carry on with "In progress".
   NAV-02 (spin 2), NAV-03, NAV-04, NAV-05 and the false-abort rate fail on rendered data; the measured
   error model (tau 11-30 s, 87-98% correlated) goes to 7d. Architecture diagram updated.
 
-## In progress
+## Closed
 
-- Single-process timing run (seed 6400, spin 2, worktree ../cloudsat-pose-7c) for PERF-01's worst
-  frame without four renders sharing the PC; its result goes into the timing section of the results.
+- GNC-PERF-01 settled by single-process runs (50.6 ms worst with YOLO on the CPU, 68.5 ms on the GPU);
+  7c tagged `phase7c-reviewed`. 7d continues on branch `phase7d-gnc-fdir`.
 
 ## Next
 
