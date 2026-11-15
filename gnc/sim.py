@@ -136,7 +136,7 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
         allocator=allocation.from_config(vehicle, configs.gnc["allocation"]),
         gains=control.gains(inertia_a, control_cfg["omega_n_rad_s"], control_cfg["zeta"]),
         mpc=guidance.from_config(configs.gnc, configs.scenario, n),
-        modes=mode_manager.from_config(configs.gnc, configs.scenario),
+        modes=mode_manager.from_config(configs.gnc, {**configs.scenario, "abort_trigger": drawn_abort(configs.scenario.get("abort_trigger"), seed)}),
         accel=accel,
         burn=abort.from_config(configs.gnc, n),
         rng=rng,
@@ -153,6 +153,18 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
         sigma = np.r_[np.full(3, float(settings["sigma_force_n"])), np.full(3, float(settings["sigma_torque_nm"]))]
         sim.thruster_monitor = fdir.ThrusterMonitor(sim.allocator.b_matrix, sim.allocator.f_max, sigma, int(settings["window_steps"]), float(settings["detect_sigmas"]))
     return sim
+
+
+def drawn_abort(spec: Any, seed: int) -> Any:
+    """Return the run's scripted abort: as given, or for `{mode: random, approach_range_m: [lo, hi],
+    hold_after_s: [lo, hi], hold_share: p}` a trigger in HOLD (probability p) or in APPROACH, drawn per
+    seed from its own stream (7d abort sweep)."""
+    if not isinstance(spec, dict) or spec.get("mode") != "random":
+        return spec
+    rng = np.random.default_rng([seed, 15])
+    if rng.random() < float(spec["hold_share"]):
+        return {"mode": "HOLD", "after_s": float(rng.uniform(*spec["hold_after_s"]))}
+    return {"mode": "APPROACH", "range_m": float(rng.uniform(*spec["approach_range_m"]))}
 
 
 def drawn_fault(spec: dict[str, Any] | None, seed: int, count: int) -> dict[str, Any] | None:

@@ -58,6 +58,8 @@ def main() -> None:
     for kind in ("stuck_on", "stuck_off"):
         synthetic_version("scenario_7d_spin2", f"7d_mc_fault_{kind}", common,
                           {"thruster_fault": {"index": "random", "kind": kind, "start_s": [250.0, 1000.0]}})
+    synthetic_version("scenario_7d_spin2", "7d_mc_abort", common,
+                      {"abort_trigger": {"mode": "random", "approach_range_m": [13.5, 30.0], "hold_after_s": [0.0, 280.0], "hold_share": 0.5}})
     print("written")
 
 
