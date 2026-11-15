@@ -31,7 +31,7 @@ def error_block() -> dict[str, Any]:
     lateral = degraded["lateral_rms_fraction"]
     return {"model": "view_field", "view_field": {
         "path": str(FIELD.relative_to(ROOT)), "sha256": hashlib.sha256(FIELD.read_bytes()).hexdigest(),
-        "white_fraction": float(fit["white_fraction"]), "tau_s": float(fit["tau_s"]),
+        "white_fraction": float(fit["white_fraction"]), "tau_s": float(fit["tau_s"]), "threshold_tau_s": float(fit["threshold_tau_s"]),
         "degraded": {"boresight": float(degraded["boresight_rms_fraction"]), "lateral_x": float(lateral[0]), "lateral_y": float(lateral[1]),
                      "nees_mean": float(degraded["nees_mean"])} if degraded.get("pass") else None}}
 

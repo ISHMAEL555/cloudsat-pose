@@ -396,3 +396,43 @@ Findings that stay open for the end-of-7d review:
    mekf.torque_observer_s`, set in the 7d scenarios, off for 7b and 7c). With it the 2 deg run
    reaches HOLD with pose NEES 6.97. Misalignment still raises the worst pointing error from 0.21 to
    1.63 deg (GNC-CTL-01's 2 deg: 1.2x), which the Monte Carlo measures.
+
+## 17. The view field's validation (revision 4)
+
+**The field and its fit.** The sweep (48 000 frames, 05:18-07:10 UTC) agrees with 7c per frame:
+boresight RMS 1.34-1.53% of range, gross 1.0-1.2%, raw NEES median 2.2-3.3. Nearly every unsolved
+frame has exactly 4-5 confident keypoints: 3.0 of the 3.5% at 13 m. The 7c tuning logs predate the
+true-pose columns, so the generator's white share and tau were fitted on the roll-invariant
+components (attitude in B, boresight) with the field averaged over roll: white share 4.6%, tau 15.9 s.
+
+**First validation (revision 3 generator): fail.** The held-out time structure passed in every set,
+but dropouts were far too long (p90 711 s at spin 0, 44 s at spin 2). The share criterion failed as
+well: the sweep's no-solution share at the views where 6104 and 6107 lost the solution is 0.37, not
+>= 0.5. **The hypothesis behind the criterion is wrong.** Whether a frame fails depends on the view
+*and* the lighting, which the sweep drew afresh per frame. With a failure threshold fixed per run, a
+static marginal view failed for the whole run.
+
+**Revision 4 generator.** The thresholds vary in time: u = Phi(z), z a unit Gauss-Markov process of time
+constant tau_u. tau_u was fitted on the 7c tuning runs only, by a rule fixed before it ran (the generated
+dropout p90 closest in log ratio to the rendered one, 2.8 s): **tau_u = 10 s** (3.0 s generated).
+
+**Second validation, same acceptance rule: fail in two of three sets.** This is the second look at the
+held-out data. It validates the error model, not the GNC, but it is stated here:
+
+| Set | tau (rendered / model) | correlated fraction | dropout p90 | longest dropout | verdict |
+|---|---|---|---|---|---|
+| spin 0 | 30 (grid end) / 12.3 s | 0.96 / 0.94 | 0.6 / 2.9 s | 38.4 / 12.2 s | tau and p90 fail |
+| spin 2 | 10.8 / 13.6 s | 0.88 / 0.95 | 6.0 / 5.1 s | 23.1 / 26.9 s | pass |
+| back-lit | 11.2 / 12.0 s | 0.98 / 0.94 | 10.2 / 3.5 s | 28.3 / 24.8 s | p90 fails |
+
+**Decision (review, delegated).** The generator is used for the Monte Carlo as it is; it is not
+iterated against the held-out runs again. It reproduces the per-frame errors, their time structure in
+every set, and every statistic at 2 deg/s. It does not reproduce the dropout length distribution at
+spin 0 (too many short dropouts, too few long ones) or back-lit (too few long ones). The Monte Carlo rows
+that depend on dropouts (GNC-FDIR-03, the vision-loss outcomes) are therefore marked **not validated at
+spin 0 and back-lit**. GNC-FDIR-03 is judged on the Monte Carlo and the rendered verification set
+together, and the results state which set each conclusion rests on.
+
+**Degraded measurement: qualified.** 987 sweep frames with 4-5 confident keypoints (985 with 5), filter
+attitude error 2.5 deg: mean NEES 2.84 (R conservative), boresight RMS 2.0% and lateral 0.34% of range.
+All three acceptance limits are met (>= 500 frames, NEES <= 6, boresight <= 3%), so the degraded mode stays in.
