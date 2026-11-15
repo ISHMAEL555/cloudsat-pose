@@ -96,6 +96,22 @@ def draw_sun_c(rng: np.random.Generator, scenario: dict[str, Any], dcm_ch: Float
     return dcm_ch @ lighting.sun_in_H(geometry, float(rng.uniform(0.0, duration)))
 
 
+def draw_pose(task: tuple[int, int, int], directions: FloatArray, rng: np.random.Generator) -> tuple[FloatArray, FloatArray]:
+    """Return the cell's true [BC] and r_C; these are the task stream's first draws (roll, then boresight offset)."""
+    d_idx, k_idx, m_idx = task
+    roll = 2.0 * np.pi * (k_idx + rng.uniform()) / ROLLS
+    dcm_bc = camera_attitude(directions[d_idx], roll)
+    offset = rng.normal(0.0, BORESIGHT_SIGMA_RAD, 2)
+    r_c = RANGES_M[m_idx] * np.array([offset[0], offset[1], 1.0]) / np.linalg.norm([offset[0], offset[1], 1.0])
+    return dcm_bc, r_c
+
+
+def true_pose(task_index: int, directions: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """Return a logged frame's exact true pose from its task index (replays the task stream)."""
+    task = task_grid()[task_index]
+    return draw_pose(task, directions, np.random.default_rng([SEED_BASE, task_index]))
+
+
 def one_frame(task: tuple[int, int, int], directions: FloatArray, context: dict[str, Any]) -> dict[str, Any]:
     """Render, detect and solve one cell's frame; return its row."""
     from filter import mekf  # noqa: PLC0415
@@ -107,10 +123,7 @@ def one_frame(task: tuple[int, int, int], directions: FloatArray, context: dict[
     index = task_grid_index(task)
     rng = np.random.default_rng([SEED_BASE, index])
     range_m = RANGES_M[m_idx]
-    roll = 2.0 * np.pi * (k_idx + rng.uniform()) / ROLLS
-    dcm_bc = camera_attitude(directions[d_idx], roll)
-    offset = rng.normal(0.0, BORESIGHT_SIGMA_RAD, 2)
-    r_c = range_m * np.array([offset[0], offset[1], 1.0]) / np.linalg.norm([offset[0], offset[1], 1.0])
+    dcm_bc, r_c = draw_pose(task, directions, rng)
     sun_c = draw_sun_c(rng, context["scenario"], context["dcm_ch"][m_idx])
     lit = context["perception"]["lighting"]
     strength, ambient = float(rng.uniform(*lit["sun_strength"])), float(rng.uniform(*lit["ambient"]))

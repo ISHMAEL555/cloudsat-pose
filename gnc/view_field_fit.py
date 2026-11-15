@@ -46,8 +46,11 @@ def samples_from_sweep(directory: Path = vs.OUT) -> dict[str, FloatArray]:
     roll, range_m = table["roll"].to_numpy(), table["range_m"].to_numpy()
     raw = table.select([f"err_{i}" for i in range(6)]).to_numpy()
     error = np.array([vf.normalised_error(e, r, m) if np.all(np.isfinite(e)) else np.full(6, np.nan) for e, r, m in zip(raw, roll, range_m, strict=True)])
-    return {"view": view, "roll": roll, "range_m": range_m, "solved": table["solved"].to_numpy().astype(bool),
-            "gross": table["gross"].to_numpy().astype(bool), "error": error}
+    confident = np.sum(np.nan_to_num(table.select([f"conf_{i}" for i in range(11)]).to_numpy()) > 0.5, axis=1)
+    solved = table["solved"].to_numpy().astype(bool)
+    degraded = table["detected"].to_numpy().astype(bool) & ~solved & np.isin(confident, [4, 5])
+    return {"view": view, "roll": roll, "range_m": range_m, "solved": solved,
+            "gross": table["gross"].to_numpy().astype(bool), "error": error, "degraded": degraded}
 
 
 def build_field() -> vf.ViewField:

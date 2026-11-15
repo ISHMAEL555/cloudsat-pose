@@ -124,3 +124,14 @@ def test_generate_gives_a_measurement_with_the_calibrated_r() -> None:
     assert solved.valid and solved.covariance.shape == (6, 6) and np.all(np.isfinite(solved.true_error))
     failed = vf.generate(model, synthetic, 0.1, dcm_to_beta(vs.camera_attitude(np.array([0.0, 0.0, 1.0]), 0.4)), r_c)
     assert not failed.valid and failed.kind == "failed"
+
+
+def test_degraded_draw_only_where_failures_are_mostly_degraded() -> None:
+    """The generator offers a degraded position only where most failures had 4-5 confident keypoints."""
+    rng = np.random.default_rng(7)
+    model = vf.FieldModel(small_field(), vf.new_state(rng, 0.1, 10.0), rng, 0.1,
+                          {"boresight": 0.02, "lateral_x": 0.004, "lateral_y": 0.004, "nees_mean": 2.5})
+    r_c = np.array([0.0, 0.0, 13.0])
+    assert vf.degraded_draw(model, 0.1, 0.9, r_c) is None
+    r, cov = vf.degraded_draw(model, 0.8, 0.9, r_c)
+    assert np.linalg.norm(r - r_c) < 2.0 and np.allclose(np.diag(cov), (13.0 * np.array([0.004, 0.004, 0.02])) ** 2 * 3.0 / 2.5)

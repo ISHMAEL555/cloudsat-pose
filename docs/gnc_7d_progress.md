@@ -10,20 +10,16 @@ last commit on the branch matches the "Done" list below, then carry on with "In 
 
 ## In progress
 
-- Step 1: `gnc/view_sweep.py` (rendering sweep, tests), `gnc/view_field.py` (field, generator and the
-  `errors.yaml: model: view_field` measurement source, tests), `gnc/view_field_fit.py` (fit on the 7c
-  tuning runs, validation on the 7c held-out runs). The sweep starts when the 7c PERF-01 timing runs
-  have finished (they must not share the PC).
-- Written ahead, tested per module, not yet committed (the full suite waits for the timing runs):
-  - `gnc/pnp_degraded.py` (4.2 position-only solve, 4.3 seeded LM), `gnc/fdir_nav.py` (4.1 flag and
-    arbitration, wired into `gnc/navigation.py` behind `nav.yaml: fdir.enabled`, off by default; 4.3
-    flip hypothesis with the detections now kept in `perception.FrameRecord`).
-  - `gnc/fdir.py` thruster isolation, `allocation.with_fault`, fault injection and the monitor in
-    `gnc/sim.py` (scenario `thruster_fault`, `fdir_thrusters`); latch valves assumed (note section 16).
-  - `gnc/attitude_knowledge.py` behind `nav.yaml: attitude_knowledge.enabled`, off by default.
-  - `cpp/nav/` with `gnc/export_nav_case.py` and `tests/test_cpp_filter.py` (GNC-SW-01: C++ against
-    Python 1.4e-14 relative at worst on a 600-step case, gate decisions identical).
-  - `gnc/summary.py`: the run summary moved out of `gnc/sim.py`, which had passed 500 lines.
+- Committed and tested (full suite 529): the 7d code of step 1-3 (0edfb54, 8289bdb and the next commit):
+  view sweep, field, generator and fit tools; degraded measurement (rendered and generator) with its
+  qualification tool `gnc/degraded_qualify.py`; disagreement flag with the CW EKF as arbiter; flip
+  hypothesis; NIS window; thruster isolation with latch valves; attitude knowledge; torque observer;
+  inertia and misalignment dispersions; MEKF replay inputs in the 7d logs and the refit tool
+  `gnc/tune_7d.py` (replay checked against the live filter: NEES 4.26 / 4.26, attitude 1.17 / 1.17 deg);
+  `gnc/nav_diagnostics.py` and `gnc/summary.py` split out (500-line rule); C++ filter (GNC-SW-01).
+- Running: the view sweep (48 000 frames, started 05:18 UTC, `results/gnc/view_sweep.log`), then the
+  scratchpad chain `chain_7d.sh` (log `results/gnc/chain_7d.log`): field build, fit, validation,
+  degraded qualification, and, if it passes and the tree is clean, the rendered tuning runs 7000-7005.
 
 ## Next
 

@@ -32,6 +32,7 @@ fdir:                                     # 7d disagreement flag (docs/gnc_7d_de
   restart_after_frames: 20                # flagged frames consistent with the MEKF's coasting prediction that restart the CW EKF
   coasting_gate_nis_3_dof: 11.3449        # chi-square(3) at 99%
   flip_reprojection_factor: 1.5           # 4.3: the prediction-seeded PnP may replace a rejected rendered frame if its reprojection RMS is within this factor
+  degraded_measurement: false             # 4.2: position-only measurement from 4-5 confident keypoints (after the qualification)
   nis_window_frames: 50                   # 4.4: windowed mean of the MEKF NIS over this many measured frames
   nis_bound: null                         # 4.4: set after the MEKF refit on the tuning seeds (null: no NIS trigger)
 

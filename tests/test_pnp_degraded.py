@@ -104,3 +104,26 @@ def test_flip_hypothesis_recovers_the_pose_the_image_supports(monkeypatch) -> No
     assert alternative is not None and alternative.kind == "flip"
     assert np.allclose(alternative.r_C, r, atol=1e-6)
     assert np.all(np.abs(alternative.true_error) < 1e-6)
+
+
+def test_degraded_position_from_a_rendered_frame(monkeypatch) -> None:
+    """A frame with 5 confident keypoints and no PnP solution gives the position from the predicted attitude."""
+    from types import SimpleNamespace
+
+    from filter import mekf_gm
+    from gnc import fdir_nav, perception
+    from pose.attitude import dcm_to_beta
+
+    dcm, r = pose(6, 14.0)
+    uv = pd.project(POINTS, K, dcm, r)
+    conf = np.zeros(11)
+    conf[[0, 2, 4, 6, 8]] = 0.9
+    monkeypatch.setattr(perception, "renderer", lambda cfg: SimpleNamespace(k_matrix=K))
+    monkeypatch.setattr(perception, "detector", lambda cfg: SimpleNamespace(threshold_mode="adaptive"))
+    record = perception.FrameRecord(True, 5, False, float("nan"), uv=uv, conf=conf, inliers=np.zeros(11, dtype=bool), box_diagonal_px=170.0)
+    nav = SimpleNamespace(view_model=None, camera=SimpleNamespace(last=record, points_b=POINTS, render_cfg={}, detector_cfg={}))
+    predicted = mekf_gm.initialise(dcm_to_beta(dcm), r, np.eye(6) * 1e-4, 0.4)
+    out = fdir_nav.degraded_position(nav, predicted)
+    assert out is not None and np.allclose(out[0], r, atol=1e-4) and out[1].shape == (3, 3)
+    record.keypoints_confident = 3
+    assert fdir_nav.degraded_position(nav, predicted) is None
