@@ -11,12 +11,14 @@ flowchart LR
         DYN[dynamics.step<br/>CW translation, Euler's equations]
         ACC[sensors.measure<br/>accelerometer model]
     end
-    subgraph sensing [Synthetic vision, 10 Hz, 7b]
-        PNP[measurement_model.generate<br/>PnP pose + R, errors, outliers]
+    subgraph sensing [Vision, 10 Hz: one of the two per scenario]
+        PNP[measurement_model.generate<br/>7b synthetic PnP pose + R]
+        LIT[lighting.sun_in_C<br/>Sun from orbit geometry, eclipse,<br/>back-lit cone, 7c]
+        REN[perception.observe, 7c<br/>Blender render, frozen YOLO,<br/>frozen PnP + R]
     end
     subgraph loop [GNC, 10 Hz]
-        NAV[navigation.step<br/>guard, MEKF pose + spin,<br/>CW EKF rho, v; 7a: perfect]
-        MM[mode_manager.update<br/>INIT: attitude + nav convergence gates,<br/>APPROACH, HOLD, ABORT]
+        NAV[navigation.step<br/>guard, MEKF pose + spin,<br/>CW EKF rho, v, lock-out restart<br/>from the MEKF position; 7a: perfect]
+        MM[mode_manager.update<br/>INIT: attitude + nav convergence gates,<br/>APPROACH, HOLD, ABORT;<br/>15 rejected frames or 30 s unsolved]
         GUI[guidance.plan, 1 Hz<br/>MPC on CW, OSQP]
         PNT[pointing.command<br/>boresight on target]
         CTL[control.wrench<br/>attitude PD + guidance force]
@@ -27,6 +29,9 @@ flowchart LR
     end
     DYN -- TruthState --> PNP
     PNP -- PnpMeasurement --> NAV
+    DYN -- "TruthState (pose for the renderer)" --> REN
+    LIT -- "Sun direction, back-lit flag" --> REN
+    REN -- "PnpMeasurement (or none)" --> NAV
     DYN -- "TruthState (chaser attitude, known)" --> NAV
     DYN -- TruthState --> ACC
     ACC -- ImuSample --> ABT
@@ -61,7 +66,10 @@ shadow) for the target's pose and spin and the CW EKF for the relative motion, f
 generator `measurement_model.generate`, and the pulse accumulator behind the allocator; the 7a
 perfect navigation stays selectable per scenario (`navigation: truth | filter`). The chaser's own
 attitude is taken from the truth (no star tracker or gyro model, a known limit). 7c replaces
-`measurement_model.generate` with rendered frames through the Phase 3 and 4 pipeline; 7d fills
+`measurement_model.generate` with rendered frames through the Phase 3 and 4 pipeline (done:
+`measurements: rendered` per scenario, `configs/gnc/perception.yaml`, `gnc/lighting.py`; a frame
+without a PnP solution reaches the navigation as "no measurement", and the mode manager coasts it for
+up to 30 s, while 15 solved frames rejected in a row still abort); 7d fills
 `fdir.check` and ports the filters to C++. Configuration added in 7b: `configs/gnc/errors.yaml`
 (the measurement-error model, each block marked measured or assumed) and `configs/gnc/nav.yaml`
 (the filters; the MEKF constants are read from `configs/final.yaml`).
