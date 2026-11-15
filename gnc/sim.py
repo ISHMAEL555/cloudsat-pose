@@ -144,7 +144,7 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
         navigator=navigator,
         pulser=pulses.from_config(vehicle, 1.0 / configs.gnc["rates"]["control_hz"]) if configs.scenario.get("min_on_time", False) else None,
     )
-    sim.thruster_fault = configs.scenario.get("thruster_fault")
+    sim.thruster_fault = drawn_fault(configs.scenario.get("thruster_fault"), seed, sim.allocator.count)
     misalignment = (configs.scenario.get("dispersion") or {}).get("thruster_misalignment_deg")
     if misalignment:
         sim.b_true = misaligned_matrix(vehicle, float(misalignment), np.random.default_rng([seed, 13]))
@@ -153,6 +153,20 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
         sigma = np.r_[np.full(3, float(settings["sigma_force_n"])), np.full(3, float(settings["sigma_torque_nm"]))]
         sim.thruster_monitor = fdir.ThrusterMonitor(sim.allocator.b_matrix, sim.allocator.f_max, sigma, int(settings["window_steps"]), float(settings["detect_sigmas"]))
     return sim
+
+
+def drawn_fault(spec: dict[str, Any] | None, seed: int, count: int) -> dict[str, Any] | None:
+    """Return the run's thruster fault: as given, or with `index: random` and `start_s: [lo, hi]` drawn per
+    seed from its own stream (7d fault set)."""
+    if spec is None:
+        return None
+    rng = np.random.default_rng([seed, 14])
+    out = dict(spec)
+    if out.get("index") == "random":
+        out["index"] = int(rng.integers(count))
+    if isinstance(out.get("start_s"), list):
+        out["start_s"] = float(rng.uniform(*out["start_s"]))
+    return out
 
 
 def misaligned_matrix(vehicle: dict[str, Any], sigma_deg: float, rng: np.random.Generator) -> FloatArray:
