@@ -46,6 +46,7 @@ class ViewField:
     mean: FloatArray  # (M, D, K, 6)
     scatter: FloatArray  # (M, D, K, 6)
     weight: FloatArray  # (M, D, K) total kernel weight behind each node, for diagnostics
+    degraded_share: FloatArray | None = None  # (M, D, K) share of frames with 4-5 confident keypoints and no PnP solution (7d 4.2)
     _tree: cKDTree | None = field(default=None, repr=False)
 
     def tree(self) -> cKDTree:
@@ -112,7 +113,8 @@ def build(samples: dict[str, FloatArray], directions: FloatArray, rolls: FloatAr
     """
     sd, sr = np.deg2rad(sigma_direction_deg), np.deg2rad(sigma_roll_deg)
     shape = (len(ranges), len(directions), len(rolls))
-    out = {k: np.full(shape, np.nan) for k in ("fail_share", "gross_share", "weight")}
+    out = {k: np.full(shape, np.nan) for k in ("fail_share", "gross_share", "weight", "degraded_share")}
+    degraded = samples.get("degraded", np.zeros(len(samples["roll"]), dtype=bool))
     out |= {k: np.full(shape + (POSE,), np.nan) for k in ("gross_mean", "mean", "scatter")}
     for m, range_m in enumerate(ranges):
         at_range = np.flatnonzero(np.isclose(samples["range_m"], range_m))
@@ -130,6 +132,7 @@ def build(samples: dict[str, FloatArray], directions: FloatArray, rolls: FloatAr
                 out["weight"][m, d, k] = total
                 solved, gross = samples["solved"][local], samples["gross"][local]
                 out["fail_share"][m, d, k] = w @ (~solved) / total
+                out["degraded_share"][m, d, k] = w @ degraded[local] / total
                 out["gross_share"][m, d, k] = w @ (solved & gross) / total
                 good = solved & ~gross
                 out["mean"][m, d, k], out["scatter"][m, d, k] = weighted_moments(samples["error"][local][good], w[good])
@@ -161,7 +164,10 @@ def query(f: ViewField, view_b: FloatArray, roll: float, range_m: float) -> dict
     """Return the interpolated field at a geometry; NaN nodes (no sweep data) are left out of the average."""
     terms = interpolation_weights(f, view_b, roll, range_m)
     out: dict[str, Any] = {}
-    for name in ("fail_share", "gross_share", "mean", "scatter", "gross_mean"):
+    for name in ("fail_share", "gross_share", "mean", "scatter", "gross_mean", "degraded_share"):
+        if getattr(f, name) is None:
+            out[name] = 0.0
+            continue
         values = [(getattr(f, name)[m, d, k], w) for m, d, k, w in terms]
         values = [(v, w) for v, w in values if np.all(np.isfinite(v))]
         total = sum(w for _, w in values)
@@ -196,8 +202,9 @@ def draw(f: ViewField, state: FieldState, rng: np.random.Generator, dt: float, v
 
 def save(f: ViewField, path: Path) -> None:
     """Write the field to an .npz file."""
+    extra = {} if f.degraded_share is None else {"degraded_share": f.degraded_share}
     np.savez_compressed(path, directions=f.directions, rolls=f.rolls, ranges=f.ranges, fail_share=f.fail_share,
-                        gross_share=f.gross_share, gross_mean=f.gross_mean, mean=f.mean, scatter=f.scatter, weight=f.weight)
+                        gross_share=f.gross_share, gross_mean=f.gross_mean, mean=f.mean, scatter=f.scatter, weight=f.weight, **extra)
 
 
 def load(path: Path) -> ViewField:
@@ -214,6 +221,8 @@ class FieldModel:
     state: FieldState
     rng: np.random.Generator
     dt: float
+    degraded: dict[str, float] | None = None  # measured degraded-measurement errors (gnc/degraded_qualify.py); None: off
+    last_degraded: tuple[FloatArray, FloatArray] | None = None  # this frame's (r_C, R_pos) if a degraded solution exists
 
 
 def from_config(cfg: dict[str, Any], run_seed: int, dt: float) -> FieldModel:
@@ -227,7 +236,21 @@ def from_config(cfg: dict[str, Any], run_seed: int, dt: float) -> FieldModel:
     if cfg.get("sha256") and digest != cfg["sha256"]:
         raise ValueError(f"view field {path} has sha256 {digest}, the config expects {cfg['sha256']}")
     rng = np.random.default_rng([int(run_seed), 10])  # its own stream: the other draws of a run stay as they were
-    return FieldModel(load(path), new_state(rng, float(cfg["white_fraction"]), float(cfg["tau_s"])), rng, float(dt))
+    degraded = cfg.get("degraded")
+    return FieldModel(load(path), new_state(rng, float(cfg["white_fraction"]), float(cfg["tau_s"])), rng, float(dt), dict(degraded) if degraded else None)
+
+
+def degraded_draw(model: FieldModel, share_degraded: float, share_failed: float, r_c: FloatArray) -> tuple[FloatArray, FloatArray] | None:
+    """Return a degraded position (r_C, R_pos) for a failed frame where most failures are 4-5-keypoint ones, or None.
+
+    Errors are drawn with the qualification's measured RMS (boresight and lateral, as fractions of range);
+    the reported R is that covariance scaled by 3 / mean NEES, as conservative as the real R_pos was."""
+    if model.degraded is None or not share_failed > 0.0 or share_degraded < 0.5 * share_failed:
+        return None
+    range_m = float(np.linalg.norm(r_c))
+    sigma = range_m * np.array([model.degraded["lateral_x"], model.degraded["lateral_y"], model.degraded["boresight"]])
+    error = sigma * model.rng.standard_normal(3)
+    return r_c + error, np.diag(sigma**2) * (3.0 / float(model.degraded["nees_mean"]))
 
 
 def generate(model: FieldModel, synthetic: Any, t: float, beta_bc: FloatArray, r_c: FloatArray) -> Any:
@@ -242,7 +265,11 @@ def generate(model: FieldModel, synthetic: Any, t: float, beta_bc: FloatArray, r
     kind, error = draw(model.field_, model.state, model.rng, model.dt, view_b, roll, float(np.linalg.norm(r_c)))
     covariance, count = mm.geometry(synthetic, dcm_bc, r_c)
     blank = np.full(POSE, np.nan)
+    model.last_degraded = None
     if kind == "failed" or covariance is None:
+        if kind == "failed" and covariance is not None:
+            q = query(model.field_, view_b, roll, float(np.linalg.norm(r_c)))
+            model.last_degraded = degraded_draw(model, q["degraded_share"], q["fail_share"], r_c)
         return mm.PnpMeasurement(t, None, None, None, False, "failed", blank, count)
     beta = mekf.apply_rotation(beta_bc, error[:3])
     r = r_c + error[3:]

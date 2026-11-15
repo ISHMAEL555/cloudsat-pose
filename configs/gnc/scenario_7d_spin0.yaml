@@ -80,6 +80,7 @@ nav:
     torque_observer_s: 2.0
   fdir:
     enabled: true
+    degraded_measurement: true
   attitude_knowledge:
     enabled: true
 fdir_thrusters: true

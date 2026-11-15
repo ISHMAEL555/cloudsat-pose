@@ -343,6 +343,9 @@ def nav_columns(diag: navigation.NavDiagnostics | None) -> dict[str, Any]:
             cols[f"{name}_{axis}"] = float(value)
     for name, value in zip(("xx", "yy", "zz", "xy", "xz", "yz"), diag.r_H):
         cols[f"r_H_{name}"] = float(value)
+    if diag.mekf_in is not None:  # 7d FDIR runs only (every row), so 7a-7c logs keep their columns
+        cols.update({f"mekf_in_{i}": float(v) for i, v in enumerate(diag.mekf_in)})
+        cols.update(nav_flag=diag.flag_active, nav_degraded=diag.degraded)
     return cols
 
 

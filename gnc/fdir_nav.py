@@ -156,10 +156,17 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
             count(nav, f"gross_{'rejected' if not accepted else 'accepted'}_{meas.kind}")
     r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
     z = -dcm_hc @ meas.r_C if (meas.valid and (accepted or nav.disagreement.active)) else None  # flagged: the CW EKF arbitrates
+    degraded = None
+    if not meas.valid and nav.degraded_enabled:
+        degraded = degraded_position(nav, predicted)
+        if degraded is not None:  # 4.2: 4-5 confident keypoints, position from the MEKF attitude, to the CW EKF only
+            z, r_h = -dcm_hc @ degraded[0], dcm_hc @ degraded[1] @ dcm_hc.T
+            count(nav, "degraded_frames")
     b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
     cw_result = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, z, nav.gate_cw, b)
     nav.cw_state, nis_cw, cw_accepted = cw_result.state, cw_result.nis, cw_result.accepted
-    nav.replay = {"z_H": z if z is not None else np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": b}
+    nav.replay = {"z_H": z if z is not None else np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": b, "degraded": degraded is not None,
+                  "mekf_in": np.r_[r_now[np.triu_indices(6)], a_c, euler[2] if euler is not None else nav.dcm_CA @ truth.omega_AN]}
     action = record(nav.disagreement, nav.fdir, accepted, cw_accepted, coasting_nis) if z is not None else "none"
     if accepted:
         rows = np.arange(6) if position_update_allowed(nav.disagreement, cw_accepted) else ATTITUDE_ROWS
@@ -248,3 +255,25 @@ def pre_window_estimate(window: NisWindow, n: float, dt: float, q_v: float, tau:
     for _, u_h in window.snapshots[1:]:
         state = cw_ekf.filter_step(state, n, dt, u_h, q_v, tau, fraction, r_h, None).state
     return state
+
+
+def degraded_position(nav: Any, predicted: GmState) -> tuple[FloatArray, FloatArray] | None:
+    """Return a frame's degraded position (r_C, R_pos) when the frozen PnP found no solution (note 4.2), or None.
+
+    Rendered runs solve it from the frame's detections with the MEKF's predicted attitude and its
+    covariance; view-field runs take the generator's draw.
+    """
+    if nav.view_model is not None:
+        return nav.view_model.last_degraded
+    record = getattr(nav.camera, "last", None) if nav.camera is not None else None
+    if record is None or record.uv is None or not 4 <= record.keypoints_confident <= 5:
+        return None
+    from gnc import perception, pnp_degraded  # noqa: PLC0415
+    from pose.attitude import beta_to_dcm  # noqa: PLC0415
+
+    k = perception.renderer(nav.camera.render_cfg).k_matrix
+    mode = perception.detector(nav.camera.detector_cfg).threshold_mode
+    result = pnp_degraded.solve_position(nav.camera.points_b, record.uv, record.conf, k, record.box_diagonal_px,
+                                         beta_to_dcm(predicted.beta), predicted.covariance[:3, :3], mode)
+    return (result.r_c, result.covariance) if result.success else None
+
