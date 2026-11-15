@@ -34,3 +34,15 @@ def test_monitor_is_silent_without_a_fault() -> None:
     assert "thruster_fault_index" not in with_monitor
     for key in ("dv_total_m_s", "min_distance_m", "pointing_error_max_deg"):
         assert np.isclose(with_monitor[key], without[key], rtol=0, atol=0)
+
+
+def test_misaligned_matrix_keeps_magnitudes_and_turns_directions() -> None:
+    """Each thruster keeps 1 N per N of command; directions turn by about the stated sigma."""
+    from gnc.config import CONFIG_DIR, load_yaml
+
+    vehicle = load_yaml(CONFIG_DIR / "vehicle.yaml")
+    b_true = sim.misaligned_matrix(vehicle, 2.0, np.random.default_rng(0))
+    nominal = np.array([t["direction_A"] for t in vehicle["thrusters"]["list"]], dtype=float)
+    assert np.allclose(np.linalg.norm(b_true[:3], axis=0), 1.0)
+    angles = np.rad2deg(np.arccos(np.clip(np.sum(b_true[:3].T * nominal, axis=1), -1, 1)))
+    assert 0.5 < np.median(angles) < 6.0

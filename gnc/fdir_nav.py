@@ -8,9 +8,12 @@ two cases that look the same to the CW gate:
 - the **CW EKF is wrong** (the 7b lock-out case): the frames agree with the MEKF's coasting prediction.
   After `restart_after` such frames the CW EKF is restarted on the MEKF position.
 
-While the flag is set, the MEKF's position update is skipped (the attitude rows still update), so a
-burst cannot pull the MEKF position either. The flag clears after `clear_after` frames accepted by
-both filters. Pure functions on numpy arrays; the MEKF maths is filter/mekf_gm.py's with a row subset.
+While the flag is set the CW EKF is the arbiter: it sees every solved frame, and the MEKF uses a frame's
+position rows only if the CW EKF accepted it (the attitude rows always), so a burst cannot pull the MEKF
+position while the MEKF cannot drift away from the frames that agree with the dynamics. The flag clears
+after `clear_after` frames accepted by the CW EKF. (Revision 3: the first version needed frames accepted
+by both filters and kept all MEKF position updates out; on a synthetic run the MEKF then drifted, rejected,
+and the flag never cleared.) Pure functions on numpy arrays; the MEKF maths is filter/mekf_gm.py's with a row subset.
 """
 
 from dataclasses import dataclass, field
@@ -34,7 +37,7 @@ class Disagreement:
 
     active: bool = False
     agreeing_with_mekf: int = 0  # flagged frames consistent with the MEKF's coasting prediction
-    accepted_by_both: int = 0  # frames accepted by both filters since the flag was set
+    accepted_by_cw: int = 0  # frames the CW EKF accepted since the flag was set
     flagged_frames: int = 0
     restarts: int = 0
 
@@ -77,9 +80,10 @@ def rows_nis(state: GmState, y: FloatArray, fraction: float, measurement_covaria
     return float(y[rows] @ np.linalg.solve(s, y[rows]))
 
 
-def position_update_allowed(flag: Disagreement) -> bool:
-    """Return whether the MEKF may use this frame's position rows (not while the filters disagree)."""
-    return not flag.active
+def position_update_allowed(flag: Disagreement, cw_accepted: bool) -> bool:
+    """Return whether the MEKF may use this frame's position rows: always without the flag, and while it
+    is set only if the CW EKF accepted the frame."""
+    return (not flag.active) or cw_accepted
 
 
 def record(flag: Disagreement, settings: Settings, mekf_accepted: bool, cw_accepted: bool, coasting_nis: float) -> str:
@@ -90,17 +94,17 @@ def record(flag: Disagreement, settings: Settings, mekf_accepted: bool, cw_accep
     """
     if not flag.active:
         if mekf_accepted and not cw_accepted:
-            flag.active, flag.agreeing_with_mekf, flag.accepted_by_both, flag.flagged_frames = True, 0, 0, 1
+            flag.active, flag.agreeing_with_mekf, flag.accepted_by_cw, flag.flagged_frames = True, 0, 0, 1
             flag.agreeing_with_mekf += int(coasting_nis <= settings.coasting_gate)
         return "none"
     flag.flagged_frames += 1
-    if mekf_accepted and cw_accepted:
-        flag.accepted_by_both += 1
-        if flag.accepted_by_both >= settings.clear_after:
+    if cw_accepted:
+        flag.accepted_by_cw += 1
+        if flag.accepted_by_cw >= settings.clear_after:
             flag.active = False
             return "cleared"
         return "none"
-    if not cw_accepted and coasting_nis <= settings.coasting_gate:
+    if mekf_accepted and coasting_nis <= settings.coasting_gate:
         flag.agreeing_with_mekf += 1
         if flag.agreeing_with_mekf >= settings.restart_after:
             flag.active = False
@@ -110,9 +114,9 @@ def record(flag: Disagreement, settings: Settings, mekf_accepted: bool, cw_accep
 
 
 def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: FloatArray,
-                      a_c: FloatArray, r_now: FloatArray) -> tuple[bool, bool, float, float, bool]:
+                      a_c: FloatArray, r_now: FloatArray) -> tuple[bool, bool, float, float, bool, bool]:
     """Run both filters with the 7d disagreement flag (docs/gnc_7d_design.md, 4.1); return (MEKF accepted,
-    CW accepted, MEKF NIS, CW NIS, disputed).
+    CW accepted, MEKF NIS, CW NIS, disputed, usable for the mode manager).
 
     Order: the MEKF is propagated and gated; the CW EKF sees the frame if the MEKF gate passed; the flag
     is updated from both verdicts and the frame's position NIS against the MEKF's coasting prediction;
@@ -151,17 +155,17 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
         if meas.kind != "ok":
             count(nav, f"gross_{'rejected' if not accepted else 'accepted'}_{meas.kind}")
     r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
-    z = -dcm_hc @ meas.r_C if (meas.valid and accepted) else None
+    z = -dcm_hc @ meas.r_C if (meas.valid and (accepted or nav.disagreement.active)) else None  # flagged: the CW EKF arbitrates
     b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
     cw_result = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, z, nav.gate_cw, b)
     nav.cw_state, nis_cw, cw_accepted = cw_result.state, cw_result.nis, cw_result.accepted
     nav.replay = {"z_H": z if z is not None else np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": b}
     action = record(nav.disagreement, nav.fdir, accepted, cw_accepted, coasting_nis) if z is not None else "none"
     if accepted:
-        rows = np.arange(6) if position_update_allowed(nav.disagreement) else ATTITUDE_ROWS
+        rows = np.arange(6) if position_update_allowed(nav.disagreement, cw_accepted) else ATTITUDE_ROWS
         predicted = update_rows(predicted, y, nav.fraction_mekf, r_now, rows) if len(rows) < 6 else mekf_gm.update(predicted, y, nav.fraction_mekf, r_now)
     nav.mekf_state = predicted
-    if z is not None and not cw_accepted:
+    if z is not None and accepted and not cw_accepted:
         count(nav, "cw_only_rejections")
     if action == "restart_cw":
         restart_rho = -dcm_hc @ nav.mekf_state.r
@@ -171,7 +175,8 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
     if nav.disagreement.active:
         count(nav, "disputed_frames" if accepted and not cw_accepted else "flagged_frames")
     disputed = bool(accepted and nav.disagreement.active and not cw_accepted)
-    return accepted, cw_accepted, nis_mekf, nis_cw, disputed
+    usable = bool(accepted or (z is not None and cw_accepted))  # while flagged the CW EKF's acceptance counts
+    return accepted, cw_accepted, nis_mekf, nis_cw, disputed, usable
 
 
 def flip_hypothesis(nav: Any, predicted: GmState, meas: Any) -> Any:

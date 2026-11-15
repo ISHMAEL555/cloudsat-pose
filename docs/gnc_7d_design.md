@@ -382,3 +382,17 @@ Findings that stay open for the end-of-7d review:
    reached HOLD with the nominal hold error. GNC-FDIR-04 is worded accordingly (section 10).
 3. **Opposite thrusters have opposite columns** (section 4.5): isolation compares predicted fault
    sizes on a window wholly after the onset, one window after detection.
+4. **The disagreement flag deadlocked in revision 2's form.** It kept every MEKF position update out
+   while set and cleared only on frames both filters accepted. On a synthetic spin-2 run the MEKF
+   then drifted, rejected frames and the flag never cleared. The CW EKF is now the arbiter while the
+   flag is set: it sees every solved frame. The MEKF uses the position rows of frames the CW EKF
+   accepts, and the flag clears after 10 of them. With the rule on, the synthetic run matches the
+   run without it (HOLD, hold error 0.094 against 0.095 m, NEES 7.10 against 7.10).
+5. **Thruster misalignment exposed the MEKF's known input.** The MEKF's acceleration of r_C used the
+   chaser's angular acceleration from the commanded torque. At 13 m, a 1% torque error in a slew gives
+   millimetres per second squared. With 0.5 deg or 2 deg of misalignment the synthetic run aborted on
+   measurement rejection 6-12 s into APPROACH. A torque-disturbance observer now adds the low-passed
+   (2 s) difference between the gyro-measured torque and the command (`nav.yaml:
+   mekf.torque_observer_s`, set in the 7d scenarios, off for 7b and 7c). With it the 2 deg run
+   reaches HOLD with pose NEES 6.97. Misalignment still raises the worst pointing error from 0.21 to
+   1.63 deg (GNC-CTL-01's 2 deg: 1.2x), which the Monte Carlo measures.

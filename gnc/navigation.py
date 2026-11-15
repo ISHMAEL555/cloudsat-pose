@@ -114,6 +114,9 @@ class Navigator:
     knowledge: Any = None  # gnc.attitude_knowledge.AttitudeKnowledge (nav.yaml attitude_knowledge.enabled, 7d); None: truth
     flip_factor: float = 0.0  # 7d note 4.3: > 0 tries the prediction-seeded PnP on rejected rendered frames
     nis_window: fdir_nav.NisWindow | None = None  # 7d note 4.4 (nav.yaml fdir.nis_bound set); None: no NIS trigger
+    torque_observer_s: float | None = None  # 7d: time constant of the torque-disturbance observer; None: commanded torque (7b, 7c)
+    torque_disturbance: FloatArray = field(default_factory=lambda: np.zeros(3))
+    omega_an_prev: FloatArray | None = None
     sun: lighting.SunGeometry | None = None
     cw_restart_after: int = 20
     cw_state: cw_ekf.CwState | None = None
@@ -183,11 +186,13 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator, ru
         cw_restart_after=int(cw["restart_after_rejections"]),
         planned_rho_H=np.asarray(scenario["chaser"]["rho0_H_m"], dtype=float),
         planned_v_H=np.asarray(scenario["chaser"]["v0_H_m_s"], dtype=float),
-        **mekf_variants(nav, scenario),
+        **mekf_variants(nav, scenario, run_seed),
     )
     navigator.camera, navigator.sun = camera, sun
     if configs.errors.get("model", "synthetic") == "view_field" and camera is None:
         navigator.view_model = view_field.from_config(configs.errors["view_field"], int(scenario["seed"] if run_seed is None else run_seed), dt)
+    if nav["mekf"].get("torque_observer_s") is not None:
+        navigator.torque_observer_s = float(nav["mekf"]["torque_observer_s"])
     knowledge_cfg = nav.get("attitude_knowledge") or {}
     if knowledge_cfg.get("enabled", False):
         navigator.knowledge = attitude_knowledge.from_config(knowledge_cfg, int(scenario["seed"] if run_seed is None else run_seed), dt)
@@ -200,9 +205,13 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator, ru
     return navigator
 
 
-def mekf_variants(nav: dict[str, Any], scenario: dict[str, Any]) -> dict[str, Any]:
+def mekf_variants(nav: dict[str, Any], scenario: dict[str, Any], run_seed: int | None = None) -> dict[str, Any]:
     """Return which propagation model is operational, whether the other runs as a shadow, and the Euler
-    model's inertia (the scenario's with the assumed CAD error) and q_omega."""
+    model's inertia (the scenario's with the assumed CAD error) and q_omega.
+
+    7d Monte Carlo: with `dispersion.inertia_scale_error: e` in the scenario, the CAD error is drawn per
+    run, uniform in [1 - e, 1 + e] per principal axis, from the run's own stream, instead of the fixed
+    nav.yaml `inertia_scale`."""
     mekf_cfg = nav["mekf"]
     propagation = mekf_cfg.get("propagation", "constant_omega")
     if propagation not in ("constant_omega", "euler"):
@@ -212,7 +221,13 @@ def mekf_variants(nav: dict[str, Any], scenario: dict[str, Any]) -> dict[str, An
         return {}
     euler = mekf_cfg["euler"]
     inertia = np.asarray(scenario["target"]["inertia_kg_m2"], dtype=float)
-    scale = np.sqrt(np.asarray(euler["inertia_scale"], dtype=float))
+    spread = (scenario.get("dispersion") or {}).get("inertia_scale_error")
+    if spread:
+        seed = int(scenario["seed"] if run_seed is None else run_seed)
+        diagonal = np.random.default_rng([seed, 12]).uniform(1.0 - float(spread), 1.0 + float(spread), 3)
+    else:
+        diagonal = np.asarray(euler["inertia_scale"], dtype=float)
+    scale = np.sqrt(diagonal)
     return {
         "euler_inertia": inertia * np.outer(scale, scale),
         "euler_q_omega": float(euler["q_omega_rad2_s3"]),
@@ -250,6 +265,7 @@ def camera_frame_acceleration(nav: Navigator, truth: TruthState, force_A: FloatA
     """Return the known acceleration of r_C for the MEKF's propagation (module docstring)."""
     if not nav.thruster_input or nav.mekf_state is None:
         return np.zeros(3)
+    torque_A = attitude_knowledge.observed_torque(nav, truth, torque_A)
     omega_c = nav.dcm_CA @ truth.omega_AN
     omega_dot_c = nav.dcm_CA @ euler_omega_dot_torque(truth.omega_AN, nav.inertia_A, torque_A)
     r_c, v_c = nav.mekf_state.r, nav.mekf_state.v
@@ -299,6 +315,7 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
     nav.replay = {}
     restarted = False
     accepted = cw_accepted = disputed = False
+    usable: bool | None = None  # 7d FDIR path: usable for the mode manager; None: the MEKF's acceptance
     nis_mekf = nis_cw = float("nan")
 
     accel_a = specific_force_A if (burning and nav.use_accelerometer and specific_force_A is not None) else force_A / nav.mass
@@ -322,7 +339,7 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
         r_now = meas.covariance if meas.valid else nav.last_r
         if nav.fdir is not None:
             measured = bool(meas.valid)
-            accepted, cw_accepted, nis_mekf, nis_cw, disputed = fdir_nav.filters_with_fdir(nav, known, meas, dcm_hc, u_h, a_c, r_now)
+            accepted, cw_accepted, nis_mekf, nis_cw, disputed, usable = fdir_nav.filters_with_fdir(nav, known, meas, dcm_hc, u_h, a_c, r_now)
             if nav.nis_window is not None and fdir_nav.nis_window_step(nav.nis_window, nis_mekf if measured else float("nan"), nav.cw_state, u_h):
                 count(nav, "nis_divergence")
         else:
@@ -371,7 +388,7 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
             count(nav, "restarts")
 
     nav.omega_cn_prev = nav.dcm_CA @ known.omega_AN
-    estimate = assemble(nav, known, dcm_hc, meas, accepted, disputed)
+    estimate = assemble(nav, known, dcm_hc, meas, accepted if usable is None else usable, disputed)
     return estimate, diagnostics(nav, truth, estimate, meas, dcm_bc_true, omega_bc_true, dcm_hc_true, accepted, cw_accepted, nis_mekf, nis_cw, restarted)
 
 
