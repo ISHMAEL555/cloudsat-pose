@@ -436,3 +436,71 @@ together, and the results state which set each conclusion rests on.
 **Degraded measurement: qualified.** 987 sweep frames with 4-5 confident keypoints (985 with 5), filter
 attitude error 2.5 deg: mean NEES 2.84 (R conservative), boresight RMS 2.0% and lateral 0.34% of range.
 All three acceptance limits are met (>= 500 frames, NEES <= 6, boresight <= 3%), so the degraded mode stays in.
+
+## 18. The rendered tuning runs and the rejection rule (revision 5)
+
+**Tuning runs 7000-7005** (06c1704, 07:12-10:29 UTC, the Phase 5 MEKF model, no NIS bound yet): 4 of
+6 reach HOLD, no keep-out entry. **Two spin-2 runs abort on measurement rejection** (15 solved frames
+rejected in a row), both in the case section 4 meant to fix:
+
+| Run | When | What the frames were | Gate | Afterwards |
+|---|---|---|---|---|
+| 7005 | APPROACH, 13.0 m, 920.6 s | a gross burst of 28 frames (2.8 s): range 1.07-1.27 m (8-10%) long, attitude within 3 deg | MEKF rejects all 28 (correct, GNC-NAV-05); the CW EKF never sees them | 2.4% gross after it, all short |
+| 7003 | HOLD, 13.0 m, 1066.4 s | ordinary frames ("ok"): a step of the slow error, boresight 0.5 to 0.25 m, attitude by 4 deg | the MEKF rejects 14 of 16; the CW EKF never sees them | the same error regime, all ordinary |
+
+7005 is the rule doing exactly what 7a built it for, on a burst that does no harm if it is coasted
+through. 7003 is section 5's problem (the Phase 5 model is overconfident on slow errors), which the
+refit addresses; the replay checks whether the refitted MEKF accepts those frames. The 7c tuning logs
+show the same: gross runs of 136 and 200 frames (6003, 6004) that the 7c MEKF accepted. A gate that
+keeps them out (7d) turns every such run longer than 1.5 s into an abort. Measured on the twelve
+tuning runs, the rejection rule and GNC-NAV-05 cannot both hold.
+
+**Why the rule exists.** 7a 9.2 and 7b: the abort at 15 frames comes before the MEKF restart at 20, so a
+long same-error fault ends in an abort and is never adopted. The restart re-initialises *both* filters
+from the start-up frames (`navigation.start_filters`). That is the adoption path, and the abort only
+outruns it.
+
+**Change (decided here on the tuning runs; the held-out sets have not been run).**
+
+1. **Guarded MEKF restart** (FDIR runs). After 20 rejections the MEKF restarts from three agreeing
+   frames as before, but it is started only if the third frame's position passes the 3-dof 99% gate
+   (11.34) against the CW EKF's predicted position, with covariance P_cw + R_pos. The CW EKF is not
+   re-initialised; it keeps coasting on the known input. This is the mirror of the CW EKF restart rule of
+   4.1 (restart only on frames that agree with the other filter's coasting prediction). A fault or burst
+   that disagrees with the coasted CW estimate can no longer be adopted, whatever its length.
+2. **Measurement rejection no longer aborts** (FDIR runs; `vision_reject_frames: null`). With the
+   adoption path closed, the rule has nothing left to protect. Rejected frames already count as frames
+   without an accepted solution, so the vision-loss rule (30 s, 7c) bounds the coast. A fault longer than
+   30 s ends in a vision-loss abort on the CW estimate, coasted as in any dropout.
+3. **The NIS window takes accepted frames only.** Section 4.4 says a burst cannot trigger the window,
+   but the code fed it every solved frame's NIS, so a rejected burst (NIS in the hundreds) would. The
+   window now takes the NIS of frames the MEKF accepted. It is the detector for divergence the gate does
+   not see (a filter that accepts frames but with persistently high NIS). Rejected frames are covered by
+   items 1 and 2.
+
+**What this costs.** The 7b long-fault model (20 frames, one fixed wrong pose) no longer aborts: it is
+rejected, coasted through, and the restart waits for frames that agree with the CW EKF. Its expected
+outcome changes from ABORT to HOLD with no fault frame accepted. The NIS-bound rule of 4.4 required
+detecting this fault within 10 s. The fault no longer reaches the window (item 3), so that condition is
+dropped. The bound is the smallest with no trigger in any tuning run, and the window's only
+demonstrated detection is its unit test. GNC-FDIR-01's NIS part is verified for timing only: the burn
+starts at most 2 s after the flag, on the pre-window estimate. A real fault in HOLD now means up to 30 s
+of coasting instead of 1.5 s. 7c accepted the same coast for dropouts (vision-loss rule, CW error growth
+in the 7c note).
+
+**Found while testing: the guard checks position only.** A fault that keeps the position (the gross
+kind's 180 deg flip) passes the CW gate. The MEKF therefore restarts onto it after the 20 rejections
+and carries the flipped attitude until the flip ends, then rejects, restarts and recovers. The CW
+position estimate is never pulled (test: under 0.5 m throughout a 40 s flip, no abort). The CW EKF has
+no attitude, and a guard on the MEKF's own coasted attitude would block the recovery from an overconfident
+MEKF (7003). So the Phase 5 known limit stays for attitude, where safety does not depend on it, and
+is closed for position. `tests/test_guarded_restart.py`.
+
+**Checks.**
+- Unit tests for each item.
+- A synthetic run of the 7b long fault (20 frames), and one of 400 frames, with the 7d logic. Expected:
+  - 20 frames: HOLD with no fault frame accepted.
+  - 400 frames: a vision-loss abort at 30 s with no fault frame accepted.
+- The six rendered tuning seeds are run again with the revised logic and the refitted MEKF before the tag.
+  The NIS bound is set on those reruns and the 7d synthetic tuning seeds (7010-7049). The 7c and 7d
+  tuning rows above stay in the results as they are.

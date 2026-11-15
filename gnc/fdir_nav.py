@@ -186,6 +186,20 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
     return accepted, cw_accepted, nis_mekf, nis_cw, disputed, usable
 
 
+def restart_agrees(cw_state: Any, rho_h: FloatArray, r_h: FloatArray, fraction: float, bias_col: FloatArray, gate: float) -> tuple[bool, float]:
+    """Return whether a start-up frame may restart the MEKF (7d note 18, item 1), and its CW NIS.
+
+    The frame's position in H must pass the CW EKF's 3-dof gate against the CW EKF's coasted
+    prediction, with the innovation covariance the CW EKF's own gate uses (H P H^T + (1 - f) R_H). A burst or fault
+    that disagrees with the coasted estimate cannot restart the MEKF, so it cannot be adopted.
+    """
+    from gnc import cw_ekf  # noqa: PLC0415
+
+    y = cw_ekf.innovation(cw_state, rho_h, bias_col)
+    nis = cw_ekf.normalised_innovation(y, cw_ekf.innovation_covariance(cw_state, fraction, r_h, bias_col))
+    return bool(nis <= gate), float(nis)
+
+
 def flip_hypothesis(nav: Any, predicted: GmState, meas: Any) -> Any:
     """Return the second PnP hypothesis of a rejected rendered frame (7d note 4.3), or None.
 

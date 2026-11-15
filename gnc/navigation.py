@@ -74,6 +74,7 @@ class Navigator:
     knowledge: Any = None  # gnc.attitude_knowledge.AttitudeKnowledge (nav.yaml attitude_knowledge.enabled, 7d); None: truth
     flip_factor: float = 0.0  # 7d note 4.3: > 0 tries the prediction-seeded PnP on rejected rendered frames
     degraded_enabled: bool = False  # 7d note 4.2: position-only measurement from 4-5 keypoints to the CW EKF
+    guarded_restart: bool = False  # 7d note 18: the MEKF restarts only on frames the CW EKF's gate accepts; the CW EKF keeps coasting
     nis_window: fdir_nav.NisWindow | None = None  # 7d note 4.4 (nav.yaml fdir.nis_bound set); None: no NIS trigger
     torque_observer_s: float | None = None  # 7d: time constant of the torque-disturbance observer; None: commanded torque (7b, 7c)
     torque_disturbance: FloatArray = field(default_factory=lambda: np.zeros(3))
@@ -162,6 +163,7 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator, ru
         navigator.fdir = fdir_nav.Settings(int(fdir_cfg["clear_after_frames"]), int(fdir_cfg["restart_after_frames"]), float(fdir_cfg["coasting_gate_nis_3_dof"]))
         navigator.flip_factor = float(fdir_cfg.get("flip_reprojection_factor", 0.0))
         navigator.degraded_enabled = bool(fdir_cfg.get("degraded_measurement", False))
+        navigator.guarded_restart = bool(fdir_cfg.get("guarded_restart", False))
         if fdir_cfg.get("nis_bound") is not None:
             navigator.nis_window = fdir_nav.NisWindow(int(fdir_cfg["nis_window_frames"]), float(fdir_cfg["nis_bound"]))
     return navigator
@@ -239,17 +241,41 @@ def count(nav: Navigator, key: str) -> None:
     nav.counts[key] = nav.counts.get(key, 0) + 1
 
 
-def start_filters(nav: Navigator, meas: measurement_model.PnpMeasurement, dcm_hc: FloatArray, v_h: FloatArray) -> None:
-    """Initialise both filters from an accepted start-up frame."""
+def start_mekf(nav: Navigator, meas: measurement_model.PnpMeasurement) -> None:
+    """Initialise the MEKF (and its shadow) from an accepted start-up frame."""
     nav.mekf_state = mekf_gm.initialise(meas.beta_BC, meas.r_C, meas.covariance, nav.fraction_mekf, nav.sigma_omega0, nav.sigma_v0_mekf)
     if nav.shadow_enabled:
         nav.shadow_state = mekf_gm.initialise(meas.beta_BC, meas.r_C, meas.covariance, nav.fraction_mekf, nav.sigma_omega0, nav.sigma_v0_mekf)
+    nav.last_r = meas.covariance
+    nav.rejections.in_a_row = 0
+
+
+def start_filters(nav: Navigator, meas: measurement_model.PnpMeasurement, dcm_hc: FloatArray, v_h: FloatArray) -> None:
+    """Initialise both filters from an accepted start-up frame."""
+    start_mekf(nav, meas)
     r_h = dcm_hc @ meas.covariance[3:, 3:] @ dcm_hc.T
     rho = -dcm_hc @ meas.r_C
     b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(meas.r_C)))
     nav.cw_state = cw_ekf.initialise(rho, v_h, r_h, nav.fraction_cw, nav.sigma_v0_cw, nav.sigma_bias, b)
-    nav.last_r = meas.covariance
-    nav.rejections.in_a_row = 0
+
+
+def restart(nav: Navigator, meas: measurement_model.PnpMeasurement, dcm_hc: FloatArray) -> str:
+    """Start the filters after the start-up check passed; return 'started', 'restarted_mekf' or 'refused'.
+
+    Without the 7d guard (or at the first start) both filters start from the frame. With it (note 18),
+    after a restart the MEKF starts only if the frame passes the coasting CW EKF's gate, and the CW EKF
+    is kept.
+    """
+    if not (nav.guarded_restart and nav.cw_state is not None):
+        start_filters(nav, meas, dcm_hc, nav.cw_state.v.copy() if nav.cw_state is not None else nav.planned_v_H)
+        return "started"
+    r_h = dcm_hc @ meas.covariance[3:, 3:] @ dcm_hc.T
+    b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
+    ok, _ = fdir_nav.restart_agrees(nav.cw_state, -dcm_hc @ meas.r_C, r_h, nav.fraction_cw, b, nav.fdir.coasting_gate)
+    if not ok:
+        return "refused"
+    start_mekf(nav, meas)
+    return "restarted_mekf"
 
 
 def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: FloatArray, specific_force_A: FloatArray | None, burning: bool) -> tuple[NavEstimate, NavDiagnostics]:
@@ -287,10 +313,10 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
             r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
             nav.cw_state = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, None, nav.gate_cw).state
             nav.replay = {"z_H": np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))}
-        if nav.startup.add(truth.t, meas.beta_BC, meas.r_C):
-            v_h = nav.cw_state.v.copy() if nav.cw_state is not None else nav.planned_v_H
-            start_filters(nav, meas, dcm_hc, v_h)
-            count(nav, "starts")
+        outcome = restart(nav, meas, dcm_hc) if nav.startup.add(truth.t, meas.beta_BC, meas.r_C) else "searching"
+        if outcome != "searching":
+            count(nav, {"started": "starts", "restarted_mekf": "guarded_restarts", "refused": "restarts_refused"}[outcome])
+        if outcome == "started":
             nav.replay = {"started": True, "z_H": -dcm_hc @ meas.r_C, "r_H": dcm_hc @ meas.covariance[3:, 3:] @ dcm_hc.T,
                           "b_H": cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(meas.r_C)))}
         if meas.valid:
@@ -302,7 +328,7 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
         if nav.fdir is not None:
             measured = bool(meas.valid)
             accepted, cw_accepted, nis_mekf, nis_cw, disputed, usable = fdir_nav.filters_with_fdir(nav, known, meas, dcm_hc, u_h, a_c, r_now)
-            if nav.nis_window is not None and fdir_nav.nis_window_step(nav.nis_window, nis_mekf if measured else float("nan"), nav.cw_state, u_h):
+            if nav.nis_window is not None and fdir_nav.nis_window_step(nav.nis_window, nis_mekf if accepted else float("nan"), nav.cw_state, u_h):  # note 18 item 3: accepted frames only
                 count(nav, "nis_divergence")
         else:
             q_omega, euler = variant(nav, nav.operational_euler, known)
