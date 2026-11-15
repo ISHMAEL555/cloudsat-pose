@@ -42,8 +42,9 @@ tuned on new seeds and verified on new held-out seeds.
 4. **The paired synthetic twins never failed** (24 of 24 reached HOLD, 0 false aborts). The 7b error
    model was optimistic about exactly the things that cost runs: duration of dropouts, bursts and slow
    bias. It is right about per-frame size: boresight 1.4-1.6% in both.
-5. **PERF-01 under load.** See the timing section: the mean and 99th percentile pass with margin. The
-   worst frames exceed 100 ms only when four renders share the PC.
+5. **PERF-01 passes.** Single-process runs give 50.6 ms worst with YOLO on the CPU (the requirement's
+   wording) and 68.5 ms on the GPU; the campaign's worst frames (to 172 ms) came from four renders
+   sharing the PC.
 
 7c is closed with these decisions.
 
@@ -66,7 +67,7 @@ RMS over every steady HOLD sample of every run that reached HOLD.
 | GNC-GUI-03 | trans <= 1.5, att <= 0.1, abort <= 0.15, total <= 3 m/s | worst 0.31 / 0.62 / 0.37 trans; att 0.044 / **0.108** (6117) / 0.044; abort 0.061-0.066 | att <= 0.037 | **attitude line fails in 1 run by 8%** |
 | GNC-CTL-01 | pointing <= 2 deg in APPROACH and HOLD | worst 0.63 / 0.55 / 0.26 deg | 0.40 | pass, 3.2x |
 | GNC-GUI-04 | all 11 keypoints in the image at the hold | 11 in every HOLD frame of every run | 11 | pass |
-| GNC-PERF-01 | YOLO + PnP + navigation <= 100 ms per frame | mean 17-33 ms, 99th percentile 32-62 ms; worst frame 64-172 ms (> 100 ms in 14 of 28 runs, four renders in parallel) | 3 ms | see the timing section |
+| GNC-PERF-01 | YOLO + PnP + navigation <= 100 ms per frame | campaign (four renders in parallel): mean 17-33 ms, 99th percentile 32-62 ms, worst 64-172 ms; single process: worst 50.6 ms with YOLO on the CPU, 68.5 ms on the GPU | 3 ms | **pass**, 2.0x on the CPU as written |
 | GNC-FDIR-01 | abort burn <= 2 s after the declared loss; false aborts | burn at the declaration step in all 3 aborts; **false aborts 2 / 1 / 0** (3 of 24, 95% upper bound 29%) | 0 of 24 (upper bound 12%) | timing pass; **false-abort rate fails** |
 | GNC-FDIR-02 | abort envelope with navigation in the loop | 4 scripted aborts in HOLD: closest 12.12 m, burn residual <= 1.0 mm/s, post-burn velocity error <= 0.64 mm/s | same | pass |
 | GNC-SW-02 | fixed-seed regression | 7a and 7b regressions unchanged; the 7c rendered regression (`tests/test_sim_7c.py`, local only) | | pass |
@@ -167,7 +168,18 @@ Each campaign step ran four rendered simulations at once, and each one's Blender
 s of CPU per frame. Two single-process runs on fresh seeds settle the worst frame without that
 contention: seed 6400 (spin 2, YOLO on the GPU, as the campaign) and a 120 s run at the hold with YOLO
 on the CPU, since GNC-PERF-01 as written in 7a says "on the PC CPU" and the campaign ran YOLO on the GPU.
-Their results are added here when they finish (in progress at this commit).
+Both ran from the clean commit 1f0cc38 in a separate worktree:
+
+| Run | YOLO on | frames | mean | 99th percentile | worst frame |
+|---|---|---|---|---|---|
+| seed 6400, spin 2, full approach and HOLD (1171 s) | GPU | 11 715 | 18.2 ms | 27.9 ms | 68.5 ms |
+| seed 6401, 120 s at the hold, 2 deg/s | CPU | 1 199 | 30.8 ms | 44.9 ms | 50.6 ms |
+
+The first frame of a run (YOLO's warm-up, 1.3-1.7 s) is excluded, as in every PERF-01 figure here. Two
+short single-threaded simulations of mine (about 3 minutes in all) and some unit tests shared the PC
+during the GPU run; that can only have raised its numbers. **GNC-PERF-01 passes as written** (on the PC
+CPU: 50.6 ms worst, 2.0x margin) and with YOLO on the GPU (68.5 ms worst). The campaign's frames over
+100 ms came from four renders sharing the CPU with the measured stages. Summary row updated.
 
 ## Figures
 
