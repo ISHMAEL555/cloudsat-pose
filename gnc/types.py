@@ -50,6 +50,8 @@ class NavEstimate:
     valid: bool  # a measurement was accepted on this step
     nis: float
     measured: bool = True  # a measurement existed on this step (False: no PnP solution, the frame is coasted)
+    disputed: bool = False  # 7d: the MEKF accepted the frame but the filters disagree, so its position was not used
+    diverged: bool = False  # 7d: the MEKF's windowed NIS passed its bound (note 4.4)
 
 
 @dataclass(frozen=True)

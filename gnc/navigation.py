@@ -21,7 +21,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from filter import guard, mekf, mekf_gm
-from gnc import cw_ekf, lighting, measurement_model
+from gnc import attitude_knowledge, cw_ekf, fdir_nav, lighting, measurement_model, view_field
 from gnc.config import ROOT, load_yaml
 from gnc.cw import hill_dcm
 from gnc.dynamics import euler_omega_dot_torque, relative_pose
@@ -110,6 +110,10 @@ class Navigator:
     omega_cn_prev: FloatArray | None = None
     cw_rejections_in_a_row: int = 0
     camera: Any = None  # gnc.perception.RenderedCamera in rendered runs (7c), None for the synthetic model
+    view_model: Any = None  # gnc.view_field.FieldModel when errors.yaml says model: view_field (7d)
+    knowledge: Any = None  # gnc.attitude_knowledge.AttitudeKnowledge (nav.yaml attitude_knowledge.enabled, 7d); None: truth
+    flip_factor: float = 0.0  # 7d note 4.3: > 0 tries the prediction-seeded PnP on rejected rendered frames
+    nis_window: fdir_nav.NisWindow | None = None  # 7d note 4.4 (nav.yaml fdir.nis_bound set); None: no NIS trigger
     sun: lighting.SunGeometry | None = None
     cw_restart_after: int = 20
     cw_state: cw_ekf.CwState | None = None
@@ -117,6 +121,8 @@ class Navigator:
     last_raw_rho_H: FloatArray | None = None
     last_raw_beta_BC: FloatArray | None = None
     restarts: int = 0
+    fdir: fdir_nav.Settings | None = None  # 7d disagreement flag (nav.yaml fdir.enabled); None keeps the 7c lock-out guard
+    disagreement: fdir_nav.Disagreement = field(default_factory=fdir_nav.Disagreement)
     counts: dict[str, int] = field(default_factory=dict)
     replay: dict[str, Any] = field(default_factory=dict)  # this step's CW EKF inputs, for the log
 
@@ -180,6 +186,17 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator, ru
         **mekf_variants(nav, scenario),
     )
     navigator.camera, navigator.sun = camera, sun
+    if configs.errors.get("model", "synthetic") == "view_field" and camera is None:
+        navigator.view_model = view_field.from_config(configs.errors["view_field"], int(scenario["seed"] if run_seed is None else run_seed), dt)
+    knowledge_cfg = nav.get("attitude_knowledge") or {}
+    if knowledge_cfg.get("enabled", False):
+        navigator.knowledge = attitude_knowledge.from_config(knowledge_cfg, int(scenario["seed"] if run_seed is None else run_seed), dt)
+    fdir_cfg = nav.get("fdir") or {}
+    if fdir_cfg.get("enabled", False):
+        navigator.fdir = fdir_nav.Settings(int(fdir_cfg["clear_after_frames"]), int(fdir_cfg["restart_after_frames"]), float(fdir_cfg["coasting_gate_nis_3_dof"]))
+        navigator.flip_factor = float(fdir_cfg.get("flip_reprojection_factor", 0.0))
+        if fdir_cfg.get("nis_bound") is not None:
+            navigator.nis_window = fdir_nav.NisWindow(int(fdir_cfg["nis_window_frames"]), float(fdir_cfg["nis_bound"]))
     return navigator
 
 
@@ -264,23 +281,28 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
     is the accelerometer's mean measurement over it, used instead of the command while a burn runs.
     """
     dcm_bc_true, omega_bc_true = relative_pose(truth, nav.dcm_CA)
-    dcm_hc = dcm_HC(truth, nav.dcm_CA, nav.n)
-    r_c_true = -dcm_hc.T @ truth.rho_H
+    dcm_hc_true = dcm_HC(truth, nav.dcm_CA, nav.n)
+    r_c_true = -dcm_hc_true.T @ truth.rho_H
+    # 7d: the chaser's attitude and rate as its star tracker and gyro know them; the truth without the model.
+    known = attitude_knowledge.observe(nav.knowledge, truth) if nav.knowledge is not None else truth
+    dcm_hc = dcm_HC(known, nav.dcm_CA, nav.n)
     if nav.camera is not None:
         from gnc import perception  # noqa: PLC0415
 
         sun_c = lighting.sun_in_C(nav.sun, beta_to_dcm(truth.beta_AN), nav.dcm_CA)
         meas = perception.observe(nav.camera, truth.t, dcm_to_beta(dcm_bc_true), r_c_true, sun_c, lighting.in_eclipse(nav.sun, truth.t))
+    elif nav.view_model is not None:
+        meas = view_field.generate(nav.view_model, nav.model, truth.t, dcm_to_beta(dcm_bc_true), r_c_true)
     else:
         meas = measurement_model.generate(nav.model, truth.t, dcm_to_beta(dcm_bc_true), r_c_true)
     count(nav, f"kind_{meas.kind}")
     nav.replay = {}
     restarted = False
-    accepted = cw_accepted = False
+    accepted = cw_accepted = disputed = False
     nis_mekf = nis_cw = float("nan")
 
     accel_a = specific_force_A if (burning and nav.use_accelerometer and specific_force_A is not None) else force_A / nav.mass
-    u_h = hill_dcm(nav.n, truth.t) @ beta_to_dcm(truth.beta_AN).T @ accel_a
+    u_h = hill_dcm(nav.n, truth.t) @ beta_to_dcm(known.beta_AN).T @ accel_a
     if nav.mekf_state is None:
         if nav.cw_state is not None:  # searching after a restart: the CW EKF propagates on the known input
             r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
@@ -296,44 +318,50 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
             nav.last_raw_rho_H = -dcm_hc @ meas.r_C
             nav.last_raw_beta_BC = meas.beta_BC
     else:
-        a_c = camera_frame_acceleration(nav, truth, force_A, torque_A)
+        a_c = camera_frame_acceleration(nav, known, force_A, torque_A)
         r_now = meas.covariance if meas.valid else nav.last_r
-        q_omega, euler = variant(nav, nav.operational_euler, truth)
-        result = mekf_gm.filter_step(
-            nav.mekf_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
-            meas.beta_BC, meas.r_C, nav.gate_mekf, acceleration=a_c, euler=euler,
-        )
-        nav.mekf_state, _, _, nis_mekf, measured, accepted = result
-        if nav.shadow_state is not None:
-            q_omega, euler = variant(nav, not nav.operational_euler, truth)
-            nav.shadow_state = mekf_gm.filter_step(
-                nav.shadow_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
+        if nav.fdir is not None:
+            measured = bool(meas.valid)
+            accepted, cw_accepted, nis_mekf, nis_cw, disputed = fdir_nav.filters_with_fdir(nav, known, meas, dcm_hc, u_h, a_c, r_now)
+            if nav.nis_window is not None and fdir_nav.nis_window_step(nav.nis_window, nis_mekf if measured else float("nan"), nav.cw_state, u_h):
+                count(nav, "nis_divergence")
+        else:
+            q_omega, euler = variant(nav, nav.operational_euler, known)
+            result = mekf_gm.filter_step(
+                nav.mekf_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
                 meas.beta_BC, meas.r_C, nav.gate_mekf, acceleration=a_c, euler=euler,
-            )[0]
-        if meas.valid:
-            nav.last_r = meas.covariance
-            if meas.kind != "ok":
-                count(nav, f"gross_{'rejected' if not accepted else 'accepted'}_{meas.kind}")
-        # CW EKF: the thruster acceleration in H from the achieved force, or the accelerometer in a burn.
-        r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
-        z = -dcm_hc @ meas.r_C if (meas.valid and accepted) else None
-        b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
-        cw_result = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, z, nav.gate_cw, b)
-        nav.cw_state, nis_cw, cw_accepted = cw_result.state, cw_result.nis, cw_result.accepted
-        if z is not None and not cw_accepted:
-            count(nav, "cw_only_rejections")
-        nav.replay = {"z_H": z if z is not None else np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": b}
-        if z is not None:
-            nav.cw_rejections_in_a_row = 0 if cw_accepted else nav.cw_rejections_in_a_row + 1
-            if nav.cw_rejections_in_a_row >= nav.cw_restart_after:
-                # Lock-out guard: frames the MEKF trusts keep failing the CW gate. Restart from the MEKF's
-                # position, not from one frame (7c note 12.2): the MEKF carries a sustained bias in its
-                # Gauss-Markov error state, while a single frame of a biased burst was 1.4 m off.
-                restart_rho = -dcm_hc @ nav.mekf_state.r
-                nav.cw_state = cw_ekf.initialise(restart_rho, nav.cw_state.v.copy(), r_h, nav.fraction_cw, nav.sigma_v0_cw, nav.sigma_bias, b)
-                nav.replay["restart_rho_H"] = restart_rho
-                nav.cw_rejections_in_a_row = 0
-                count(nav, "cw_restarts")
+            )
+            nav.mekf_state, _, _, nis_mekf, measured, accepted = result
+            if nav.shadow_state is not None:
+                q_omega, euler = variant(nav, not nav.operational_euler, known)
+                nav.shadow_state = mekf_gm.filter_step(
+                    nav.shadow_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
+                    meas.beta_BC, meas.r_C, nav.gate_mekf, acceleration=a_c, euler=euler,
+                )[0]
+            if meas.valid:
+                nav.last_r = meas.covariance
+                if meas.kind != "ok":
+                    count(nav, f"gross_{'rejected' if not accepted else 'accepted'}_{meas.kind}")
+            # CW EKF: the thruster acceleration in H from the achieved force, or the accelerometer in a burn.
+            r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
+            z = -dcm_hc @ meas.r_C if (meas.valid and accepted) else None
+            b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
+            cw_result = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, z, nav.gate_cw, b)
+            nav.cw_state, nis_cw, cw_accepted = cw_result.state, cw_result.nis, cw_result.accepted
+            if z is not None and not cw_accepted:
+                count(nav, "cw_only_rejections")
+            nav.replay = {"z_H": z if z is not None else np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": b}
+            if z is not None:
+                nav.cw_rejections_in_a_row = 0 if cw_accepted else nav.cw_rejections_in_a_row + 1
+                if nav.cw_rejections_in_a_row >= nav.cw_restart_after:
+                    # Lock-out guard: frames the MEKF trusts keep failing the CW gate. Restart from the MEKF's
+                    # position, not from one frame (7c note 12.2): the MEKF carries a sustained bias in its
+                    # Gauss-Markov error state, while a single frame of a biased burst was 1.4 m off.
+                    restart_rho = -dcm_hc @ nav.mekf_state.r
+                    nav.cw_state = cw_ekf.initialise(restart_rho, nav.cw_state.v.copy(), r_h, nav.fraction_cw, nav.sigma_v0_cw, nav.sigma_bias, b)
+                    nav.replay["restart_rho_H"] = restart_rho
+                    nav.cw_rejections_in_a_row = 0
+                    count(nav, "cw_restarts")
         if measured and nav.rejections.record(accepted):
             nav.mekf_state = None
             nav.shadow_state = None
@@ -342,12 +370,12 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
             restarted = True
             count(nav, "restarts")
 
-    nav.omega_cn_prev = nav.dcm_CA @ truth.omega_AN
-    estimate = assemble(nav, truth, dcm_hc, meas, accepted)
-    return estimate, diagnostics(nav, truth, estimate, meas, dcm_bc_true, omega_bc_true, dcm_hc, accepted, cw_accepted, nis_mekf, nis_cw, restarted)
+    nav.omega_cn_prev = nav.dcm_CA @ known.omega_AN
+    estimate = assemble(nav, known, dcm_hc, meas, accepted, disputed)
+    return estimate, diagnostics(nav, truth, estimate, meas, dcm_bc_true, omega_bc_true, dcm_hc_true, accepted, cw_accepted, nis_mekf, nis_cw, restarted)
 
 
-def assemble(nav: Navigator, truth: TruthState, dcm_hc: FloatArray, meas: measurement_model.PnpMeasurement, accepted: bool) -> NavEstimate:
+def assemble(nav: Navigator, truth: TruthState, dcm_hc: FloatArray, meas: measurement_model.PnpMeasurement, accepted: bool, disputed: bool = False) -> NavEstimate:
     """Build the NavEstimate from the filters, or the fallback before they start."""
     if nav.mekf_state is None or nav.cw_state is None:
         # Before the first start: the latest raw PnP position, or the plan. While searching after a
@@ -365,6 +393,7 @@ def assemble(nav: Navigator, truth: TruthState, dcm_hc: FloatArray, meas: measur
     return NavEstimate(
         truth.t, nav.cw_state.rho.copy(), nav.cw_state.v.copy(), truth.beta_AN.copy(), truth.omega_AN.copy(),
         nav.mekf_state.beta.copy(), nav.mekf_state.omega.copy(), covariance, bool(meas.valid and accepted), float("nan"), bool(meas.valid),
+        bool(disputed), bool(nav.nis_window is not None and nav.nis_window.diverged),
     )
 
 

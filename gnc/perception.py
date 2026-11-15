@@ -176,6 +176,10 @@ class FrameRecord:
     render_s: float = 0.0  # Blender, compositing and sensor effects: the camera's stand-in, not flight software
     detect_s: float = 0.0  # YOLO (GNC-PERF-01)
     pnp_s: float = 0.0  # PnP (GNC-PERF-01)
+    uv: FloatArray | None = None  # 7d: the detected keypoints (OpenCV pixels) for the flip hypothesis and the degraded mode
+    conf: FloatArray | None = None
+    inliers: NDArray[np.bool_] | None = None  # the frozen PnP's final inlier set (all False if it failed)
+    box_diagonal_px: float = float("nan")
 
 
 @dataclass
@@ -265,7 +269,8 @@ def observe(camera: RenderedCamera, t: float, beta_bc: FloatArray, r_c: FloatArr
     t_pnp = time.perf_counter()
     result = solve_pose(camera.points_b, uv, conf, r.k_matrix, diagonal, d.threshold_mode, d.min_inliers, np.random.default_rng(d.ransac_seed))
     pnp_s = time.perf_counter() - t_pnp
-    camera.last = FrameRecord(True, int((conf > 0.5).sum()), back_lit, float("nan"), time.perf_counter() - start, render_s, detect_s, pnp_s)
+    camera.last = FrameRecord(True, int((conf > 0.5).sum()), back_lit, float("nan"), time.perf_counter() - start, render_s, detect_s, pnp_s,
+                              uv, conf, result.inliers.copy(), diagonal)
     if not result.success:
         return PnpMeasurement(t, None, None, None, False, "failed", blank, in_view)
     beta_m = dcm_to_beta(result.dcm_bc)

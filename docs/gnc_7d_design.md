@@ -1,6 +1,6 @@
 # Phase 7d design note: FDIR, the Monte Carlo campaign and the C++ filter
 
-Revision 2, 2026-11-15 (revision 1 reviewed in section 15; the body below is revision 2). Branch `phase7d-gnc-fdir`, from the closed 7c (6582c3d; tag `phase7c-reviewed` once the PERF-01 timing runs are in).
+Revision 3, 2026-11-15 (revision 1 reviewed in section 15; changes found while implementing in section 16). Branch `phase7d-gnc-fdir`, from the closed 7c (6582c3d; tag `phase7c-reviewed` once the PERF-01 timing runs are in).
 Sub-phase plan from `docs/gnc_7a_design.md`: 7d fills `gnc/fdir.py`, runs the statistical campaign
 and ports the filters to C++. The 7c review (`docs/gnc_7c_results.md`) adds the failures that the
 rendered loop exposed; this note designs against those first, because they are what cost runs.
@@ -178,11 +178,19 @@ Faults: one thruster stuck off, one stuck on at full thrust, and a 2 deg misalig
 thruster (dispersion). Detection from the allocation residual and the accelerometer: with the commanded
 force known, the accelerometer's measured specific force over 1 s differs from the commanded one by the
 stuck thruster's force (6.7 mm/s^2 for 1 N on 150 kg, against the accelerometer's bias budget of
-0.1 mm/s^2). Isolation: the residual direction against the 12 columns of B. Recovery: the column is removed from
-the allocator (BVLS with 11 thrusters); for stuck-on, its known force is subtracted from the wrench
-the allocator must produce, which fires the opposing thrusters, and the abort is commanded. A stuck-off
+0.1 mm/s^2). Isolation: the residual direction against the 12 columns of B. Recovery (revision 3): the thruster's
+latch valve is closed, so a stuck-on thruster stops as well, and the allocator works with the other
+eleven (`allocation.with_fault`); no abort for a single thruster fault (section 16). A stuck-off
 thruster is only observable when it is commanded, so isolation is timed from its first commanded
-pulse. The attitude rule stays thruster-only; if pointing
+pulse.
+
+Found while implementing (`gnc/fdir.py`): the two thrusters on opposite faces with the same lever have
+exactly opposite wrench columns (B_2 = -B_1), so "1 stuck on" and "2 stuck off" leave the same residual
+direction and differ only in size (f_max - thrust_1 against thrust_2). Isolation therefore compares the
+predicted sizes, which needs a window wholly after the onset: one 1 s window detects (6 sigma on any
+axis), the window restarts, and the next full window isolates, so isolation comes 1-2 s after the fault.
+The rule cannot separate the two when the twin's commanded thrust equals f_max - thrust_1; with
+thrusts below 0.5 N in APPROACH and HOLD that does not arise, and the fault set measures it. The attitude rule stays thruster-only; if pointing
 fails with 11 thrusters, the note proposes reaction wheels and does not add them.
 
 ### 4.6 The vision rules after 7d
@@ -264,7 +272,7 @@ The 7a-7c IDs apply. New and changed:
 | ID | Requirement | Test |
 |---|---|---|
 | GNC-FDIR-03 (new) | false-abort rate <= 5% per approach, one-sided 95% Clopper-Pearson upper bound, over the Monte Carlo approach sets (at N = 200 this allows up to 4 false aborts: 4 gives 4.5%, 5 gives 5.2%) | Monte Carlo; rendered set reported with its own bound |
-| GNC-FDIR-04 (new) | a stuck thruster isolated within 5 s, and the run ends in HOLD or a safe abort (no keep-out entry) | fault set |
+| GNC-FDIR-04 (new) | a stuck-on thruster isolated within 5 s; a stuck-off thruster isolated within 5 s once its commanded mean thrust exceeds the detection level (0.06 N, section 16); in both cases the run ends in HOLD or a safe abort (no keep-out entry) | fault set |
 | GNC-NAV-05 (restated) | >= 99% of gross frames kept out of both filters' position updates (section 4.1) | rendered set and Monte Carlo |
 | GNC-SW-01 | C++ against Python, 1e-9 relative | `tests/test_cpp_filter.py` |
 | GNC-PERF-01 | YOLO + PnP + navigation <= 100 ms per frame on the PC CPU (YOLO on the CPU); the GPU figure and the C++ filter figure are reported with it; no Raspberry Pi exists in this project, so its figure is not reported | single-process timing runs |
@@ -286,9 +294,13 @@ The 7a-7c IDs apply. New and changed:
 ```
 gnc/view_sweep.py          rendering sweep over view x roll x range (section 3.2)
 gnc/view_field.py          field build, interpolation, generator (replaces measurement_model for 7d)
+gnc/view_field_fit.py      field build from the sweep, fit of a and tau, validation on the 7c held-out runs
 gnc/pnp_degraded.py        position-only solve with the filter attitude (4.2), prediction-seeded LM (4.3)
-gnc/fdir.py                burst flag, NIS window, thruster residual isolation (4.1, 4.4, 4.5)
+gnc/fdir_nav.py            disagreement flag and arbitration, row-subset MEKF update, flip hypothesis (4.1, 4.3)
+gnc/fdir.py                thruster residual isolation (4.5); NIS window (4.4)
+gnc/allocation.py          with_fault: one thruster fixed (valve closed)
 gnc/attitude_knowledge.py  star tracker + gyro knowledge error (6)
+gnc/summary.py             the run summary, moved out of gnc/sim.py (500-line rule)
 gnc/export_nav_case.py     measurement file for the C++ comparison
 cpp/nav/                   C++ MEKF-GM + CW EKF, CMake, driver
 configs/gnc/errors.yaml    `model: view_field` with the field file path and sha256
@@ -353,3 +365,20 @@ Findings that stay open for the end-of-7d review:
    Its velocity knowledge is worse than the CW EKF's, so a long burst could drift it beyond the 99%
    gate and make a burst look like "CW wrong". The tuning seeds measure how long the MEKF coasting
    prediction stays usable.
+
+## 16. Changes found while implementing (revision 3)
+
+1. **Latch valves (assumption added).** With the thruster stuck on and no way to stop it, the first
+   simulation (7a scenario, perfect navigation, thruster 5 stuck on at 300 s) isolated the fault in
+   1.2 s and aborted, but the stuck thruster and its counter-thruster kept firing: 1.85 m/s of delta-v
+   in 400 s, and without end after the abort. A cold-gas system has latch valves; the note now assumes
+   one per thruster (stated, not from a datasheet). After isolation the valve is closed and the run
+   continues with eleven thrusters. The same case then reached HOLD with 0.43 m/s in total. During
+   the 1.2 s before isolation the 0.5 N m fault torque turned the camera 4.75 deg off target:
+   GNC-CTL-01's 2 deg is exceeded for about 2 s in a fault case, which the fault set reports.
+2. **A stuck-off thruster that is barely used is not seen.** Thruster 4 stuck off at 300 s was never
+   isolated: the approach commands it at a few tens of mN, under the torque channel's detection level
+   (6 sigma of 0.005 N m at 0.5 m is 0.06 N). The closed loop absorbed the missing thrust and the run
+   reached HOLD with the nominal hold error. GNC-FDIR-04 is worded accordingly (section 10).
+3. **Opposite thrusters have opposite columns** (section 4.5): isolation compares predicted fault
+   sizes on a window wholly after the onset, one window after detection.

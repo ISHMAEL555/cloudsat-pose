@@ -56,6 +56,12 @@ evaluation:
   hold_steady_from_s: 120.0        # hold figures split: entry transient before this, steady state after
   pointing_steady_from_s: 100.0    # pointing split: initial attitude error settles within 100 s (2% at 57 s)
 
+fdir:                              # 7d (docs/gnc_7d_design.md, 4.5); used where a scenario sets fdir_thrusters: true
+  thrusters:
+    window_steps: 10                 # 1 s window of the wrench residual
+    detect_sigmas: 6.0
+    sigma_force_n: 0.06              # 1 sigma of a 1 s mean force residual: accelerometer VRW 0.02 m/s/sqrt(h) and bias, x 150 kg
+    sigma_torque_nm: 0.005           # 1 sigma of a 1 s mean torque residual from the gyro's rate change (stated, generous)
 abort:
   v_post_H_m_s: [0.060, 0.025, 0.0]
   a_abort_m_s2: 0.01
