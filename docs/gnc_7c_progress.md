@@ -26,21 +26,25 @@ then carry on with "In progress".
   V-bar from behind happens only just after eclipse exit, so the back-lit scenario is back-lit in
   INIT and the approach (16-775 s), not at HOLD entry. Full suite 457 passed (rendered tests local).
 
+- Step 3: tuning runs 6000-6005 and twins, rule split (note 12, 12.1), CW EKF re-tuned by replay,
+  lock-out restart from the MEKF position (12.2); tagged `phase7c-tuning` (e723f5d).
+- Step 4: held-out campaign from the clean tag (2026-11-14 13:08 to 2026-11-15 03:21 UTC): 28 rendered
+  runs and 28 synthetic twins, full seed plan (cost rule not triggered).
+- Step 5: `docs/gnc_7c_results.md` with the end-of-7c review (delegated to Claude): 21 of 24 rendered
+  runs reached HOLD, 0 violations, 3 false aborts (two 35-38 s spin-0 dropouts, one PnP flip run);
+  NAV-02 (spin 2), NAV-03, NAV-04, NAV-05 and the false-abort rate fail on rendered data; the measured
+  error model (tau 11-30 s, 87-98% correlated) goes to 7d. Architecture diagram updated.
+
 ## In progress
 
-- Step 3: tuning runs 6000-6005 rendered and their synthetic twins; error-model comparison; CW EKF
-  re-tuning by replay; tag.
+- Single-process timing run (seed 6400, spin 2, worktree ../cloudsat-pose-7c) for PERF-01's worst
+  frame without four renders sharing the PC; its result goes into the timing section of the results.
 
 ## Next
 
-1. `gnc/lighting.py` with tests; range characterization tool (200 frames per range); render
-   equivalence check (GNC-SW-03).
-2. `gnc/perception.py`, `configs/gnc/perception.yaml`, local-only rendered tests, a 60 s rendered run
-   with its measured cost.
-3. 7c scenarios, error-model comparison tool, tuning runs 6000-6005 and paired synthetic runs, CW EKF
-   re-tuning by replay, tagged commit.
-4. Held-out, back-lit and abort runs from a clean tree; paired synthetic runs.
-5. `docs/gnc_7c_results.md`, figures, frame strip, architecture diagram.
+1. Close 7c with the timing result; tag `phase7c-reviewed`.
+2. 7d on its own branch: design note first (FDIR from the 7c failures, measured error model for the
+   Monte Carlo, degraded measurement with 4-5 keypoints, C++ filter), review delegated.
 
 ## Automated chain (unattended, scratchpad chain_7c.sh)
 
