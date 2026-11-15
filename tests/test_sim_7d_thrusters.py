@@ -55,3 +55,14 @@ def test_drawn_fault_is_seeded_and_in_range() -> None:
     assert a == b and 0 <= a["index"] < 12 and 100.0 <= a["start_s"] <= 200.0 and a["kind"] == "stuck_off"
     assert sim.drawn_fault({"index": 3, "kind": "stuck_on", "start_s": 50.0}, 5, 12)["index"] == 3
     assert sim.drawn_fault(None, 5, 12) is None
+
+
+def test_drawn_abort_is_seeded_and_in_range() -> None:
+    """A random abort trigger is in HOLD or APPROACH, in range, reproducibly; a fixed one is kept."""
+    spec = {"mode": "random", "approach_range_m": [13.5, 30.0], "hold_after_s": [0.0, 280.0], "hold_share": 0.5}
+    draws = [sim.drawn_abort(spec, s) for s in range(200)]
+    assert draws[7] == sim.drawn_abort(spec, 7)
+    hold = [d for d in draws if d["mode"] == "HOLD"]
+    assert 60 < len(hold) < 140 and all(0.0 <= d["after_s"] <= 280.0 for d in hold)
+    assert all(13.5 <= d["range_m"] <= 30.0 for d in draws if d["mode"] == "APPROACH")
+    assert sim.drawn_abort("none", 3) == "none"
