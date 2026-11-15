@@ -1,0 +1,731 @@
+{
+ "heldout_7c_spin0": {
+  "runs": 10,
+  "bands": {
+   "12-15 normal": {
+    "frames": 53270,
+    "boresight_rms": 0.016377528170709577,
+    "boresight_bias": -0.002445790715814804,
+    "lateral_rms": [
+     0.002182358588869171,
+     0.002226579558404736
+    ],
+    "attitude_rms_deg": 2.5919945219075666,
+    "raw_nees_mean": 4.269462920050362,
+    "failed_share": 0.012765158625868219,
+    "gross_share": 0.007986309184255563
+   },
+   "12-15 back_lit": {
+    "frames": 2344,
+    "boresight_rms": 0.016230818436542355,
+    "boresight_bias": -0.01550422109256861,
+    "lateral_rms": [
+     0.0004572370432474965,
+     0.0005377055574109206
+    ],
+    "attitude_rms_deg": 2.8518060200507622,
+    "raw_nees_mean": 1.2295405109676543,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "15-20 normal": {
+    "frames": 19659,
+    "boresight_rms": 0.01505797630141609,
+    "boresight_bias": 0.005497754807483601,
+    "lateral_rms": [
+     0.0011583767057683602,
+     0.0014344877629077187
+    ],
+    "attitude_rms_deg": 1.8260777219385478,
+    "raw_nees_mean": 2.2085085262479565,
+    "failed_share": 0.01729487766417417,
+    "gross_share": 0.0009317252445778767
+   },
+   "15-20 back_lit": {
+    "frames": 4782,
+    "boresight_rms": 0.008393472708502724,
+    "boresight_bias": 0.0032881603729849173,
+    "lateral_rms": [
+     0.0005921242807404495,
+     0.0008845307082916526
+    ],
+    "attitude_rms_deg": 2.495147801142785,
+    "raw_nees_mean": 0.8880861381443388,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "20-25 normal": {
+    "frames": 8486,
+    "boresight_rms": 0.01464738780091962,
+    "boresight_bias": 0.00663341499834426,
+    "lateral_rms": [
+     0.0008135127125889864,
+     0.001125239560617178
+    ],
+    "attitude_rms_deg": 2.2042273684224267,
+    "raw_nees_mean": 2.636167926613509,
+    "failed_share": 0.0,
+    "gross_share": 0.05220362950742399
+   },
+   "20-25 back_lit": {
+    "frames": 2114,
+    "boresight_rms": 0.011955208832994406,
+    "boresight_bias": 0.008258075279721387,
+    "lateral_rms": [
+     0.0007809475029662598,
+     0.0011179685846763848
+    ],
+    "attitude_rms_deg": 2.2325114835002275,
+    "raw_nees_mean": 1.1593709778272816,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "25-32 normal": {
+    "frames": 22917,
+    "boresight_rms": 0.01414797830814323,
+    "boresight_bias": 0.0067223185935612285,
+    "lateral_rms": [
+     0.0008970454642681893,
+     0.0009572547397211625
+    ],
+    "attitude_rms_deg": 3.115218598935921,
+    "raw_nees_mean": 3.801757205018991,
+    "failed_share": 0.0,
+    "gross_share": 0.000305450102543963
+   },
+   "25-32 back_lit": {
+    "frames": 3632,
+    "boresight_rms": 0.0139322020713698,
+    "boresight_bias": -0.004196103366061889,
+    "lateral_rms": [
+     0.0008238670114065488,
+     0.0009556675761442072
+    ],
+    "attitude_rms_deg": 2.2494752046510698,
+    "raw_nees_mean": 1.5670415583884003,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   }
+  },
+  "time": {
+   "lag1": 0.9330872982126355,
+   "fraction": 0.9604974588526203,
+   "tau_s": 30.0
+  },
+  "orientation_share": {
+   "ax": 0.6571367122096361,
+   "ay": 0.6636870721721854,
+   "az": 0.6839052581166125,
+   "x": 0.6592019385005699,
+   "y": 0.7145935764618707,
+   "z": 0.6292354722003914
+  },
+  "orientation_runs": 10,
+  "dropouts": {
+   "runs": 10,
+   "episodes": {
+    "INIT": {
+     "count": 12,
+     "longest_s": 0.5,
+     "over_1.5_s": 0
+    },
+    "APPROACH": {
+     "count": 75,
+     "longest_s": 4.7,
+     "over_1.5_s": 2
+    },
+    "HOLD": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    },
+    "ABORT": {
+     "count": 45,
+     "longest_s": 38.400000000000006,
+     "over_1.5_s": 2
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 1,
+    "3.0": 1,
+    "5.0": 0,
+    "10.0": 0
+   }
+  }
+ },
+ "heldout_7c_spin2": {
+  "runs": 10,
+  "bands": {
+   "12-15 normal": {
+    "frames": 60671,
+    "boresight_rms": 0.014264544191865167,
+    "boresight_bias": 0.0018725251636567757,
+    "lateral_rms": [
+     0.001967938735277963,
+     0.0018729245346049848
+    ],
+    "attitude_rms_deg": 2.941838329093563,
+    "raw_nees_mean": 4.0763215895688125,
+    "failed_share": 0.025003708526314054,
+    "gross_share": 0.012323765087737092
+   },
+   "15-20 normal": {
+    "frames": 22656,
+    "boresight_rms": 0.013014404008572828,
+    "boresight_bias": 0.0034553109536294476,
+    "lateral_rms": [
+     0.0013280273650023917,
+     0.001333761935492634
+    ],
+    "attitude_rms_deg": 2.4594666906562694,
+    "raw_nees_mean": 3.1069817265000923,
+    "failed_share": 0.02140713276836158,
+    "gross_share": 0.008434441387397953
+   },
+   "15-20 back_lit": {
+    "frames": 1563,
+    "boresight_rms": 0.009504065671190557,
+    "boresight_bias": 0.00013934414279213756,
+    "lateral_rms": [
+     0.0011703925775440355,
+     0.0012522359817106565
+    ],
+    "attitude_rms_deg": 2.1870604674092244,
+    "raw_nees_mean": 1.065691899493285,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "20-25 normal": {
+    "frames": 9669,
+    "boresight_rms": 0.016206725016554496,
+    "boresight_bias": 0.002118598972655388,
+    "lateral_rms": [
+     0.0012084468236088944,
+     0.00108638592365266
+    ],
+    "attitude_rms_deg": 2.7552472802426027,
+    "raw_nees_mean": 3.7004293071551766,
+    "failed_share": 0.06391560657772262,
+    "gross_share": 0.025080101646226937
+   },
+   "20-25 back_lit": {
+    "frames": 1050,
+    "boresight_rms": 0.013090645244446827,
+    "boresight_bias": 0.006449584280010945,
+    "lateral_rms": [
+     0.0013421905775196923,
+     0.0010538418237314713
+    ],
+    "attitude_rms_deg": 2.0943004786322907,
+    "raw_nees_mean": 2.5030670034526463,
+    "failed_share": 0.0,
+    "gross_share": 0.0
+   },
+   "25-32 normal": {
+    "frames": 19689,
+    "boresight_rms": 0.014919410609051937,
+    "boresight_bias": -2.941352097269893e-05,
+    "lateral_rms": [
+     0.000802579443105727,
+     0.0009210158987029057
+    ],
+    "attitude_rms_deg": 2.9145812774930535,
+    "raw_nees_mean": 4.31648807101176,
+    "failed_share": 0.059525623444562956,
+    "gross_share": 0.00729059782902198
+   },
+   "25-32 back_lit": {
+    "frames": 7131,
+    "boresight_rms": 0.016038225144938488,
+    "boresight_bias": 0.0034788578788234625,
+    "lateral_rms": [
+     0.0008139905824942376,
+     0.0007716895400669589
+    ],
+    "attitude_rms_deg": 2.7713620482763064,
+    "raw_nees_mean": 2.1263046342398897,
+    "failed_share": 0.0,
+    "gross_share": 0.005469078670593185
+   }
+  },
+  "time": {
+   "lag1": 0.8529245712793421,
+   "fraction": 0.8746167892283023,
+   "tau_s": 10.764548494983277
+  },
+  "orientation_share": {
+   "ax": 0.1326081588170463,
+   "ay": 0.12808655063279714,
+   "az": 0.10696005783091696,
+   "x": 0.10101132459660045,
+   "y": 0.11564027200508749,
+   "z": 0.13232860727787105
+  },
+  "orientation_runs": 10,
+  "dropouts": {
+   "runs": 10,
+   "episodes": {
+    "INIT": {
+     "count": 61,
+     "longest_s": 10.4,
+     "over_1.5_s": 7
+    },
+    "APPROACH": {
+     "count": 195,
+     "longest_s": 23.1,
+     "over_1.5_s": 27
+    },
+    "HOLD": {
+     "count": 33,
+     "longest_s": 15.5,
+     "over_1.5_s": 10
+    },
+    "ABORT": {
+     "count": 3,
+     "longest_s": 1.6,
+     "over_1.5_s": 1
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 9,
+    "3.0": 9,
+    "5.0": 9,
+    "10.0": 5
+   }
+  }
+ },
+ "heldout_7c_backlit": {
+  "runs": 4,
+  "bands": {
+   "12-15 normal": {
+    "frames": 19530,
+    "boresight_rms": 0.014062571958629498,
+    "boresight_bias": 0.00308900011837202,
+    "lateral_rms": [
+     0.0018366567137279106,
+     0.001885720552990595
+    ],
+    "attitude_rms_deg": 2.7688084169080662,
+    "raw_nees_mean": 3.161260607521122,
+    "failed_share": 0.034869431643625194,
+    "gross_share": 0.005093108387712876
+   },
+   "12-15 back_lit": {
+    "frames": 5055,
+    "boresight_rms": 0.013511484205546884,
+    "boresight_bias": 0.003507032427540062,
+    "lateral_rms": [
+     0.0015426606561667025,
+     0.0017084749942686552
+    ],
+    "attitude_rms_deg": 2.646913436785191,
+    "raw_nees_mean": 1.5308248907615656,
+    "failed_share": 0.03303659742828882,
+    "gross_share": 0.01738952536824877
+   },
+   "15-20 back_lit": {
+    "frames": 9897,
+    "boresight_rms": 0.015539668466064254,
+    "boresight_bias": 0.004667110010015843,
+    "lateral_rms": [
+     0.0013636950989242844,
+     0.0014938105138736783
+    ],
+    "attitude_rms_deg": 2.7828154390416167,
+    "raw_nees_mean": 1.3278671322638744,
+    "failed_share": 0.03991108416691927,
+    "gross_share": 0.028730793517154282
+   },
+   "20-25 back_lit": {
+    "frames": 4357,
+    "boresight_rms": 0.01201446562374378,
+    "boresight_bias": -0.0014636784022782126,
+    "lateral_rms": [
+     0.001040875170205223,
+     0.0010533616585245457
+    ],
+    "attitude_rms_deg": 2.3172499902971366,
+    "raw_nees_mean": 1.1625371271109939,
+    "failed_share": 0.002983704383750287,
+    "gross_share": 0.0
+   },
+   "25-32 normal": {
+    "frames": 1232,
+    "boresight_rms": 0.015553545060048071,
+    "boresight_bias": 0.010306160306517495,
+    "lateral_rms": [
+     0.0011639105776225219,
+     0.0006457865364837193
+    ],
+    "attitude_rms_deg": 3.3008075705175446,
+    "raw_nees_mean": 3.667783875482259,
+    "failed_share": 0.012175324675324676,
+    "gross_share": 0.007395234182415777
+   },
+   "25-32 back_lit": {
+    "frames": 10670,
+    "boresight_rms": 0.016059288467286444,
+    "boresight_bias": 0.0031531532734642353,
+    "lateral_rms": [
+     0.0009592473921951126,
+     0.0009578565243493851
+    ],
+    "attitude_rms_deg": 2.9442247053729087,
+    "raw_nees_mean": 2.0128394160499883,
+    "failed_share": 0.02071227741330834,
+    "gross_share": 0.012728490764666475
+   }
+  },
+  "time": {
+   "lag1": 0.9550688291032946,
+   "fraction": 0.9763123310434297,
+   "tau_s": 11.163210702341138
+  },
+  "orientation_share": {
+   "ax": 0.13281814710424053,
+   "ay": 0.11756758527657094,
+   "az": 0.14462078155608268,
+   "x": 0.09279594919640327,
+   "y": 0.08125608825523037,
+   "z": 0.1297696728582348
+  },
+  "orientation_runs": 4,
+  "dropouts": {
+   "runs": 4,
+   "episodes": {
+    "INIT": {
+     "count": 15,
+     "longest_s": 11.9,
+     "over_1.5_s": 1
+    },
+    "APPROACH": {
+     "count": 31,
+     "longest_s": 28.3,
+     "over_1.5_s": 8
+    },
+    "HOLD": {
+     "count": 19,
+     "longest_s": 18.8,
+     "over_1.5_s": 4
+    },
+    "ABORT": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 3,
+    "3.0": 3,
+    "5.0": 3,
+    "10.0": 3
+   }
+  }
+ },
+ "heldout_7c_spin0_synthetic": {
+  "runs": 10,
+  "bands": {
+   "12-15 normal": {
+    "frames": 62237,
+    "boresight_rms": 0.014998463190092468,
+    "boresight_bias": 0.003752022988490274,
+    "lateral_rms": [
+     0.001708642633721055,
+     0.0018434694231581085
+    ],
+    "attitude_rms_deg": 2.560419622363627,
+    "raw_nees_mean": 5.898165071793799,
+    "failed_share": 0.024985137458425052,
+    "gross_share": 0.013842655153093174
+   },
+   "15-20 normal": {
+    "frames": 24674,
+    "boresight_rms": 0.015511687777123424,
+    "boresight_bias": 0.0034410563352113787,
+    "lateral_rms": [
+     0.0013540976966167784,
+     0.0014885155229107357
+    ],
+    "attitude_rms_deg": 2.656138272421501,
+    "raw_nees_mean": 5.958609080112334,
+    "failed_share": 0.024114452460079434,
+    "gross_share": 0.015283026703766767
+   },
+   "20-25 normal": {
+    "frames": 10691,
+    "boresight_rms": 0.014814596827996894,
+    "boresight_bias": 0.002850536394942801,
+    "lateral_rms": [
+     0.00104873230427217,
+     0.001100381878460709
+    ],
+    "attitude_rms_deg": 2.6622527028398983,
+    "raw_nees_mean": 5.8674709440403365,
+    "failed_share": 0.02721915629969133,
+    "gross_share": 0.015096153846153846
+   },
+   "25-32 normal": {
+    "frames": 23481,
+    "boresight_rms": 0.014261603531424704,
+    "boresight_bias": 0.0031674913542222493,
+    "lateral_rms": [
+     0.0008043733119870027,
+     0.0008502541772551861
+    ],
+    "attitude_rms_deg": 2.748379882212721,
+    "raw_nees_mean": 5.879362293397907,
+    "failed_share": 0.024104595204633532,
+    "gross_share": 0.013702814750163649
+   }
+  },
+  "time": {
+   "lag1": 0.3734935108921174,
+   "fraction": 0.39429981077066406,
+   "tau_s": 1.4956521739130435
+  },
+  "orientation_share": {
+   "ax": 0.05288013455820626,
+   "ay": 0.06053703695874894,
+   "az": 0.06197315274025199,
+   "x": 0.059077096297678065,
+   "y": 0.061526904378089574,
+   "z": 0.03629727636041524
+  },
+  "orientation_runs": 10,
+  "dropouts": {
+   "runs": 10,
+   "episodes": {
+    "INIT": {
+     "count": 634,
+     "longest_s": 3.1,
+     "over_1.5_s": 1
+    },
+    "APPROACH": {
+     "count": 2961,
+     "longest_s": 1.1,
+     "over_1.5_s": 0
+    },
+    "HOLD": {
+     "count": 1152,
+     "longest_s": 1.0,
+     "over_1.5_s": 0
+    },
+    "ABORT": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 0,
+    "3.0": 0,
+    "5.0": 0,
+    "10.0": 0
+   }
+  }
+ },
+ "heldout_7c_spin2_synthetic": {
+  "runs": 10,
+  "bands": {
+   "12-15 normal": {
+    "frames": 60996,
+    "boresight_rms": 0.014367706571681467,
+    "boresight_bias": 0.0028065812600024127,
+    "lateral_rms": [
+     0.0018118653204027208,
+     0.0017467778380324118
+    ],
+    "attitude_rms_deg": 2.5161072967615534,
+    "raw_nees_mean": 5.913926673804553,
+    "failed_share": 0.023935995803003474,
+    "gross_share": 0.014058720773985487
+   },
+   "15-20 normal": {
+    "frames": 24675,
+    "boresight_rms": 0.014428650337455159,
+    "boresight_bias": 0.002418797585703094,
+    "lateral_rms": [
+     0.0014531799458356867,
+     0.0014039343028010383
+    ],
+    "attitude_rms_deg": 2.6733710120440266,
+    "raw_nees_mean": 5.979457244424644,
+    "failed_share": 0.02447821681864235,
+    "gross_share": 0.014374143159818869
+   },
+   "20-25 normal": {
+    "frames": 10654,
+    "boresight_rms": 0.01466768241215602,
+    "boresight_bias": 0.001835511662772151,
+    "lateral_rms": [
+     0.0010911729065086768,
+     0.001056720492679789
+    ],
+    "attitude_rms_deg": 2.64349311032893,
+    "raw_nees_mean": 6.022450890883304,
+    "failed_share": 0.023089919279143983,
+    "gross_share": 0.01479631053036126
+   },
+   "25-32 normal": {
+    "frames": 23891,
+    "boresight_rms": 0.014620406582207167,
+    "boresight_bias": 0.0014173497507187535,
+    "lateral_rms": [
+     0.0008895798371625317,
+     0.0008428874972502804
+    ],
+    "attitude_rms_deg": 2.6962524620762403,
+    "raw_nees_mean": 6.185542798101486,
+    "failed_share": 0.023439789041898623,
+    "gross_share": 0.013415627277013415
+   }
+  },
+  "time": {
+   "lag1": 0.44797407420365365,
+   "fraction": 0.4330897886686243,
+   "tau_s": 3.090301003344482
+  },
+  "orientation_share": {
+   "ax": 0.1653237527454542,
+   "ay": 0.15891462876610105,
+   "az": 0.1603798209061416,
+   "x": 0.160351022021231,
+   "y": 0.12708202886449327,
+   "z": 0.1597236102629175
+  },
+  "orientation_runs": 10,
+  "dropouts": {
+   "runs": 10,
+   "episodes": {
+    "INIT": {
+     "count": 651,
+     "longest_s": 3.2,
+     "over_1.5_s": 1
+    },
+    "APPROACH": {
+     "count": 2840,
+     "longest_s": 1.1,
+     "over_1.5_s": 0
+    },
+    "HOLD": {
+     "count": 1172,
+     "longest_s": 1.1,
+     "over_1.5_s": 0
+    },
+    "ABORT": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 0,
+    "3.0": 0,
+    "5.0": 0,
+    "10.0": 0
+   }
+  }
+ },
+ "heldout_7c_backlit_synthetic": {
+  "runs": 4,
+  "bands": {
+   "12-15 normal": {
+    "frames": 24422,
+    "boresight_rms": 0.014137313697767535,
+    "boresight_bias": 0.003094349610255852,
+    "lateral_rms": [
+     0.0017649951270386072,
+     0.0017634866926601752
+    ],
+    "attitude_rms_deg": 2.5919428373568545,
+    "raw_nees_mean": 5.967245907158187,
+    "failed_share": 0.026697240193268364,
+    "gross_share": 0.013840976020193522
+   },
+   "15-20 normal": {
+    "frames": 9742,
+    "boresight_rms": 0.0142448235935044,
+    "boresight_bias": 0.004607791756158968,
+    "lateral_rms": [
+     0.001407608037993538,
+     0.0014439554250137963
+    ],
+    "attitude_rms_deg": 2.45408027079609,
+    "raw_nees_mean": 5.812023377529148,
+    "failed_share": 0.02494354342024225,
+    "gross_share": 0.011685440572691863
+   },
+   "20-25 normal": {
+    "frames": 4267,
+    "boresight_rms": 0.014614111106146844,
+    "boresight_bias": 0.0012168716642157358,
+    "lateral_rms": [
+     0.0012401256386834097,
+     0.0011313517973617012
+    ],
+    "attitude_rms_deg": 2.6877118970723513,
+    "raw_nees_mean": 5.913420514968721,
+    "failed_share": 0.027888446215139442,
+    "gross_share": 0.014223722275795565
+   },
+   "25-32 normal": {
+    "frames": 9456,
+    "boresight_rms": 0.014544024894376494,
+    "boresight_bias": 0.002330053391199249,
+    "lateral_rms": [
+     0.0008553230677158348,
+     0.0008794925003505156
+    ],
+    "attitude_rms_deg": 2.7204283096932698,
+    "raw_nees_mean": 6.410417910861726,
+    "failed_share": 0.025380710659898477,
+    "gross_share": 0.015516493055555556
+   }
+  },
+  "time": {
+   "lag1": 0.4406874028617406,
+   "fraction": 0.42977484339466093,
+   "tau_s": 2.5919732441471575
+  },
+  "orientation_share": {
+   "ax": 0.10935004920623914,
+   "ay": 0.1833534362403209,
+   "az": 0.14726340515899466,
+   "x": 0.13584964536927643,
+   "y": 0.1490755468332504,
+   "z": 0.14883599997809813
+  },
+  "orientation_runs": 4,
+  "dropouts": {
+   "runs": 4,
+   "episodes": {
+    "INIT": {
+     "count": 273,
+     "longest_s": 1.1,
+     "over_1.5_s": 0
+    },
+    "APPROACH": {
+     "count": 1146,
+     "longest_s": 1.1,
+     "over_1.5_s": 0
+    },
+    "HOLD": {
+     "count": 504,
+     "longest_s": 1.1,
+     "over_1.5_s": 0
+    },
+    "ABORT": {
+     "count": 0,
+     "longest_s": 0.0,
+     "over_1.5_s": 0
+    }
+   },
+   "runs_aborted_by_threshold_s": {
+    "1.5": 0,
+    "3.0": 0,
+    "5.0": 0,
+    "10.0": 0
+   }
+  }
+ }
+}
