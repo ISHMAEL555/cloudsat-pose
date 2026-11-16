@@ -1,13 +1,14 @@
 """The 7d scenarios carry the tuned settings (docs/gnc_7d_design.md, sections 5 and 18)."""
 
+import numpy as np
 import pytest
 
-from gnc import config, sim
+from gnc import config, measurement_model, sim, view_field
 from gnc.config import CONFIG_DIR
 
 RENDERED = ("scenario_7d_spin0", "scenario_7d_spin2", "scenario_7d_backlit")
 MONTE_CARLO = ("scenario_7d_mc_spin0", "scenario_7d_mc_spin2", "scenario_7d_mc_backlit",
-               "scenario_7d_mc_fault_stuck_on", "scenario_7d_mc_fault_stuck_off", "scenario_7d_mc_abort")
+               "scenario_7d_mc_fault_stuck_on", "scenario_7d_mc_fault_stuck_off", "scenario_7d_mc_fault_long", "scenario_7d_mc_abort")
 
 
 @pytest.mark.parametrize("name", RENDERED + MONTE_CARLO)
@@ -26,3 +27,20 @@ def test_the_monte_carlo_scenarios_build_with_the_field_and_without_the_rejectio
     assert s.navigator.view_model is not None and s.navigator.guarded_restart
     assert s.navigator.tau_mekf == pytest.approx(3.0) and s.navigator.fraction_mekf == pytest.approx(0.8)
     assert s.modes.vision_reject_frames is None
+
+
+def test_the_field_generator_injects_the_long_fault_only() -> None:
+    """In field runs the scenario's long fault replaces solved frames; the 7b model's random bursts do not."""
+    s = sim.build(config.load_configs(CONFIG_DIR / "scenario_7d_mc_fault_long.yaml"), 10000)
+    nav = s.navigator
+    assert nav.model.long_fault_frames == 20 and nav.model.long_fault_kind == "long_fault"
+    nav.model.events = [measurement_model.Event("burst", 10.0, 10), measurement_model.Event("long_fault", 20.0, 20)]
+    beta, r = np.array([1.0, 0.0, 0.0, 0.0]), np.array([0.0, 0.0, 13.0])
+    kinds = {t: view_field.generate(nav.view_model, nav.model, t, beta, r).kind for t in (10.5, 20.5, 21.0)}
+    assert kinds[10.5] != "burst"
+    solved = [k for t, k in kinds.items() if t >= 20.0 and k != "failed"]
+    assert solved and all(k == "long_fault" for k in solved)
+    first = view_field.generate(nav.view_model, nav.model, 21.5, beta, r)
+    second = view_field.generate(nav.view_model, nav.model, 21.6, beta, r)
+    if first.valid and second.valid:  # one fixed wrong pose for the whole fault
+        assert np.allclose(first.r_C, second.r_C)

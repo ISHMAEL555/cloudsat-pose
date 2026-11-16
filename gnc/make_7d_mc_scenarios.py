@@ -6,7 +6,7 @@ Each Monte Carlo scenario is its rendered counterpart with `measurements: synthe
 error model (`errors: {model: view_field, view_field: {...}}`): the field file and its sha256, the
 generator's a and tau from `results/gnc/view_field_fit.json` and the degraded-measurement errors from
 `results/gnc/degraded_qualification.json`. The fault set adds a random thruster fault per seed; the abort
-sweep a scripted abort at a random point. Frames are not kept (no renderer).
+sweep a scripted abort at a random point; the long-fault set the 7b fault model (20 frames, 60 s into HOLD). Frames are not kept (no renderer).
 """
 
 import copy
@@ -44,7 +44,9 @@ def synthetic_version(source: str, name: str, header: str, extra: dict[str, Any]
     s["measurements"] = "synthetic"
     s.pop("perception", None)
     s["errors"] = error_block()
-    s.update(extra or {})
+    extra = dict(extra or {})
+    s["errors"].update(extra.pop("errors", {}))
+    s.update(extra)
     (CONFIG_DIR / f"scenario_{name}.yaml").write_text(header + yaml.safe_dump(s, sort_keys=False), encoding="utf-8")
 
 
@@ -58,6 +60,8 @@ def main() -> None:
     for kind in ("stuck_on", "stuck_off"):
         synthetic_version("scenario_7d_spin2", f"7d_mc_fault_{kind}", common,
                           {"thruster_fault": {"index": "random", "kind": kind, "start_s": [250.0, 1000.0]}})
+    fault_errors = {"outliers": {"long_fault": {"enabled": True, "after_hold_entry_s": 60.0, "frames": 20, "kind": "fault"}}}
+    synthetic_version("scenario_7d_spin2", "7d_mc_fault_long", common, {"errors": fault_errors})
     synthetic_version("scenario_7d_spin2", "7d_mc_abort", common,
                       {"abort_trigger": {"mode": "random", "approach_range_m": [13.5, 30.0], "hold_after_s": [0.0, 280.0], "hold_share": 0.5}})
     print("written")
