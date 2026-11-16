@@ -611,3 +611,18 @@ still isolated; the abort policy; the twelve one-thruster-out linear programs.
 **What is rerun before the tag.** The five synthetic tuning sets (7010-7049) with revision 6 and the
 merged Monte Carlo scenarios. The NIS bound is set on those and the six rendered reruns. The rendered
 reruns are not repeated, by the argument at the end of finding 1.
+
+**Tuning runs with revision 6** (5fe2b6e, chain 08:05-08:13 UTC on 16 Nov, `tuning_7d_r6_syn_*`): spin 0
+10/10, spin 2 10/10 and back-lit 10/10 HOLD, with no thruster isolation, no corridor or keep-out
+violation, and steady hold error at most 0.35 m. Stuck on: 5/5 isolated and aborted. Stuck off: 3
+isolated and aborted, 2 undetected (7046, 7047) with vision-loss aborts and the corridor overrun of
+finding 3. Long fault (7050-7054, new): 5/5 HOLD, and no fault frame's position reached a filter. Every
+abort is safe. These match the scratch reruns above.
+
+**NIS bound** (4.4 rule, `gnc/nis_bound_7d.py` over `tuning_7d_r5_spin0/2` and the six r6 synthetic
+sets): **13.7**. The largest window mean is 13.68, on stuck-on 7043 at t = 61 s in INIT, before its fault.
+The largest in APPROACH or HOLD is 12.81 (spin 2, 7024, HOLD). INIT windows count, because the window's
+flag latches and a flag raised in INIT aborts at APPROACH entry. The bound is in the 7d scenarios' fdir
+override (nav.yaml stays null), and the Monte Carlo scenarios are regenerated with it. With nominal peaks
+up to 12.8 the margin is thin. The held-out false-abort rate (GNC-FDIR-03) is the measure of it, and no
+value is changed after those runs.
