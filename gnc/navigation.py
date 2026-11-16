@@ -376,12 +376,17 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
             count(nav, "restarts")
 
     nav.omega_cn_prev = nav.dcm_CA @ known.omega_AN
-    estimate = assemble(nav, known, dcm_hc, meas, accepted if usable is None else usable, disputed)
+    valid = bool(meas.valid and accepted) if usable is None else usable  # 7d: degraded frames have no PnP solution (note 4.2, 20)
+    estimate = assemble(nav, known, dcm_hc, meas, valid, disputed)
     return estimate, diagnostics(nav, truth, estimate, meas, dcm_bc_true, omega_bc_true, dcm_hc_true, accepted, cw_accepted, nis_mekf, nis_cw, restarted)
 
 
-def assemble(nav: Navigator, truth: TruthState, dcm_hc: FloatArray, meas: measurement_model.PnpMeasurement, accepted: bool, disputed: bool = False) -> NavEstimate:
-    """Build the NavEstimate from the filters, or the fallback before they start."""
+def assemble(nav: Navigator, truth: TruthState, dcm_hc: FloatArray, meas: measurement_model.PnpMeasurement, valid: bool, disputed: bool = False) -> NavEstimate:
+    """Build the NavEstimate from the filters, or the fallback before they start.
+
+    `valid` is the frame's usability for the mode manager: the MEKF's acceptance, or on the 7d path a
+    frame either filter used, including a degraded frame the CW EKF accepted (note 4.2).
+    """
     if nav.mekf_state is None or nav.cw_state is None:
         # Before the first start: the latest raw PnP position, or the plan. While searching after a
         # restart: the CW EKF's propagation on the known input (design note rev 2, section 2.5).
@@ -397,7 +402,7 @@ def assemble(nav: Navigator, truth: TruthState, dcm_hc: FloatArray, meas: measur
     covariance[6:, 6:] = nav.cw_state.covariance[:6, :6]
     return NavEstimate(
         truth.t, nav.cw_state.rho.copy(), nav.cw_state.v.copy(), truth.beta_AN.copy(), truth.omega_AN.copy(),
-        nav.mekf_state.beta.copy(), nav.mekf_state.omega.copy(), covariance, bool(meas.valid and accepted), float("nan"), bool(meas.valid),
+        nav.mekf_state.beta.copy(), nav.mekf_state.omega.copy(), covariance, bool(valid), float("nan"), bool(meas.valid),
         bool(disputed), bool(nav.nis_window is not None and nav.nis_window.diverged),
     )
 
