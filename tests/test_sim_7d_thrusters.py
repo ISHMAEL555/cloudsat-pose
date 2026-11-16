@@ -76,3 +76,35 @@ def test_drawn_abort_is_seeded_and_in_range() -> None:
     assert 60 < len(hold) < 140 and all(0.0 <= d["after_s"] <= 280.0 for d in hold)
     assert all(13.5 <= d["range_m"] <= 30.0 for d in draws if d["mode"] == "APPROACH")
     assert sim.drawn_abort("none", 3) == "none"
+
+
+def hold_fault_run(index: int, reorient: bool) -> dict:
+    """Thruster `index` stuck on 60 s after the 7a scenario's HOLD entry (1464.5 s), run on for 900 s."""
+    base = load_configs(CONFIG_DIR / "scenario_7a.yaml")
+    scenario = copy.deepcopy(base.scenario)
+    scenario.update(duration_s=2425.0, fdir_thrusters=True, thruster_fault={"index": index, "kind": "stuck_on", "start_s": 1525.0})
+    gnc = copy.deepcopy(base.gnc)
+    gnc["abort"]["reorient_on_fault"] = reorient
+    return sim.run(base.__class__(**{**base.__dict__, "scenario": scenario, "gnc": gnc}), seed=0)
+
+
+@pytest.fixture(scope="module")
+def hold_faults() -> dict:
+    return {(5, False): hold_fault_run(5, False), (5, True): hold_fault_run(5, True), (8, True): hold_fault_run(8, True)}
+
+
+def test_without_a_radial_thruster_the_rolled_abort_delivers_the_burn(hold_faults) -> None:
+    """Note 20: thruster 5 out leaves no +x_H force at the pointing attitude. The old abort spends about
+    2.4 m/s and never completes the burn; rolled about the boresight, it completes it and stays clear."""
+    old, new = hold_faults[(5, False)], hold_faults[(5, True)]
+    assert old["abort_reason"] == new["abort_reason"] == "thruster stuck_on"
+    assert old["dv_abort_m_s"] > 1.0 and old["burn_residual_m_s"] > 0.03
+    assert new["abort_attitude"] == "rolled" and new["burn_residual_m_s"] < 0.002 and new["dv_abort_m_s"] < 0.1
+    assert 0.0 < new["burn_start_delay_s"] < 60.0
+    assert new["keep_out_violations"] == 0 and new["min_distance_m"] > old["min_distance_m"]
+
+
+def test_without_a_boresight_thruster_the_abort_turns_away(hold_faults) -> None:
+    """Thruster 8 out leaves no +y_H force; the abort turns the boresight from the target and burns."""
+    out = hold_faults[(8, True)]
+    assert out["abort_attitude"] == "away" and out["burn_residual_m_s"] < 0.002 and out["keep_out_violations"] == 0

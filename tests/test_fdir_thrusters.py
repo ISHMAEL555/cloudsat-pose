@@ -158,3 +158,22 @@ def test_eleven_thrusters_lose_one_force_direction_and_one_torque_sign(lost: int
             if linprog(np.ones(11), A_eq=b, b_eq=w, bounds=[(0, None)] * 11, method="highs").status != 0:
                 infeasible.append((k, sign))
     assert len(infeasible) == 2 and {k < 3 for k, _ in infeasible} == {True, False}
+
+
+@pytest.mark.parametrize("lost", range(12))
+def test_the_abort_attitude_per_lost_thruster(lost: int) -> None:
+    """Note 20's table at the hold: 4 and 5 (radial) need the roll, 8 and 9 (along the boresight) the turn
+    away, the rest burn at the pointing attitude; the chosen attitude can give the burn."""
+    from types import SimpleNamespace
+
+    from gnc import abort, allocation
+    from gnc.config import load_yaml as load
+
+    gnc_cfg = load(CONFIG_DIR / "gnc.yaml")
+    burn = abort.from_config(gnc_cfg, 1.0591e-3)
+    burn.dv_cmd_H = np.asarray(gnc_cfg["abort"]["v_post_H_m_s"], dtype=float)
+    nav = SimpleNamespace(t=0.0, rho_H=np.array([0.0, -13.0, 0.0]))
+    roll = np.asarray(gnc_cfg["pointing"]["roll_reference_H"], dtype=float)
+    healthy = allocation.healthy_matrix(allocation.with_fault(allocation.Allocator(B, F_MAX, np.ones(12), 0.0, 0.0), lost, 0.0))
+    expected = {4: (False, -1.0), 5: (False, -1.0), 8: (True, 1.0), 9: (True, 1.0)}.get(lost, (False, 1.0))
+    assert abort.choose_attitude(burn, nav, healthy, roll) == expected

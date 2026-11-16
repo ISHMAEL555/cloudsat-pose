@@ -134,3 +134,25 @@ def max_acceleration(allocator: Allocator, mass: float, direction: FloatArray, t
                 break
         low, high = (mid, high) if feasible else (low, mid)
     return low
+
+
+def healthy_matrix(allocator: Allocator) -> FloatArray:
+    """Return the configuration matrix of the thrusters FDIR has not valved off (7d note 20)."""
+    if isinstance(allocator, FaultyAllocator) and allocator.fixed_thrust == 0.0:
+        return np.delete(allocator.b_matrix, allocator.fixed_index, axis=1)
+    return allocator.b_matrix
+
+
+def force_feasible(b_matrix: FloatArray, force_A: FloatArray) -> bool:
+    """Return whether non-negative thrusts give a force along `force_A` with zero torque (7d notes 19, 20).
+
+    A linear program (scipy HiGHS) on a 0.01 N force: feasibility is scale-free, only the direction counts.
+    """
+    from scipy.optimize import linprog  # noqa: PLC0415
+
+    norm = float(np.linalg.norm(force_A))
+    if norm == 0.0:
+        return True
+    target = np.concatenate((0.01 * np.asarray(force_A, dtype=float) / norm, np.zeros(3)))
+    count = b_matrix.shape[1]
+    return bool(linprog(np.ones(count), A_eq=b_matrix, b_eq=target, bounds=[(0.0, None)] * count, method="highs").status == 0)

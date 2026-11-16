@@ -25,9 +25,17 @@ last commit on the branch matches the "Done" list below, then carry on with "In 
 - Synthetic tuning with revision 6 (`tuning_7d_r6_syn_*`, 5fe2b6e): 30/30 nominal HOLD; faults all safe
   aborts; long fault 5/5 HOLD, none adopted. NIS bound 13.7 into the 7d scenarios.
 
+- Tag `phase7d-tuning` (d55c86c). Held-out Monte Carlo 10000-10849 run from it (16 Nov 08:25-10:37 UTC,
+  `mc_7d_*`): FDIR-03 fails in every nominal set, two keep-out entries, CTL-01 above 2 deg in 218 of 468
+  HOLD runs (note 20 table). Kept as revision 6's result. The rendered stage was stopped at 10:41, unread.
+- Revision 7 (note 20): fix 1, degraded frames count for vision loss (d924d9b, a bug against 4.2); fix 2,
+  the abort burn's attitude chosen by a linear program when a thruster is valved off (this commit).
+
 ## Next
 
-1. Tag `phase7d-tuning` (revision 6, NIS bound 13.7; tuning results in note 19).
-2. Monte Carlo (10000-10849) and rendered verification (7500-7519, 7600-7603) from the clean tag
-   (scratchpad `heldout_7d.sh`).
-3. PERF-01 with the C++ filter; `docs/gnc_7d_results.md`, end-of-7d review; Phase 7 report and animation.
+1. Synthetic tuning rerun with revision 7 (scratchpad `chain_7d_r7.sh`, `tuning_7d_r7_syn_*`), NIS-bound
+   rule on it; tag `phase7d-tuning-r7`.
+2. Held-out campaign from that tag (scratchpad `heldout_7d_r7.sh`): Monte Carlo 11000-11849
+   (`mc_7d_r7_*`), then the rendered verification 7500-7519, 7600-7603.
+3. PERF-01 with the C++ filter; `docs/gnc_7d_results.md` (revisions 6 and 7), end-of-7d review; Phase 7
+   report and animation.
