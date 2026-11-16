@@ -9,6 +9,7 @@ navigation figures) and the 7d rows:
 - GNC-FDIR-04 (sets with a thruster fault): isolated within 5 s of the onset for stuck-on faults; for
   stuck-off ones, within 5 s of the first window whose commanded mean thrust passed the detection level,
   reported as the isolation delay; and every run ends in HOLD or in an abort without a keep-out entry.
+- The long-fault set (7b fault model, note 18): runs in which a fault frame's position reached a filter.
 - GNC-NAV-05 as restated: the share of gross frames whose position reached neither filter (a frame's
   position is used if the CW EKF accepted it, or if the MEKF accepted it with the flag down).
 Writes results/gnc/requirements_7d.json.
@@ -87,6 +88,19 @@ def gross_kept_out(directory: Path) -> dict[str, Any]:
     return {"gross_frames": gross, "position_used": used, "kept_out_share": share, "pass": bool(gross and share >= 0.99)}
 
 
+def long_faults(rows: list[dict[str, Any]], directory: Path) -> dict[str, Any]:
+    """The 7b long-fault set (note 18): fault frames whose position reached a filter, and the outcomes."""
+    out = []
+    for r in rows:
+        f = pl.read_parquet(directory / f"seed_{r['seed']}" / "log.parquet").filter(pl.col("nav_kind") == "long_fault")
+        used = int((f["nav_cw_accepted"] | (f["nav_accepted"] & ~f["nav_flag"])).sum()) if f.height else 0
+        safe = r["final_mode"] == "HOLD" or (r["final_mode"] == "ABORT" and r["keep_out_violations"] == 0)
+        out.append({"seed": r["seed"], "fault_frames": f.height, "position_used": used, "final_mode": r["final_mode"], "safe": bool(safe)})
+    injected = [o for o in out if o["fault_frames"] > 0]
+    return {"runs": len(out), "injected": len(injected), "adopted_runs": sum(o["position_used"] > 0 for o in injected),
+            "hold": sum(o["final_mode"] == "HOLD" for o in out), "unsafe": sum(not o["safe"] for o in out), "runs_detail": out}
+
+
 def set_block(name: str) -> dict[str, Any]:
     """All the rows of one set."""
     rows = load(name)
@@ -99,7 +113,9 @@ def set_block(name: str) -> dict[str, Any]:
             "att_rms_deg": float(np.sqrt(np.mean([r["nav_att_rms_steady_deg"] ** 2 for r in hold]))),
             "omega_rms_deg_s": float(np.sqrt(np.mean([r["nav_omega_rms_steady_deg_s"] ** 2 for r in hold]))),
         }
-    if any("thruster_fault_index" in r for r in rows) or "fault" in name:
+    if "fault_long" in name:
+        block["long_fault"] = long_faults(rows, directory)
+    elif any("thruster_fault_index" in r for r in rows) or "fault" in name:
         block["fdir04"] = thruster_faults(rows, directory)
     elif "abort" not in name:
         block["fdir03"] = false_aborts(rows)

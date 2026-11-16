@@ -504,3 +504,13 @@ is closed for position. `tests/test_guarded_restart.py`.
 - The six rendered tuning seeds are run again with the revised logic and the refitted MEKF before the tag.
   The NIS bound is set on those reruns and the 7d synthetic tuning seeds (7010-7049). The 7c and 7d
   tuning rows above stay in the results as they are.
+
+**Monte Carlo fault set with the 7b fault model** (section 7, "burst fault"). The view-field generator
+did not take scripted events. It now injects the scenario's long fault on solved frames
+(`view_field.generate`); the 7b model's random 5-10 frame bursts stay off because the field has its own
+gross frames. The set is `scenario_7d_mc_fault_long`: the 7b long fault (30 deg and 5% of range, fixed,
+20 frames, 60 s into HOLD) on the spin-2 Monte Carlo scenario, 50 seeds. Expected outcome with revision
+5: HOLD, no fault frame accepted. Reported as a GNC-NAV-05 row of the fault set.
+
+**NIS bound tool** (`gnc/nis_bound_7d.py`): the 4.4 rule over the rendered reruns and the synthetic
+tuning sets. It takes the largest pre-abort mean over 50 accepted frames, rounded up to 0.1.

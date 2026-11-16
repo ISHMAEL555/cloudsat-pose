@@ -294,6 +294,17 @@ def generate(model: FieldModel, synthetic: Any, t: float, beta_bc: FloatArray, r
             q = query(model.field_, view_b, roll, float(np.linalg.norm(r_c)))
             model.last_degraded = degraded_draw(model, q["degraded_share"], q["fail_share"], r_c)
         return mm.PnpMeasurement(t, None, None, None, False, "failed", blank, count)
+    # The scenario's 7b long fault on a solved frame (7d Monte Carlo fault set). The 7b model's random
+    # bursts and faults are not used: the field has its own gross frames.
+    event = mm.active_event(synthetic, t)
+    if event is not None and event.kind in ("long_fault", "long_burst"):
+        if event.kind == "long_burst":
+            beta, r = mm.gross_pose(synthetic, beta_bc, r_c)
+        else:
+            if event.pose is None:
+                event.pose = mm.fixed_fault(synthetic, beta_bc, r_c)
+            beta, r = event.pose
+        return mm.PnpMeasurement(t, beta, r, mm.reported(synthetic, covariance, r_c), True, event.kind, mm.true_error(beta_bc, r_c, beta, r), count)
     beta = mekf.apply_rotation(beta_bc, error[:3])
     r = r_c + error[3:]
     return mm.PnpMeasurement(t, beta, r, mm.reported(synthetic, covariance, r_c), True, kind, mm.true_error(beta_bc, r_c, beta, r), count)
