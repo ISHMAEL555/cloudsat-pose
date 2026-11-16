@@ -85,6 +85,7 @@ nav:
     enabled: true
     degraded_measurement: true
     guarded_restart: true
+    nis_bound: 13.7                     # 4.4 rule on the tuning runs (note 19; results/gnc/nis_bound_7d.json)
   attitude_knowledge:
     enabled: true
 fdir_thrusters: true

@@ -54,3 +54,12 @@ def test_the_thruster_monitor_carries_the_misalignment_and_aborts_on_isolation(n
     assert s.thruster_monitor is not None and s.thruster_monitor.misalignment_var is not None
     assert s.thruster_monitor.misalignment_var.shape == (12, 6)
     assert s.configs.gnc["fdir"]["thrusters"]["abort_on_isolation"]
+
+
+@pytest.mark.parametrize("name", RENDERED + MONTE_CARLO)
+def test_the_7d_scenarios_carry_the_tuned_nis_bound(name: str) -> None:
+    """Note 19: the 4.4 rule on the tuning runs gives 13.7 (results/gnc/nis_bound_7d.json); the window is built."""
+    configs = config.load_configs(CONFIG_DIR / f"{name}.yaml")
+    assert configs.nav["fdir"]["nis_bound"] == pytest.approx(13.7)
+    s = sim.build(configs, 10000)
+    assert s.navigator.nis_window is not None and s.navigator.nis_window.bound == pytest.approx(13.7)

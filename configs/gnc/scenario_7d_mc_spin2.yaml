@@ -78,6 +78,7 @@ nav:
     enabled: true
     degraded_measurement: true
     guarded_restart: true
+    nis_bound: 13.7
   attitude_knowledge:
     enabled: true
 fdir_thrusters: true
