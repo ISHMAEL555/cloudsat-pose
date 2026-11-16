@@ -206,3 +206,31 @@ def test_the_frozen_filter_can_still_be_operational() -> None:
     nav["mekf"]["propagation"] = "kalman"
     with pytest.raises(ValueError):
         navigation.from_config(config.Configs(BASE.vehicle, BASE.gnc, configs.scenario, BASE.errors, nav), navigation.load_keypoints(), np.random.default_rng(14))
+
+
+def test_degraded_frames_the_cw_ekf_accepts_keep_the_estimate_usable(monkeypatch) -> None:
+    """Note 4.2/4.6: a degraded frame that passes the CW gate counts as accepted for the vision-loss rule.
+
+    Held-out finding (7d note 20): the estimate's `valid` dropped every frame without a PnP solution, so a
+    40 s dropout fully covered by degraded positions still ended in a vision-loss abort.
+    """
+    from gnc import view_field
+
+    mc = config.load_configs(config.CONFIG_DIR / "scenario_7d_mc_spin2.yaml")
+    sc = copy.deepcopy(mc.scenario)
+    sc["chaser"]["rho0_H_m"] = [0.0, -13.0, 0.0]
+    configs = config.Configs(mc.vehicle, mc.gnc, sc, mc.errors, mc.nav, mc.perception)
+    navigator = navigation.from_config(configs, navigation.load_keypoints(), np.random.default_rng(3), run_seed=3)
+    assert navigator.view_model is not None and navigator.degraded_enabled
+    out, truth = run_navigator(navigator, hold_truth(np.random.default_rng(7)), 300)
+    assert navigator.mekf_state is not None and navigator.cw_state is not None
+
+    def dropout(model, synthetic, t, beta_bc, r_c):  # every frame unsolved, each with a degraded position near the truth
+        model.last_degraded = (np.asarray(r_c, dtype=float) + np.array([0.01, -0.01, 0.05]), np.diag([0.02, 0.02, 0.2]) ** 2)
+        return measurement_model.PnpMeasurement(t, None, None, None, False, "failed", np.full(6, np.nan), 5)
+
+    monkeypatch.setattr(view_field, "generate", dropout)
+    out, _ = run_navigator(navigator, truth, 400)
+    estimates = [e for e, _ in out]
+    assert not any(e.measured for e in estimates)
+    assert sum(e.valid for e in estimates) >= 0.9 * len(estimates)  # the mode manager's missing count keeps resetting
