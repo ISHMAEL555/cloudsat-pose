@@ -743,3 +743,14 @@ No parameter is changed on the strength of the held-out runs.
 4. The rendered verification on 7500-7519 and 7600-7603, which have not been looked at.
 
 The revision-6 Monte Carlo above is kept as that revision's result. The results file reports both.
+
+**Tuning regression with revision 7** (a249e32, chain 11:17-11:25 UTC, `tuning_7d_r7_syn_*`): every one
+of the 45 runs ends in the same mode, for the same reason, as with revision 6. The 30 nominal runs are
+unchanged to the printed digit, because fix 1 changes nothing when no dropout reaches 30 s. Of the 9
+isolated thruster faults:
+- 4 abort in a new attitude: 7042 and 7044 rolled, 7048 and 7049 turned away.
+- 7042 (thruster 5) now keeps 13.0 m, against 10.0 m.
+- No run enters the keep-out zone.
+
+7046 and 7047 keep their corridor overrun (finding 3 of section 19). The NIS-bound rule over these sets
+and the rendered r5 reruns gives 13.7 again (largest window on 7043), so the bound is unchanged.
