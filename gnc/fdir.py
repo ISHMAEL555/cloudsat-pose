@@ -7,6 +7,9 @@ since the chaser has no other torque), compared with the commanded wrench, and a
 A window mean beyond `detect_sigmas` of its no-fault scatter on any axis is explained by the single
 thruster, stuck on or stuck off, whose wrench column fits it best. Each thruster has a twin with the same
 force direction, so the torque rows are what separate them.
+Revision 6 (note 19): the no-fault scatter includes the thrusters' misalignment, which grows with the
+commanded thrust: sigma^2 = sigma_0^2 + delta^2 sum_i f_i^2 diag(G_i G_i^T) per axis, with G_i the wrench
+change of thruster i per radian of rotation of its direction.
 """
 
 from dataclasses import dataclass, field
@@ -76,15 +79,63 @@ def isolate(b_matrix: FloatArray, residual: FloatArray, thrust_mean: FloatArray,
     return best
 
 
+def misalignment_jacobians(positions: FloatArray, directions: FloatArray) -> FloatArray:
+    """Return G (n x 6 x 3): the change of each thruster's unit wrench [d; p x d] per small rotation phi
+    of its direction, d -> d + phi x d (note 19)."""
+    out = np.zeros((len(directions), 6, 3))
+    for i, (p, d) in enumerate(zip(positions, directions, strict=True)):
+        g_force = -skew(d)  # phi x d = -[d]x phi
+        out[i, :3] = g_force
+        out[i, 3:] = skew(p) @ g_force
+    return out
+
+
+def skew(v: FloatArray) -> FloatArray:
+    """Return [v]x, the cross-product matrix."""
+    return np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
+
+
+def misalignment_variance(jacobians: FloatArray, sigma_rad: float) -> FloatArray:
+    """Return per thruster (n x 6) the wrench-residual variance per N^2 of thrust from a misalignment of
+    sigma_rad (1 sigma per axis, independent per thruster): sigma_rad^2 diag(G_i G_i^T)."""
+    return sigma_rad**2 * np.einsum("nij,nij->ni", jacobians, jacobians)
+
+
+def window_sigma(monitor: "ThrusterMonitor", thrust_mean: FloatArray) -> FloatArray:
+    """Return the per-axis 1 sigma of a window-mean residual without a fault, at the window's mean
+    commanded thrust (note 19): the sensor part and the misalignment part, which does not average out."""
+    if monitor.misalignment_var is None:
+        return monitor.sigma_wrench
+    return np.sqrt(monitor.sigma_wrench**2 + thrust_mean**2 @ monitor.misalignment_var)
+
+
+def aborts_on_isolation(fault: ThrusterFault, mode: str) -> bool:
+    """Return whether an isolated thruster fault aborts the approach (revision 6, note 19).
+
+    After isolation the valve is closed and eleven thrusters remain. With any one of the twelve lost, one
+    pure force direction and one torque sign can no longer be produced (each thruster is the only one with
+    its force-sign / torque-sign pair), so attitude and hold position cannot both be kept: tuning seeds
+    7042-7044 drifted 0.8-9.3 m in HOLD with 5.9-10.8 deg pointing error. The abort burn is flown on the
+    eleven. `mode` is the mode name at isolation: "INIT", "APPROACH", "HOLD" or "ABORT"; the mode manager
+    acts on the request only in APPROACH and HOLD, so a request made in INIT aborts at APPROACH entry.
+    """
+    # Both kinds leave the same eleven thrusters once the valve is closed; a stuck-on fault has also given
+    # an unmeasured kick to the navigation (seed 7041). In INIT the request aborts at APPROACH entry, so the
+    # approach is never started on eleven; in ABORT the burn is already running.
+    del fault
+    return mode != "ABORT"
+
+
 @dataclass
 class ThrusterMonitor:
     """Window means of the wrench residual and of the commanded thrust; detection, then isolation."""
 
     b_matrix: FloatArray
     f_max: float
-    sigma_wrench: FloatArray  # per-axis 1 sigma of a window-mean residual without a fault
+    sigma_wrench: FloatArray  # per-axis 1 sigma of a window-mean residual without a fault, sensors only
     window: int = 10
     detect_sigmas: float = 6.0
+    misalignment_var: FloatArray | None = None  # n x 6, from misalignment_variance; None: sensors only (before note 19)
     residuals: list[FloatArray] = field(default_factory=list)
     thrusts: list[FloatArray] = field(default_factory=list)
     detected_t: float | None = None  # when a window mean first exceeded the threshold
@@ -109,14 +160,16 @@ def monitor_step(monitor: ThrusterMonitor, t: float, measured: FloatArray, comma
     if len(monitor.residuals) < monitor.window:
         return None
     mean = np.mean(monitor.residuals, axis=0)
-    beyond = bool(np.max(np.abs(mean) / monitor.sigma_wrench) >= monitor.detect_sigmas)
+    thrust_mean = np.mean(monitor.thrusts, axis=0)
+    sigma = window_sigma(monitor, thrust_mean)
+    beyond = bool(np.max(np.abs(mean) / sigma) >= monitor.detect_sigmas)
     if monitor.detected_t is None:
         if beyond:
             monitor.detected_t = t
             monitor.residuals.clear()
             monitor.thrusts.clear()
         return None
-    fault = isolate(monitor.b_matrix, mean, np.mean(monitor.thrusts, axis=0), monitor.f_max, monitor.sigma_wrench) if beyond else None
+    fault = isolate(monitor.b_matrix, mean, thrust_mean, monitor.f_max, sigma) if beyond else None
     if fault is None:
         monitor.detected_t = None
         return None

@@ -152,7 +152,14 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
     if configs.scenario.get("fdir_thrusters", False):
         settings = configs.gnc["fdir"]["thrusters"]
         sigma = np.r_[np.full(3, float(settings["sigma_force_n"])), np.full(3, float(settings["sigma_torque_nm"]))]
-        sim.thruster_monitor = fdir.ThrusterMonitor(sim.allocator.b_matrix, sim.allocator.f_max, sigma, int(settings["window_steps"]), float(settings["detect_sigmas"]))
+        misalignment_var = None
+        if settings.get("misalignment_sigma_deg"):  # note 19: the alignment budget widens the no-fault scatter
+            thrusters = vehicle["thrusters"]["list"]
+            jacobians = fdir.misalignment_jacobians(np.array([t["position_A_m"] for t in thrusters], dtype=float),
+                                                    np.array([t["direction_A"] for t in thrusters], dtype=float))
+            misalignment_var = fdir.misalignment_variance(jacobians, np.deg2rad(float(settings["misalignment_sigma_deg"])))
+        sim.thruster_monitor = fdir.ThrusterMonitor(sim.allocator.b_matrix, sim.allocator.f_max, sigma, int(settings["window_steps"]),
+                                                    float(settings["detect_sigmas"]), misalignment_var=misalignment_var)
     return sim
 
 
@@ -222,6 +229,8 @@ def monitor_thrusters(sim: Simulation, command: ThrusterCommand, omega_start: Fl
     # Recovery (7d note 4.5, revision 3): the thruster's latch valve is closed, so a stuck-on thruster stops
     # too, and the allocator works with the other eleven; no abort is needed for a single thruster fault.
     sim.allocator = allocation.with_fault(sim.allocator, fault.index, 0.0)
+    if sim.configs.gnc["fdir"]["thrusters"].get("abort_on_isolation", False) and fdir.aborts_on_isolation(fault, sim.modes.mode.name):
+        sim.modes.fdir_abort = f"thruster {fault.kind}"  # revision 6 (note 19)
     sim.abort_info.update(thruster_fault_detected_s=sim.thruster_monitor.detected_t, thruster_fault_isolated_s=sim.thruster_monitor.isolated_t,
                           thruster_fault_index=fault.index, thruster_fault_kind=fault.kind)
 

@@ -1,4 +1,4 @@
-"""GNC-FDIR-04 in the loop: a thruster stuck on is isolated within 5 s and valved off (7d note 4.5, 16)."""
+"""GNC-FDIR-04 in the loop: a thruster stuck on is isolated within 5 s, valved off and aborts on (7d note 4.5, 16, 19)."""
 import copy
 
 import numpy as np
@@ -8,24 +8,34 @@ from gnc import sim
 from gnc.config import CONFIG_DIR, load_configs
 
 
-def run_with(fault: dict | None, duration_s: float = 300.0, monitor: bool = True) -> dict:
+def run_with(fault: dict | None, duration_s: float = 300.0, monitor: bool = True, abort_on_isolation: bool = True) -> dict:
     """Run the 7a scenario (perfect navigation) for a while with an injected fault."""
     base = load_configs(CONFIG_DIR / "scenario_7a.yaml")
     scenario = copy.deepcopy(base.scenario)
     scenario.update(duration_s=duration_s, fdir_thrusters=monitor)
     if fault is not None:
         scenario["thruster_fault"] = fault
-    return sim.run(base.__class__(**{**base.__dict__, "scenario": scenario}), seed=0)
+    gnc = copy.deepcopy(base.gnc)
+    gnc["fdir"]["thrusters"]["abort_on_isolation"] = abort_on_isolation
+    return sim.run(base.__class__(**{**base.__dict__, "scenario": scenario, "gnc": gnc}), seed=0)
 
 
 @pytest.mark.parametrize("index", [5, 8])
-def test_stuck_on_is_isolated_and_valved_off(index: int) -> None:
-    """The fault is found within 5 s, the right thruster is named, and the run goes on without a violation."""
+def test_stuck_on_is_isolated_valved_off_and_aborts(index: int) -> None:
+    """The fault is found within 5 s, the right thruster is named, and the run aborts on it without a
+    violation (revision 6, note 19: eleven thrusters cannot hold)."""
     out = run_with({"index": index, "kind": "stuck_on", "start_s": 200.0})
     assert out["thruster_fault_index"] == index and out["thruster_fault_kind"] == "stuck_on"
     assert out["thruster_fault_isolated_s"] - 200.0 <= 5.0
     assert out["keep_out_violations"] == 0 and out["corridor_violations"] == 0
-    assert out["final_mode"] != "ABORT"
+    assert out["final_mode"] == "ABORT" and out["abort_reason"] == "thruster stuck_on"
+    assert out["abort_entered_s"] - out["thruster_fault_isolated_s"] <= 0.2
+
+
+def test_without_the_abort_rule_the_run_goes_on_on_eleven() -> None:
+    """The revision-3 behaviour, kept behind the flag: isolation, valve closed, no abort."""
+    out = run_with({"index": 5, "kind": "stuck_on", "start_s": 200.0}, abort_on_isolation=False)
+    assert out["thruster_fault_index"] == 5 and out["final_mode"] != "ABORT"
 
 
 def test_monitor_is_silent_without_a_fault() -> None:
