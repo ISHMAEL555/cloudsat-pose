@@ -1,6 +1,6 @@
 # Phase 7d design note: FDIR, the Monte Carlo campaign and the C++ filter
 
-Revision 6, 2026-11-16 (revision 1 reviewed in section 15; changes found while implementing in section 16; view field 17; rejection rule 18; thruster faults on the tuning runs 19). Branch `phase7d-gnc-fdir`, from the closed 7c (6582c3d; tag `phase7c-reviewed` once the PERF-01 timing runs are in).
+Revision 7, 2026-11-16 (revision 1 reviewed in section 15; changes found while implementing in section 16; view field 17; rejection rule 18; thruster faults on the tuning runs 19; the held-out Monte Carlo at the tag and two fixes 20). Branch `phase7d-gnc-fdir`, from the closed 7c (6582c3d; tag `phase7c-reviewed` once the PERF-01 timing runs are in).
 Sub-phase plan from `docs/gnc_7a_design.md`: 7d fills `gnc/fdir.py`, runs the statistical campaign
 and ports the filters to C++. The 7c review (`docs/gnc_7c_results.md`) adds the failures that the
 rendered loop exposed; this note designs against those first, because they are what cost runs.
@@ -626,3 +626,120 @@ flag latches and a flag raised in INIT aborts at APPROACH entry. The bound is in
 override (nav.yaml stays null), and the Monte Carlo scenarios are regenerated with it. With nominal peaks
 up to 12.8 the margin is thin. The held-out false-abort rate (GNC-FDIR-03) is the measure of it, and no
 value is changed after those runs.
+
+## 20. The held-out Monte Carlo at the tag, and two fixes (revision 7)
+
+**What ran.** The held-out campaign started from the tag `phase7d-tuning` (d55c86c) at 08:25 UTC on
+16 Nov. The Monte Carlo stage (seeds 10000-10849, 850 runs) finished at 10:37. The rendered
+verification had just started when the review stopped it at 10:41, for the bug below. Its partial
+outputs were deleted unread, so seeds 7500-7519 and 7600-7603 are still held out.
+
+**The tag's Monte Carlo result (stands as the result of revision 6):**
+
+| Set | Runs | HOLD | Aborts not scripted | GNC-FDIR-03 (95% upper) | Keep-out entries |
+|---|---|---|---|---|---|
+| spin 0 | 200 | 181 | 18 vision loss (1 run ends in INIT) | 13.1%: fail | 0 |
+| spin 2 | 200 | 193 | 7 vision loss | 6.5%: fail | 0 |
+| back-lit | 100 | 94 | 5 vision loss, 1 NIS divergence | 11.5%: fail | 1 (10488, 6.75 m) |
+| stuck-on | 50 | 0 | 47 isolated in 1.10-1.20 s and aborted; 2 NIS-divergence aborts and 1 vision-loss abort before isolation | | 0 |
+| stuck-off | 50 | 5 | 29 isolated (60-641 s after onset); 13 vision-loss aborts; 3 runs time out in INIT or APPROACH | | 1 (10510, 6.96 m) |
+| long fault | 50 | 49 | 1 vision loss; no fault frame adopted | | 0 |
+
+Other rows at the tag:
+- GNC-GUI-02: the steady hold error exceeds 0.5 m in 9 of 468 nominal HOLD runs, up to 1.65 m.
+- GNC-CTL-01: the steady pointing error exceeds 2 deg in 218 of 468 nominal HOLD runs, up to 11.9 deg.
+- GNC-NAV-05: 73-84% of gross frames kept out, against 99%.
+
+Item 5 of section 16 already expected misalignment to raise the pointing error, and the tuning runs
+showed it: 9 of the 30 nominal r6 runs had a steady maximum above 2 deg (up to 4.4 deg). Section 19
+reported the hold error and the violations but not this. That was a review miss, recorded here.
+
+**Classes of the vision-loss aborts.** Each one was classified on the 300 frames before it.
+
+- **A (bug):** no PnP solution, but a degraded position the CW EKF accepted on at least 150 frames.
+  This covers 14 of 18 at spin 0, 4 of 7 at spin 2, 2 of 5 back-lit, 1 long fault and 2 abort-sweep runs.
+- **B (filter divergence, the section 19 finding 3 mechanism without a fault):** solved frames that
+  both filters rejected. This covers 4, 3 and 3 nominal runs and 12 stuck-off runs.
+
+The back-lit keep-out entry (10488) is class B. The CW estimate's along-track error grew from 0.05 m
+to 4.7 m in the 30 s before the abort, while every frame was rejected. The abort burn then started
+from a position 4.7 m too far out, and the chaser came to 6.75 m. Neither fix below touches this.
+It is the strongest argument for the section 19 proposal.
+
+**Fix 1: degraded frames now count for the vision-loss rule (bug, class A).** Sections 4.2 and 4.6 say
+that a degraded frame the CW EKF accepts counts as accepted. The code passed this flag on, but
+`navigation.assemble` combined it with `meas.valid` with a logical AND. `meas.valid` is false for every
+frame without a PnP solution, so degraded frames never reset the vision-loss count. The flag is now
+used as it is (`tests/test_navigation.py`: a 40 s dropout covered by degraded positions keeps at least
+90% of the estimates usable; before the fix, 0 of 400). Nothing else reads the flag (the mode
+manager's missing and rejected counts, and the convergence check before the filters start).
+
+**Fix 2: the abort burn on eleven thrusters (design flaw, keep-out entry in 10510).** Revision 6 flew
+the abort burn on the eleven thrusters left after an isolation, without checking that they can
+produce it. At the pointing attitude, +x_A is +z_H (the roll reference), +y_A is +x_H (radial), and +z_A, the boresight, is +y_H. With the linear
+program of note 19 (non-negative thrusts, zero torque), per lost thruster:
+
+| Lost | Pure force lost (H) | Nominal burn (0.060, 0.025, 0) | Radial part alone |
+|---|---|---|---|
+| 0, 1 | +z | feasible | feasible |
+| 2, 3 | -z | feasible | feasible |
+| 4, 5 | +x (radial) | **infeasible** | **infeasible** |
+| 6, 7 | -x | feasible | feasible |
+| 8, 9 | +y | infeasible | feasible |
+| 10, 11 | -y | feasible in HOLD; in APPROACH when the closing speed exceeds 0.025 m/s, the braking part is infeasible | feasible |
+
+In 10510 (thruster 5 stuck off, isolated in HOLD), the allocator delivered the along-track
++0.025 m/s, which points toward the target, and almost none of the radial 0.060. The chaser drifted
+from 13.0 m to 6.96 m in 228 s. The CW trajectory of a pure +0.025 m/s along-track impulse from the
+hold reaches the same distance.
+
+Two CW facts set the rule. They are computed from the hold, before any new run:
+- A pure +0.025 m/s along-track impulse comes to 5.88 m of the target.
+- A radial-only departure (0.060, 0, 0) has no secular drift. The 7a envelope with its velocity
+  errors gives a worst case of 0.44 m (`gnc/abort_envelope.evaluate`, rule failed).
+
+The along-track part is therefore needed, and must be delivered with the radial part.
+
+Rule (revision 7): when an abort starts with a thruster valved off, the burn's force direction is
+checked with the same linear program, in four candidate attitudes, taken in this order:
+1. the pointing attitude;
+2. rolled 180 deg about the boresight, which keeps the camera on the target;
+3. turned to face away from the target;
+4. turned away and rolled.
+
+The first attitude in which the burn is feasible becomes the attitude reference for the abort. The burn
+waits until the attitude is within `abort.reorient_settle_deg` of that reference, at most
+`abort.reorient_timeout_s` (5 deg and 120 s, set before any run). The roll swaps the signs of +x_A and +y_A in H, so it fixes the loss of 4
+or 5 (radial) and of 10 or 11 while braking. The loss of 8 or 9 is along the boresight, so it needs the
+turn: the camera loses the target during the abort, which is flown on the accelerometer after the
+trigger anyway. The delta-v is the one commanded at the trigger. The CW drift during a wait of under
+a minute is millimetres per second at most. `burn_start_delay_s` reports the wait. With no thruster
+valved off, the abort is unchanged.
+
+Checks:
+- `tests/test_fdir_thrusters.py`: the attitude chosen per lost thruster at the hold matches the table.
+- `tests/test_sim_7d_thrusters.py`: the 7a scenario with perfect navigation, and a thruster stuck on
+  60 s after HOLD entry.
+  - Thruster 5 without the rule: the abort spends about 2.4 m/s, never completes the burn (residual
+    0.06 m/s) and comes to 9.8 m.
+  - Thruster 5 with the rule: it rolls in 37 s, completes the burn on 0.057 m/s, and keeps 12.3 m.
+  - Thruster 8 with the rule: it turns away and completes the burn on 0.061 m/s, against 0.34 m/s
+    without the rule.
+  - On the same trial, thruster 4 rolls and thruster 10 keeps the pointing attitude.
+
+**What is not changed.**
+- Class B, the filter divergence: the section 19 proposal (accelerometer-propagated CW EKF) stands.
+- The NIS bound.
+- The pointing (CTL-01): reaction wheels are proposed, as in section 19.
+- The generator.
+
+No parameter is changed on the strength of the held-out runs.
+
+**What is rerun.**
+1. The synthetic tuning sets 7010-7054, from the new commit, as a regression check. The NIS bound
+   rule is applied to them and reported. The bound stays at 13.7 unless the rule gives more.
+2. A new tag, `phase7d-tuning-r7`.
+3. The held-out campaign on new Monte Carlo seeds 11000-11849, in the same set layout as section 9.
+4. The rendered verification on 7500-7519 and 7600-7603, which have not been looked at.
+
+The revision-6 Monte Carlo above is kept as that revision's result. The results file reports both.
