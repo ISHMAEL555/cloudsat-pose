@@ -38,11 +38,15 @@ def rate_from_dcms(dcm_now: FloatArray, dcm_next: FloatArray, dt: float) -> Floa
     return axis * angle / dt
 
 
-def command(nav: NavEstimate, n: float, dt: float, roll_reference_H: FloatArray) -> AttitudeCommand:
-    """Return the desired attitude now and the rate from the predicted target direction at t + dt."""
-    dcm_now = desired_dcm(nav.rho_H, hill_dcm(n, nav.t), roll_reference_H)
+def command(nav: NavEstimate, n: float, dt: float, roll_reference_H: FloatArray, away: bool = False) -> AttitudeCommand:
+    """Return the desired attitude now and the rate from the predicted target direction at t + dt.
+
+    `away` turns the boresight from the target (an abort on eleven thrusters, 7d note 20).
+    """
+    sign = -1.0 if away else 1.0
+    dcm_now = desired_dcm(sign * nav.rho_H, hill_dcm(n, nav.t), roll_reference_H)
     xi_next = cw_step(n, np.concatenate((nav.rho_H, nav.v_H)), np.zeros(3), dt)
-    dcm_next = desired_dcm(xi_next[:3], hill_dcm(n, nav.t + dt), roll_reference_H)
+    dcm_next = desired_dcm(sign * xi_next[:3], hill_dcm(n, nav.t + dt), roll_reference_H)
     return AttitudeCommand(nav.t, dcm_to_beta(dcm_now), rate_from_dcms(dcm_now, dcm_next, dt))
 
 

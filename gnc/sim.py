@@ -235,6 +235,18 @@ def monitor_thrusters(sim: Simulation, command: ThrusterCommand, omega_start: Fl
                           thruster_fault_index=fault.index, thruster_fault_kind=fault.kind)
 
 
+def reorient_for_fault(sim: Simulation, estimate: NavEstimate) -> None:
+    """With a thruster valved off, fly the abort burn in an attitude whose thrusters can give it (7d note 20)."""
+    cfg = sim.configs.gnc["abort"]
+    if not cfg.get("reorient_on_fault", False) or not isinstance(sim.allocator, allocation.FaultyAllocator):
+        return
+    roll_reference = np.asarray(sim.configs.gnc["pointing"]["roll_reference_H"], dtype=float)
+    abort.reorient(sim.burn, estimate, allocation.healthy_matrix(sim.allocator), roll_reference,
+                   float(cfg["reorient_settle_deg"]), float(cfg["reorient_timeout_s"]))
+    names = {(False, 1.0): "pointing", (False, -1.0): "rolled", (True, 1.0): "away", (True, -1.0): "away rolled"}
+    sim.abort_info.update(abort_attitude=names[(sim.burn.away, sim.burn.roll_sign)])
+
+
 def burn_estimate(sim: Simulation, nav: NavEstimate, mode: ModeState) -> NavEstimate:
     """Return the estimate the abort burn starts from: after an NIS divergence, the CW EKF from before the
     NIS window coasted to now (7d note 4.4; 7a 9.1 known limit 1), otherwise the current estimate."""
@@ -276,7 +288,9 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
     mode = mode_manager.update(sim.modes, nav, truth_distance, thrusting, estimated_pointing)
     for event in mode.events:
         if event.startswith("abort"):
-            abort.start(sim.burn, burn_estimate(sim, nav, mode), sim.accel, mode_manager.calibration_available(sim.modes, nav.t))
+            start_estimate = burn_estimate(sim, nav, mode)
+            abort.start(sim.burn, start_estimate, sim.accel, mode_manager.calibration_available(sim.modes, nav.t))
+            reorient_for_fault(sim, start_estimate)
             guidance.reset(sim.mpc)
             sim.abort_info["v_error_at_trigger_H_m_s"] = (nav.v_H - sim.truth.v_H).tolist()  # GNC-NAV-06 at the trigger
         if event.endswith("-> HOLD") and sim.navigator is not None:
@@ -292,7 +306,8 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
 
     t0 = time.perf_counter()
     roll_reference = np.asarray(sim.configs.gnc["pointing"]["roll_reference_H"], dtype=float)
-    attitude_cmd = pointing.command(nav, sim.n, dt_control, roll_reference)
+    away, roll_sign = (sim.burn.away, sim.burn.roll_sign) if mode.mode == Mode.ABORT else (False, 1.0)
+    attitude_cmd = pointing.command(nav, sim.n, dt_control, roll_sign * roll_reference, away)
     timed(sim, "pointing", t0)
 
     t0 = time.perf_counter()
@@ -301,6 +316,7 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
 
     t0 = time.perf_counter()
     if mode.mode == Mode.ABORT:
+        abort.update_alignment(sim.burn, nav, attitude_cmd.beta_AdN)
         force_A = abort.force(sim.burn, nav, sim.accel, sim.bodies.chaser_mass)
         wrench = Wrench(nav.t, force_A, wrench.torque_A)
     timed(sim, "abort", t0)
