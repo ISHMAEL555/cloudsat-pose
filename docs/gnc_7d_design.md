@@ -1,6 +1,6 @@
 # Phase 7d design note: FDIR, the Monte Carlo campaign and the C++ filter
 
-Revision 3, 2026-11-15 (revision 1 reviewed in section 15; changes found while implementing in section 16). Branch `phase7d-gnc-fdir`, from the closed 7c (6582c3d; tag `phase7c-reviewed` once the PERF-01 timing runs are in).
+Revision 6, 2026-11-16 (revision 1 reviewed in section 15; changes found while implementing in section 16; view field 17; rejection rule 18; thruster faults on the tuning runs 19). Branch `phase7d-gnc-fdir`, from the closed 7c (6582c3d; tag `phase7c-reviewed` once the PERF-01 timing runs are in).
 Sub-phase plan from `docs/gnc_7a_design.md`: 7d fills `gnc/fdir.py`, runs the statistical campaign
 and ports the filters to C++. The 7c review (`docs/gnc_7c_results.md`) adds the failures that the
 rendered loop exposed; this note designs against those first, because they are what cost runs.
@@ -180,7 +180,8 @@ force known, the accelerometer's measured specific force over 1 s differs from t
 stuck thruster's force (6.7 mm/s^2 for 1 N on 150 kg, against the accelerometer's bias budget of
 0.1 mm/s^2). Isolation: the residual direction against the 12 columns of B. Recovery (revision 3): the thruster's
 latch valve is closed, so a stuck-on thruster stops as well, and the allocator works with the other
-eleven (`allocation.with_fault`); no abort for a single thruster fault (section 16). A stuck-off
+eleven (`allocation.with_fault`); no abort for a single thruster fault (section 16). **Superseded by
+revision 6 (section 19): eleven thrusters cannot hold, so an isolated fault aborts.** A stuck-off
 thruster is only observable when it is commanded, so isolation is timed from its first commanded
 pulse.
 
@@ -514,3 +515,99 @@ gross frames. The set is `scenario_7d_mc_fault_long`: the 7b long fault (30 deg 
 
 **NIS bound tool** (`gnc/nis_bound_7d.py`): the 4.4 rule over the rendered reruns and the synthetic
 tuning sets. It takes the largest pre-abort mean over 50 accepted frames, rounded up to 0.1.
+
+## 19. The synthetic tuning runs and the thruster faults (revision 6)
+
+**Synthetic tuning runs at b7395c8** (revision 5, chain 11:15-14:01 UTC on 15 Nov): spin 0 10/10 and
+spin 2 10/10 HOLD, back-lit 9/10, stuck-on 4/5 and stuck-off 1/5 HOLD; every other run is a vision-loss
+abort, none with a keep-out entry. The six rendered reruns (7000-7005) all reach HOLD, 7003 and 7005
+included (hold error 0.09-0.29 m, steady pointing 0.9-2.2 deg). Three findings, all on the tuning seeds.
+
+**1. False thruster isolation from the misalignment (fixed).** Five runs isolated a healthy thruster at the
+start of APPROACH, before any fault: back-lit 7030, 7032, 7036 (no fault injected) and stuck-off 7045,
+7049 (minutes before the onset). The valve of a good thruster was closed and the injected fault then went
+unseen. Replaying 7032, the 1 s mean torque residual reached 9.7 sigma on one axis, all of it from the 2 deg
+misalignment of the dispersion at about 1.5 N of total thrust; without the misalignment the residual stays
+under 3.8 sigma. The monitor's scatter was sized on sensor noise alone, while the misalignment error is
+static and proportional to thrust, so it does not average down. The fix adds it to the per-axis 1 sigma
+of each window:
+
+    sigma_k^2 = sigma_0,k^2 + delta^2 sum_i f_i^2 [G_i G_i^T]_kk,    G_i = [-[d_i]x ; -[p_i]x [d_i]x]
+
+with f_i the window's mean commanded thrust, d_i and p_i the thruster direction and position, and
+delta = 2 deg (the alignment budget, `fdir.thrusters.misalignment_sigma_deg`). Isolation uses the same
+sigma. On 7030, 7032 and 7049 replayed to 400 s the largest residual is then 3.7 sigma (threshold 6). A
+stuck-off thruster carrying a real share of the thrust is still isolated (test). The threshold can only
+rise, so runs that never crossed the old one are unchanged; the six rendered reruns had no detection.
+
+**2. Eleven thrusters cannot hold (decision changed).** Section 4.5 (revision 3) closed the valve and flew
+on with eleven thrusters, with no abort. The stuck-on runs that reached HOLD did not hold: 7042 drifted
+9.3 m with 10.8 deg pointing error and 505 corridor-violation samples, 7043 1.2 m and 5.9 deg, 7044 0.77 m
+and 2.7 deg (GNC-GUI-02 0.5 m, GNC-CTL-01 2 deg). The allocation residual stayed at about 1.7 after
+isolation. The reason is the layout: each of the twelve thrusters is the only one with its pair of force
+sign and torque sign (thruster 5: +F_y with +T_x). With any one removed, a linear program over
+non-negative thrusts finds exactly one pure force direction and one pure torque sign with no solution
+(test, all twelve cases). Attitude and hold position cannot both be kept, whatever the gains.
+
+Decision: **an isolated thruster fault aborts** (`fdir.thrusters.abort_on_isolation`,
+`fdir.aborts_on_isolation`). The abort is requested in INIT, APPROACH and HOLD; in INIT it fires at APPROACH
+entry, so no approach is started on eleven thrusters. The abort burn is flown on the eleven.
+GNC-FDIR-04's "HOLD or a safe abort" now means a safe abort for every isolated fault, and an
+undetected stuck-off ends in HOLD or vision loss (finding 3). Reaction wheels would restore pure torques
+and with them the hold. They are proposed, not added (the attitude rule stays thruster-only).
+
+The ten thruster-fault tuning seeds with revision 6 (rerun from the working tree, scratch runs, before
+the tag):
+
+| Seed | Fault (onset) | Revision 5 | Revision 6 | Min distance |
+|---|---|---|---|---|
+| 7040 | thruster 1 stuck on (873 s) | HOLD, 0.34 m | isolated 873.3 s, abort | 12.5 m |
+| 7041 | 6 stuck on (940 s) | vision-loss abort | isolated 940.0 s, abort | 12.2 m |
+| 7042 | 5 stuck on (794 s) | HOLD, drift 9.3 m, 10.8 deg | isolated 794.4 s, abort | 10.0 m |
+| 7043 | 9 stuck on (275 s) | HOLD, 1.2 m, 5.9 deg | isolated 275.3 s, abort | 21.5 m |
+| 7044 | 1 stuck on (489 s) | HOLD, 0.77 m, 2.7 deg | isolated 489.0 s, abort | 15.4 m |
+| 7045 | 3 stuck off (523 s) | wrong thruster isolated at 207 s, vision-loss abort | isolated 941.4 s, abort | 12.6 m |
+| 7046 | 3 stuck off (264 s) | never isolated, vision-loss abort | the same (finding 3) | 13.1 m |
+| 7047 | 7 stuck off (567 s) | never isolated, vision-loss abort | the same (finding 3) | 13.6 m |
+| 7048 | 9 stuck off (991 s) | HOLD, 1.0 m, 5.9 deg | isolated 1048.1 s, abort | 13.1 m |
+| 7049 | 9 stuck off (455 s) | wrong thruster isolated at 171 s, vision-loss abort | isolated 982.1 s, abort | 13.6 m |
+
+Every isolation is of the injected thruster, every run ends in an abort and none enters the keep-out
+zone. A stuck-off thruster is isolated only once it is commanded: 7045 after 418 s and 7049 after 527 s,
+each in the second after HOLD entry.
+
+**Corridor (GNC-GUI-01) in 7046 and 7047.** Before their vision-loss abort, the truth left the 10 deg
+corridor during APPROACH for 515 and 293 samples, by up to 11.0 and 10.8 deg. The chaser drifted 2-3 m
+cross-track while the lagging estimate showed it inside. This is finding 3 again, and the fault set
+reports it as a GNC-GUI-01 failure for an undetected stuck-off thruster.
+
+**3. Unknown thrust drags both filters (limitation, not fixed).** The filters propagate on the commanded
+thrust. Thrust that was not delivered and is not known shows up as unmodelled acceleration:
+
+- an undetected stuck-off thruster, commanded below the detection level (7046, 7047): about 0.2 mm/s^2;
+- the kick of a stuck-on thruster during the second before isolation (7041).
+
+The CW EKF (q_v 3e-9) follows with a lag. 7046 reached 0.24 m of lateral error and 12.7 mm/s of
+cross-track velocity error at 1000 s, against a lateral 1 sigma of about 0.016 m. It still passed its own
+gate (NIS 2-4), because the correlated-error state absorbs part of the innovation. The MEKF, propagated the
+same way, then rejected 20 frames. The guarded restart compares the next frames with the coasting CW EKF,
+which by then had drifted further. Every clean frame was refused for 30 s, and the run aborted on vision
+loss (min distance 13 m, no keep-out entry).
+
+Tried and dropped: letting the CW EKF take the frames its own gate accepts while the MEKF is down. On 7041,
+7046 and 7047 the CW gate refused the same frames (1400+ rejections each) and the outcome did not change.
+The fault is in the input, not in the restart rule.
+
+Proposed for after 7d, not added: propagate the CW EKF on the accelerometer's specific force with an
+estimated bias state, so delivered thrust replaces commanded thrust. The accelerometer's residual bias
+(1e-4 m/s^2 after calibration) is of the same size as the stuck-off deficit here, so the bias must be a
+state; this is a filter change with its own tuning.
+
+**Checks.** `tests/test_fdir_thrusters.py`: the misalignment Jacobian against a small rotation; the
+variance model against 4000 misaligned draws (6%); no isolation under a sustained 1.5 N burn on 20
+misaligned draws, where the sensor-only threshold isolates in at least 5; a stuck-off thruster at 0.5 N
+still isolated; the abort policy; the twelve one-thruster-out linear programs.
+
+**What is rerun before the tag.** The five synthetic tuning sets (7010-7049) with revision 6 and the
+merged Monte Carlo scenarios. The NIS bound is set on those and the six rendered reruns. The rendered
+reruns are not repeated, by the argument at the end of finding 1.

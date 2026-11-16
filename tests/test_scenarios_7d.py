@@ -44,3 +44,13 @@ def test_the_field_generator_injects_the_long_fault_only() -> None:
     second = view_field.generate(nav.view_model, nav.model, 21.6, beta, r)
     if first.valid and second.valid:  # one fixed wrong pose for the whole fault
         assert np.allclose(first.r_C, second.r_C)
+
+
+@pytest.mark.parametrize("name", ("scenario_7d_spin2", "scenario_7d_mc_fault_stuck_on", "scenario_7d_mc_fault_stuck_off"))
+def test_the_thruster_monitor_carries_the_misalignment_and_aborts_on_isolation(name: str) -> None:
+    """Revision 6 (note 19): the monitor's no-fault scatter includes the 2 deg alignment budget, and an
+    isolated thruster fault aborts."""
+    s = sim.build(config.load_configs(CONFIG_DIR / f"{name}.yaml"), 10000)
+    assert s.thruster_monitor is not None and s.thruster_monitor.misalignment_var is not None
+    assert s.thruster_monitor.misalignment_var.shape == (12, 6)
+    assert s.configs.gnc["fdir"]["thrusters"]["abort_on_isolation"]

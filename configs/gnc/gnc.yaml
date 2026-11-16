@@ -62,6 +62,8 @@ fdir:                              # 7d (docs/gnc_7d_design.md, 4.5); used where
     detect_sigmas: 6.0
     sigma_force_n: 0.06              # 1 sigma of a 1 s mean force residual: accelerometer VRW 0.02 m/s/sqrt(h) and bias, x 150 kg
     sigma_torque_nm: 0.005           # 1 sigma of a 1 s mean torque residual from the gyro's rate change (stated, generous)
+    misalignment_sigma_deg: 2.0      # note 19: the alignment budget (1 sigma per axis, the dispersion's value) in the no-fault scatter
+    abort_on_isolation: true         # note 19: abort once a thruster is isolated (valve closed); 11 thrusters cannot hold attitude and position
 abort:
   v_post_H_m_s: [0.060, 0.025, 0.0]
   a_abort_m_s2: 0.01

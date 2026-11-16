@@ -61,3 +61,100 @@ def test_monitor_isolates_a_stuck_on_thruster_within_a_window() -> None:
         found = fdir.monitor_step(monitor, 0.1 * k, B @ delivered + rng.normal(0.0, SIGMA), B @ thrust, thrust) or found
     assert found is not None and found.index == 7 and found.kind == "stuck_on"
     assert monitor.detected_t <= 2.0 and monitor.isolated_t <= 3.0
+
+
+def rotated(direction: np.ndarray, phi: np.ndarray) -> np.ndarray:
+    """Return the direction turned by the rotation vector phi (Rodrigues)."""
+    angle = float(np.linalg.norm(phi))
+    if angle == 0.0:
+        return direction
+    k = phi / angle
+    return direction * np.cos(angle) + np.cross(k, direction) * np.sin(angle) + k * (k @ direction) * (1.0 - np.cos(angle))
+
+
+def test_misalignment_jacobian_matches_a_small_rotation() -> None:
+    """G_i phi is the change of thruster i's wrench column for a small rotation phi of its direction (note 19)."""
+    g = fdir.misalignment_jacobians(POSITIONS, DIRECTIONS)
+    phi = np.array([1e-4, -2e-4, 1.5e-4])
+    for i in range(len(DIRECTIONS)):
+        d = rotated(DIRECTIONS[i], phi)
+        column = np.r_[d, np.cross(POSITIONS[i], d)]
+        assert np.allclose(column - B[:, i], g[i] @ phi, atol=1e-7)
+
+
+def misaligned_b(rng: np.random.Generator, sigma_rad: float) -> np.ndarray:
+    """Return B with every direction turned by sigma_rad per axis (as gnc/sim.py's dispersion)."""
+    directions = np.array([rotated(d, sigma_rad * rng.standard_normal(3)) for d in DIRECTIONS])
+    return configuration_matrix(POSITIONS, directions)
+
+
+def test_misalignment_variance_predicts_the_scatter_of_misaligned_wrenches() -> None:
+    """Over many misalignment draws the wrench error's per-axis variance matches window_sigma's model."""
+    rng = np.random.default_rng(19)
+    sigma_rad = np.deg2rad(2.0)
+    var = fdir.misalignment_variance(fdir.misalignment_jacobians(POSITIONS, DIRECTIONS), sigma_rad)
+    monitor = fdir.ThrusterMonitor(B, F_MAX, np.zeros(6), misalignment_var=var)
+    thrust = rng.uniform(0.0, 0.8, 12)
+    errors = np.array([(misaligned_b(rng, sigma_rad) - B) @ thrust for _ in range(4000)])
+    predicted = fdir.window_sigma(monitor, thrust)
+    assert np.allclose(errors.std(axis=0), predicted, rtol=0.06)
+
+
+def test_misalignment_with_high_thrust_raises_no_false_isolation() -> None:
+    """Note 19: 2 deg of misalignment and approach-burn thrust made the sensor-only threshold isolate a healthy
+    thruster (tuning seeds 7030, 7032, 7036, 7045, 7049). With the misalignment term it stays quiet, and a
+    stuck-off thruster carrying a share of that thrust is still isolated."""
+    sigma_rad = np.deg2rad(2.0)
+    var = fdir.misalignment_variance(fdir.misalignment_jacobians(POSITIONS, DIRECTIONS), sigma_rad)
+    burn = np.zeros(12)
+    burn[[0, 1]] = 0.75  # a sustained +x burn on one face's pair, as at the start of APPROACH
+    old_faults = 0
+    for seed in range(20):
+        rng = np.random.default_rng([seed, 19])
+        b_true = misaligned_b(rng, sigma_rad)
+        old = fdir.ThrusterMonitor(B, F_MAX, SIGMA / np.sqrt(10), window=10)
+        new = fdir.ThrusterMonitor(B, F_MAX, SIGMA / np.sqrt(10), window=10, misalignment_var=var)
+        for k in range(300):
+            thrust = burn + rng.uniform(0.0, 0.05, 12) if k < 150 else rng.uniform(0.0, 0.1, 12)
+            measured = b_true @ thrust + rng.normal(0.0, SIGMA)
+            fdir.monitor_step(old, 0.1 * k, measured, B @ thrust, thrust)
+            assert fdir.monitor_step(new, 0.1 * k, measured, B @ thrust, thrust) is None
+        old_faults += old.fault is not None
+    assert old_faults >= 5  # the sensor-only threshold isolates a healthy thruster in many draws
+    rng = np.random.default_rng(7)
+    b_true = misaligned_b(rng, sigma_rad)
+    monitor = fdir.ThrusterMonitor(B, F_MAX, SIGMA / np.sqrt(10), window=10, misalignment_var=var)
+    found = None
+    for k in range(60):
+        thrust = rng.uniform(0.0, 0.2, 12)
+        thrust[4] = 0.5
+        delivered = thrust.copy()
+        if k >= 10:
+            delivered[4] = 0.0
+        found = fdir.monitor_step(monitor, 0.1 * k, b_true @ delivered + rng.normal(0.0, SIGMA), B @ thrust, thrust) or found
+    assert found is not None and found.index == 4 and found.kind == "stuck_off"
+
+
+@pytest.mark.parametrize("kind", ["stuck_on", "stuck_off"])
+def test_an_isolated_fault_aborts_unless_already_aborting(kind: str) -> None:
+    """Note 19: eleven thrusters cannot hold, so isolation requests an abort in INIT, APPROACH and HOLD."""
+    fault = fdir.ThrusterFault(5, kind, 0.1)
+    assert all(fdir.aborts_on_isolation(fault, mode) for mode in ("INIT", "APPROACH", "HOLD"))
+    assert not fdir.aborts_on_isolation(fault, "ABORT")
+
+
+@pytest.mark.parametrize("lost", range(12))
+def test_eleven_thrusters_lose_one_force_direction_and_one_torque_sign(lost: int) -> None:
+    """Note 19's reason: with any thruster removed, exactly one pure force direction and one pure torque sign
+    need a negative thrust (no non-negative solution of B x = w)."""
+    from scipy.optimize import linprog
+
+    b = np.delete(B, lost, axis=1)
+    infeasible = []
+    for k in range(6):
+        for sign in (1.0, -1.0):
+            w = np.zeros(6)
+            w[k] = sign * 0.01
+            if linprog(np.ones(11), A_eq=b, b_eq=w, bounds=[(0, None)] * 11, method="highs").status != 0:
+                infeasible.append((k, sign))
+    assert len(infeasible) == 2 and {k < 3 for k, _ in infeasible} == {True, False}
