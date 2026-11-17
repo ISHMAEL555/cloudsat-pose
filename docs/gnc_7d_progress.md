@@ -40,8 +40,11 @@ last commit on the branch matches the "Done" list below, then carry on with "In 
 
 - PERF-01 single-process runs (seeds 7700 CPU, 7701 GPU, from 0b809c9) and the C++ filter timing:
   worst frame 145 ms on the CPU (fails as written, Python navigation), C++ filters 10.8 us mean.
-- 7d closed by the end-of-7d review (`docs/gnc_7d_results.md`); tag `phase7d-reviewed`.
+- 7d closed by the end-of-7d review (8b0b44e, `docs/gnc_7d_results.md`).
+- Phase 7 report `docs/gnc_phase7_report.md`, animation `results/figures/gnc_7d/approach_7510.gif`, README and
+  architecture updated (85ae5a8). Tag `phase7d-reviewed`.
 
 ## Next
 
-1. Phase 7 report and animation.
+Phase 7 is complete. Open: merging `phase7d-gnc-fdir` to main and pushing (owner's decision); revision 8
+(`docs/gnc_7d_results.md`) if a later phase takes it up.
