@@ -344,3 +344,67 @@ A spot check on four spin-0 seeds after both fixes: 11002 reaches HOLD. 11014, 1
 end in "navigation inconsistency" with real repeated streak restarts at a static view, the "frames
 are bad" case of 2.4-2.5. No threshold is changed for them: the comparison of 3.3, with V2-50 and V2-150
 rerun on the fixed code, decides whether the streak rule earns its place over V1.
+
+## 14. The restart selection (note 3.3 applied)
+
+Tuning seeds 11000-11499 (spin 0 / spin 2 / back-lit; in-sample), all on the code of note 13 except R7
+(the revision-7 runs) and V1 (632415d; the search fix does not touch V1's path).
+
+| Variant | Aborts not scripted | Keep-out | Corridor | GUI-02 failures | Streak restarts |
+|---|---|---|---|---|---|
+| R7 | 5 / 11 / 3 = 19 | 1 | 0 | 18 | - |
+| V1 | 5 / 12 / 4 = 21 | 0 | 0 | 6 | - |
+| V2-50 | 6 / 2 / 0 = 8 | 0 | 0 | 19 | 351 in 176 runs |
+| **V2-150** | **1 / 5 / 1 = 7** | **0** | **0** | **4** | 39 in 30 runs |
+
+- Step 1 removes R7 (one keep-out entry). Step 2: V2-150 has the fewest aborts not scripted. V2-50 is
+  within 2, and step 3 decides on GUI-02, 4 against 19. **V2-150 is chosen.**
+- V2-150's aborts: 6 NIS divergence (5 at spin 2, 1 back-lit) and 1 vision loss; none is
+  "navigation inconsistency".
+- Why V2-50 fails GUI-02: all 18 of its HOLD speed failures (0.02-0.04 m/s) are runs with a streak
+  restart, against 151 of the 474 passing HOLD runs. At N = 50 (5 s), the streak fires on ordinary runs
+  of rejected frames, and each position step in HOLD makes the controller chase it. At N = 150 (15 s) the
+  rule fires about 9 times less often, and both of V2-150's speed failures also have a restart. A smoother
+  handover (blending the restart in over a few seconds) is a candidate for a later revision, not 7e.
+- Variant A (note 3.4) is now compared against V2-150 on the same nominal sets plus the stuck-off set
+  11500-11549.
+
+**Stuck-off reference (11500-11549, run for note 3.4's comparison).**
+
+| Variant | HOLD | Aborts: isolation / vision loss / NIS | Runs with a corridor violation | Keep-out |
+|---|---|---|---|---|
+| R7 | 5 | 35 / 8 / 0 | 1 (11528) | 0 |
+| V2-150 | 5 | 42 / 0 / 1 | 3 (11523, 11528, 11549) | 0 |
+
+- All three corridor runs have the same fault: thruster 3 stuck off and not detected for 900-1200 s (it
+  starts at 407 s, 392 s and 566 s). This is 7d's stated limit, unknown thrust dragging both filters (7d note 19).
+- In R7, 11523 and 11549 ended early in a vision-loss abort (at 1069 s and 1367 s). That abort came from the
+  restart chain, not from the fault, and it happened to end the drift. V2-150 keeps the navigation
+  usable (2 and 5 streak restarts), so the approach goes on until the monitor isolates thruster 3. By then the
+  vehicle is up to 0.31 m (11523) and 0.18 m (11549) outside the corridor. Nearest distance: 12.98 m and 12.81 m.
+- The selection rule of 3.3 is stated on the nominal sets and is not changed after the fact. This is recorded as
+  a cost of V2-150: removing a false abort also removes the accidental protection it gave. Variant A is
+  meant for exactly this case, and 3.4's rule includes the stuck-off set.
+
+**Variant A (note 3.4's rule): not adopted.**
+
+| Set | V2-150 | V2-150 + A |
+|---|---|---|
+| stuck-off 11500-11549 | 42 isolations, 1 NIS abort, corridor in 3 runs, GUI-02 2 | 50 isolations, no other abort, no corridor run, GUI-02 0 |
+| spin 0 11000-11199 | 1 abort (vision loss), GUI-02 3 | 3 aborts (2 vision loss, 1 inconsistency), **GUI-02 19** |
+
+- A does what 3.4 expected on the stuck-off set: it isolates all 50 faults, 11528 included, and removes the
+  corridor runs. On nominal runs, however, it doubles the HOLD position error (median of the steady maximum
+  0.15 -> 0.28 m; along-track navigation RMS 0.088 -> 0.15 m). 18 of the 19 failures are position failures.
+  The likely cause is the HOLD pulses. Each one switches the input to the accelerometer, so the CW EKF integrates
+  the accelerometer's noise and its 1e-4 m/s^2 bias and grows the input error by bias x dt. This is not traced
+  further in 7e.
+- The rule requires that A raise neither the aborts nor GUI-02 in any set. It fails on spin 0, so the campaign was
+  stopped there (17 Nov 17:15 UTC; spin 2 partial, back-lit not run) and those runs are not read.
+- Proposed for a later revision: use the accelerometer input only once a monitor finds a commanded/measured
+  mismatch, the case it helps. 7e keeps `accelerometer_input: false`.
+
+**The 7e configuration** (`gnc/make_7e_scenarios.py`, `configs/gnc/scenario_7e_*.yaml`): the 7d scenarios plus
+`fdir.disagreement_restart: none`, `fdir.streak_restart_frames: 150`, `fdir.streak_restart_limit: [3, 300]`,
+`cw_ekf.accelerometer_input: false`, `abort.stall_end_s: 2.0` (in a scenario `gnc:` block, now merged into
+gnc.yaml like `nav:`). The two PERF-01 scenarios also set `backend: cpp`.
