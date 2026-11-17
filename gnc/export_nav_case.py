@@ -15,6 +15,7 @@ n dt u_H(3) q_v tau fraction gate R_H(9) has_z [z(3)] has_bias [b(3)].
 """
 
 import argparse
+import time
 from pathlib import Path
 
 import numpy as np
@@ -43,8 +44,8 @@ def random_covariance(rng: np.random.Generator, sigmas: FloatArray) -> FloatArra
     return corr * np.outer(sigmas, sigmas)
 
 
-def mekf_case(rng: np.random.Generator, steps: int) -> tuple[list[str], list[str]]:
-    """Return the MEKF block's case lines and the Python filter's output lines."""
+def mekf_case(rng: np.random.Generator, steps: int, timings: list[float] | None = None) -> tuple[list[str], list[str]]:
+    """Return the MEKF block's case lines and the Python filter's output lines; `timings` collects each step's seconds."""
     dt, q_omega, q_v, tau, fraction, gate = 0.1, 6e-7, 1e-8, 1.3, 0.4, mekf.GATE_99_6_DOF
     beta_true = random_beta(rng)
     omega_true = np.deg2rad(2.0) * np.array([0.3, -0.5, 0.81]) / np.linalg.norm([0.3, -0.5, 0.81])
@@ -73,15 +74,18 @@ def mekf_case(rng: np.random.Generator, steps: int) -> tuple[list[str], list[str
         if euler is not None:
             line += [numbers(INERTIA), numbers(omega_cn), numbers(omega_cn)]
         case.append(" ".join(line))
+        t0 = time.perf_counter()
         state, _, _, nis, measured, accepted = mekf_gm.filter_step(
             state, dt, q_omega, q_v, tau, fraction, rmeas, beta_m if has_meas else None, r_m if has_meas else None, gate, acc, euler)
+        if timings is not None:
+            timings.append(time.perf_counter() - t0)
         out.append(" ".join([numbers(state.beta), numbers(state.omega), numbers(state.r), numbers(state.v), numbers(state.error),
                              numbers(state.covariance), f"{nis:.17g}", str(int(measured)), str(int(accepted))]))
     return case, out
 
 
-def cw_case(rng: np.random.Generator, steps: int) -> tuple[list[str], list[str]]:
-    """Return the CW block's case lines and the Python filter's output lines."""
+def cw_case(rng: np.random.Generator, steps: int, timings: list[float] | None = None) -> tuple[list[str], list[str]]:
+    """Return the CW block's case lines and the Python filter's output lines; `timings` collects each step's seconds."""
     from gnc.cw import cw_step  # noqa: PLC0415
 
     dt, q_v, tau, fraction, gate, sigma_v, sigma_bias = 0.1, 3e-9, 10.0, 0.4, cw_ekf.GATE_99_3_DOF, 0.1, 0.003
@@ -109,17 +113,22 @@ def cw_case(rng: np.random.Generator, steps: int) -> tuple[list[str], list[str]]
         if has_bias:
             line.append(numbers(b))
         case.append(" ".join(line))
+        t0 = time.perf_counter()
         step = cw_ekf.filter_step(state, N_ORBIT, dt, u, q_v, tau, fraction, r_h, z if has_z else None, gate, b if has_bias else None)
+        if timings is not None:
+            timings.append(time.perf_counter() - t0)
         state = step.state
         out.append(" ".join([numbers(state.x), numbers(state.covariance), f"{step.nis:.17g}", str(int(step.measured)), str(int(step.accepted))]))
     return case, out
 
 
-def write_case(out_dir: Path, steps: int = 600, seed: int = 9100) -> tuple[Path, Path]:
-    """Write case.txt and python.txt into out_dir; return their paths."""
+def write_case(out_dir: Path, steps: int = 600, seed: int = 9100, timings: dict[str, list[float]] | None = None) -> tuple[Path, Path]:
+    """Write case.txt and python.txt into out_dir; return their paths. `timings` gets the Python step times per block."""
     rng = np.random.default_rng(seed)
-    case_m, out_m = mekf_case(rng, steps)
-    case_c, out_c = cw_case(rng, steps)
+    if timings is not None:
+        timings.update(MEKF=[], CW=[])
+    case_m, out_m = mekf_case(rng, steps, None if timings is None else timings["MEKF"])
+    case_c, out_c = cw_case(rng, steps, None if timings is None else timings["CW"])
     out_dir.mkdir(parents=True, exist_ok=True)
     case_path, python_path = out_dir / "case.txt", out_dir / "python.txt"
     case_path.write_text("\n".join(case_m + case_c) + "\n", encoding="utf-8")
