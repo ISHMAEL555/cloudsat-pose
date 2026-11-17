@@ -331,3 +331,16 @@ input error and the same limit of 3 restarts in 300 s. A guarded MEKF restart en
   and the two rerun V2 variants.
 - This is a correction made after reading in-sample tuning results, which is allowed for tuning seeds.
   The held-out seeds remain unread.
+
+**Two defects in the first fix, found on its first rerun (stopped at 12:34 UTC, results not used).**
+1. The search counted every solved frame, since the CW EKF takes none there. So a CW EKF that had just
+   restarted onto the frames still restarted every 50 frames. A frame now counts only if it fails
+   the CW EKF's gate, applied as the guarded restart applies it.
+2. The "navigation inconsistency" trigger latched. Set in INIT, where the mode manager ignores
+   triggers, it aborted the run on entering APPROACH minutes later (11002). It now holds only on
+   the step the limit is hit.
+
+A spot check on four spin-0 seeds after both fixes: 11002 reaches HOLD. 11014, 11059 and 11065 still
+end in "navigation inconsistency" with real repeated streak restarts at a static view, the "frames
+are bad" case of 2.4-2.5. No threshold is changed for them: the comparison of 3.3, with V2-50 and V2-150
+rerun on the fixed code, decides whether the streak rule earns its place over V1.
