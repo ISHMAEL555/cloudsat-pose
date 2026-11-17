@@ -13,6 +13,10 @@ Branch `phase7e-gnc-r8`, from `main` at 3942840. Design note: `docs/gnc_7e_desig
   delivered delta-v booking (note 12.1, which replaces 4.1 after a traced rerun of 11569); the C++
   backend (`cpp/nav/capi.cpp`, `gnc/cpp_nav.py`, `nav.backend`), equal to numpy to 2e-13 in the loop.
   Design note revision 2 (section 12).
+- 17 Nov 11:15: first V2-50 runs (incomplete code, kept as record): 14 aborts in 500. Chain stopped
+  before V2-150. Note revision 3 (section 13): the streak rule in the MEKF search. Commits f37d81c
+  (stall rule, delivered booking, variant A, C++ backend) and a7fb1a4 (search streak; suite 639).
+- 17 Nov 11:44: V2-50 and V2-150 rerun from the worktree at a7fb1a4 (`tune_7e_v2s_*`).
 
 ## Next
 

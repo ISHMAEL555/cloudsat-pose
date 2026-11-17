@@ -142,6 +142,9 @@ def streak_step(flag: Disagreement, settings: Settings, t: float, solved_rho_h: 
     its window, which makes navigation inconsistent. `input_error_dv` is the step's input-error growth
     (m/s). The caller restarts on `median_recent` with `flag.streak_input_error` before calling `end_streak`.
     """
+    count, window = settings.streak_limit
+    flag.streak_restart_times = [s for s in flag.streak_restart_times if t - s <= window]
+    flag.inconsistent = False  # a trigger, not a latch: it holds on the step the limit is hit (INIT ignores it, 7e note 13)
     if solved_rho_h is not None:
         flag.recent_rho = (flag.recent_rho + [np.asarray(solved_rho_h, dtype=float)])[-RECENT:]
     if cw_accepted:
@@ -153,8 +156,6 @@ def streak_step(flag: Disagreement, settings: Settings, t: float, solved_rho_h: 
         flag.streak += 1
     if settings.streak_frames is None or flag.streak < settings.streak_frames:
         return "none"
-    count, window = settings.streak_limit
-    flag.streak_restart_times = [s for s in flag.streak_restart_times if t - s <= window]
     if len(flag.streak_restart_times) >= count:
         flag.inconsistent = True
         return "inconsistent"
@@ -276,9 +277,10 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
 
 
 def search_step(nav: Any, t: float, meas: Any, dcm_hc: FloatArray, u_h: FloatArray) -> None:
-    """V2's streak rule while the MEKF searches (7e note 13): every solved frame counts, since the CW EKF
-    accepts none; at N the CW EKF restarts position-only on the recent frames' median, so the guarded MEKF
-    restart (7d note 18) can find frames its gate accepts. `nav` is a gnc.navigation.Navigator."""
+    """V2's streak rule while the MEKF searches (7e note 13): a solved frame counts if it fails the CW EKF's
+    gate (the CW EKF only coasts here, so its gate is applied as the guarded restart applies it); one that
+    passes ends the streak. At N the CW EKF restarts position-only on the recent frames' median, so the
+    guarded MEKF restart (7d note 18) can find frames its gate accepts. `nav` is a gnc.navigation.Navigator."""
     settings, flag = nav.fdir, nav.disagreement
     if settings is None or settings.streak_frames is None or nav.cw_state is None:
         return
@@ -286,10 +288,13 @@ def search_step(nav: Any, t: float, meas: Any, dcm_hc: FloatArray, u_h: FloatArr
     from gnc.navigation import count  # noqa: PLC0415
 
     solved = -dcm_hc @ meas.r_C if meas.valid else None
-    verdict = streak_step(flag, settings, t, solved, False, input_error_step(settings, u_h, nav.firing, nav.dt))
+    r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
+    b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
+    gate_passed = False
+    if solved is not None:  # the CW EKF takes no frame in the search; a frame its gate would accept ends the streak
+        gate_passed, _ = restart_agrees(nav.cw_state, solved, dcm_hc @ meas.covariance[3:, 3:] @ dcm_hc.T, nav.fraction_cw, b, nav.gate_cw)
+    verdict = streak_step(flag, settings, t, solved, gate_passed, input_error_step(settings, u_h, nav.firing, nav.dt))
     if verdict == "restart":
-        r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
-        b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
         rho = median_recent(flag)
         nav.cw_state = cw_ekf.restart_position(nav.cw_state, rho, r_h, nav.fraction_cw, flag.streak_input_error, nav.sigma_bias, b)
         nav.replay["restart_rho_H"] = rho

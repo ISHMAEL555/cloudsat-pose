@@ -136,13 +136,18 @@ def test_the_streak_restarts_the_cw_ekf_while_the_mekf_searches() -> None:
     cw = cw_ekf.initialise(np.array([0.0, -14.2, 0.0]), np.array([0.0, 0.001, 0.0]), r_h, 0.4, 0.001)
     truth_rho = np.array([0.0, -13.0, 0.0])
     nav = SimpleNamespace(fdir=fn.Settings(restart_mode="none", streak_frames=5), disagreement=fn.Disagreement(), cw_state=cw,
-                          firing=False, dt=0.1, last_r=np.eye(6) * 1e-4, fraction_cw=0.4, sigma_bias=0.0, replay={}, counts={})
+                          firing=False, dt=0.1, last_r=np.eye(6) * 1e-4, fraction_cw=0.4, sigma_bias=0.0, replay={}, counts={},
+                          gate_cw=11.3449)
     dcm_hc = np.eye(3)
+    cov = np.eye(6) * 1e-4
     for k in range(5):
-        meas = SimpleNamespace(valid=True, r_C=-(truth_rho + 0.01 * (k - 2)))
+        meas = SimpleNamespace(valid=True, r_C=-(truth_rho + 0.01 * (k - 2)), covariance=cov)
         fn.search_step(nav, 0.1 * k, meas, dcm_hc, np.zeros(3))
     assert nav.counts.get("streak_restarts") == 1 and nav.disagreement.streak == 0
     assert np.allclose(nav.cw_state.rho, truth_rho) and np.allclose(nav.cw_state.v, [0.0, 0.001, 0.0])
+    for k in range(20):  # the restarted CW EKF's gate accepts these frames: no further streak, no restart
+        fn.search_step(nav, 1.0 + 0.1 * k, SimpleNamespace(valid=True, r_C=-truth_rho, covariance=cov), dcm_hc, np.zeros(3))
+    assert nav.counts.get("streak_restarts") == 1 and nav.disagreement.streak == 0
 
 
 def test_the_search_streak_is_off_without_a_streak_length() -> None:
@@ -151,3 +156,12 @@ def test_the_search_streak_is_off_without_a_streak_length() -> None:
     nav = SimpleNamespace(fdir=fn.Settings(), disagreement=fn.Disagreement(), cw_state=object())
     fn.search_step(nav, 0.0, SimpleNamespace(valid=True, r_C=np.zeros(3)), np.eye(3), np.zeros(3))
     assert nav.disagreement.streak == 0
+
+
+def test_the_inconsistency_trigger_does_not_latch() -> None:
+    """7e note 13: the trigger holds on the step the limit is hit; a later step clears it, so a limit hit in
+    INIT (where the mode manager ignores triggers) cannot abort the approach much later."""
+    flag, settings = fn.Disagreement(streak_restart_times=[0.0, 1.0, 2.0]), fn.Settings(streak_frames=1)
+    assert fn.streak_step(flag, settings, 3.0, np.zeros(3), False, 0.0) == "inconsistent" and flag.inconsistent
+    fn.end_streak(flag)
+    assert fn.streak_step(flag, settings, 3.1, np.zeros(3), True, 0.0) == "none" and not flag.inconsistent
