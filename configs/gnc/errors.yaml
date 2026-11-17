@@ -1,0 +1,69 @@
+# Measurement-error model of the synthetic PnP generator (docs/gnc_7b_design.md, sections 3 and 4).
+# Every block names its source: measured (Phase 4 val set, 973 solved images, 10 to 40 m, and the
+# Phase 5/6 sequences) or assumed. A 7b scenario file may override any key under its own `errors:`.
+
+camera:
+  source: measured              # blender/render_dataset.py constants and the dataset sampler
+  lens_mm: 39.0
+  sensor_width_mm: 36.0
+  width_px: 640
+  height_px: 480
+  frame_margin_px: 2.0          # the sampler's margin: a keypoint this close to the edge counts as out
+  min_keypoints: 6              # fewer in frame is a failure, as the adaptive-min-6 PnP setting
+
+covariance:
+  source: measured              # configs/final.yaml, fitted by pose/calibrate_r.py on val
+  sigma_px_per_diagonal: 0.01660
+  attitude_scale: 1.087
+  position_scale: 0.804
+
+time_correlation:
+  source: measured              # Phase 5/6 sequences: lag-1 0.93, 1/e at 1.3 to 1.5 s, 0.36 to 0.40 of R
+  tau_s: 1.3
+  correlated_fraction: 0.4      # of the non-orientation part; the rest is white
+
+orientation_field:
+  source: assumed               # measured 3% boresight, 2% attitude, 0% lateral at 40 deg bins; 0.20 is 6x
+  fraction: 0.20                # share of R that repeats with the viewing direction in B
+  max_degree: 2                 # real spherical harmonics up to this degree, coefficients drawn per seed
+
+range_bias:
+  source: measured              # +0.30% of range on the boresight, consistent across range bins
+  fraction_of_range: 0.0030
+  inflate_r: false              # rev 2 option, superseded: the CW EKF carries the bias as a consider state (nav.yaml)
+
+lighting:
+  source: measured              # 93 back-lit val frames: NEES ratio 2.8 attitude, 2.1 position; 10% of the set
+  backlit_probability: 0.10     # drawn once per seed; the Sun moves 0.06 deg/s so it holds for a run
+  force_backlit: false          # the forced back-lit seed set sets this true
+  attitude_inflation: 2.8       # the errors are drawn from the inflated R; the filters see the nominal R
+  position_inflation: 2.1
+  report_inflated_r: true       # 7b review D3: the filters get the back-lit R on back-lit frames (the pipeline knows the Sun direction)
+
+failures:
+  source: measured              # no PnP solution, adaptive-min-6 setting on val
+  normal: 0.025
+  backlit: 0.041
+
+outliers:
+  gross:
+    source: measured            # rates; the sizes are the Phase 5 kinds (filter/stress_filter.py)
+    normal: 0.014
+    backlit: 0.075
+    flip_fraction: 0.5          # this share is a 180 deg flip about a random axis, the rest 30 deg + 5% range
+    angle_deg: 30.0
+    range_fraction: 0.05
+  bursts:
+    source: assumed
+    window_s: 300.0             # one burst per window, start uniform in the window
+    frames: [5, 10]             # below the 15-frame vision-loss rule; the 15-frame burst is a fault scenario (rev 2)
+  faults:
+    source: assumed             # one fixed wrong pose (angle_deg, range_fraction of the gross kind)
+    window_s: 300.0
+    frames: [5, 10]
+  long_fault:
+    source: assumed             # the Phase 5 known limit, in its own scenario files
+    enabled: false
+    after_hold_entry_s: 60.0
+    frames: 20
+    kind: fault                 # fault: one fixed wrong pose; burst: redrawn every frame (the 15-frame burst case)

@@ -15,6 +15,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from filter import mekf
+from pose.attitude import beta_to_dcm
+from pose.dynamics import euler_omega_dot
+from pose.pnp_ransac import skew
 
 FloatArray = NDArray[np.float64]
 
@@ -60,9 +63,19 @@ def initialise(
 
 
 def propagate(
-    state: GmState, dt: float, q_omega: float, q_v: float, tau: float, fraction: float, measurement_covariance: FloatArray
+    state: GmState,
+    dt: float,
+    q_omega: float,
+    q_v: float,
+    tau: float,
+    fraction: float,
+    measurement_covariance: FloatArray,
+    acceleration: FloatArray | None = None,
 ) -> GmState:
-    """Advance by dt; c decays towards zero and is driven to keep the stationary covariance f R."""
+    """Advance by dt; c decays towards zero and is driven to keep the stationary covariance f R.
+
+    acceleration is the known acceleration of r (Phase 7b), as in mekf.propagate.
+    """
     decay = np.exp(-dt / tau)
     transition = np.eye(GM_STATE_SIZE)
     transition[BASE, BASE] = mekf.transition_matrix(state.omega, dt)
@@ -71,14 +84,70 @@ def propagate(
     noise[BASE, BASE] = mekf.process_noise(state.omega, dt, q_omega, q_v)
     noise[ERROR, ERROR] = (1.0 - decay**2) * fraction * measurement_covariance
     covariance = transition @ state.covariance @ transition.T + noise
+    a = np.zeros(3) if acceleration is None else np.asarray(acceleration, dtype=float)
     return GmState(
         mekf.apply_rotation(state.beta, state.omega * dt),
         state.omega.copy(),
-        state.r + state.v * dt,
-        state.v.copy(),
+        state.r + state.v * dt + 0.5 * a * dt**2,
+        state.v + a * dt,
         decay * state.error,
         0.5 * (covariance + covariance.T),
     )
+
+
+def euler_rate_step(omega_bn: FloatArray, inertia: FloatArray, dt: float) -> FloatArray:
+    """Advance the target's inertial rate by one RK4 step of the torque-free Euler equations."""
+    k1 = euler_omega_dot(omega_bn, inertia)
+    k2 = euler_omega_dot(omega_bn + 0.5 * dt * k1, inertia)
+    k3 = euler_omega_dot(omega_bn + 0.5 * dt * k2, inertia)
+    k4 = euler_omega_dot(omega_bn + dt * k3, inertia)
+    return omega_bn + dt / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+
+
+def euler_jacobian(omega_bn: FloatArray, inertia: FloatArray) -> FloatArray:
+    """Return d(omega_dot)/d(omega) of the torque-free Euler equations: I^-1 ([I omega x] - [omega x] I)."""
+    return np.linalg.solve(inertia, skew(inertia @ omega_bn) - skew(omega_bn) @ inertia)
+
+
+def propagate_euler(
+    state: GmState,
+    dt: float,
+    q_omega: float,
+    q_v: float,
+    tau: float,
+    fraction: float,
+    measurement_covariance: FloatArray,
+    inertia: FloatArray,
+    omega_cn_start: FloatArray,
+    omega_cn_end: FloatArray,
+    acceleration: FloatArray | None = None,
+) -> GmState:
+    """Advance by dt with Euler's equations for the target's rate (design note 7b, section 2.6).
+
+    The state's omega is B relative to C, in B. With the camera's inertial rate omega_CN (in C,
+    known from the chaser), omega_BN = omega_BC + [BC] omega_CN follows the torque-free Euler
+    equations with the filter's model inertia; q_omega then covers the inertia error. Translation
+    and the Gauss-Markov error are propagated as in `propagate`.
+    """
+    base = propagate(state, dt, q_omega, q_v, tau, fraction, measurement_covariance, acceleration)
+    omega_bn = state.omega + beta_to_dcm(state.beta) @ omega_cn_start
+    omega_bn_end = euler_rate_step(omega_bn, inertia, dt)
+    guess = mekf.apply_rotation(state.beta, state.omega * dt)
+    omega_bc_end = omega_bn_end - beta_to_dcm(guess) @ omega_cn_end
+    beta_end = mekf.apply_rotation(state.beta, 0.5 * (state.omega + omega_bc_end) * dt)
+    omega_bc_end = omega_bn_end - beta_to_dcm(beta_end) @ omega_cn_end
+    # Covariance: replace the rate block of the transition with the Euler-equation flow.
+    transition = np.eye(GM_STATE_SIZE)
+    transition[BASE, BASE] = mekf.transition_matrix(state.omega, dt)
+    jacobian_dt = euler_jacobian(omega_bn, inertia) * dt
+    transition[mekf.OMEGA, mekf.OMEGA] = np.eye(3) + jacobian_dt + 0.5 * jacobian_dt @ jacobian_dt
+    decay = np.exp(-dt / tau)
+    transition[ERROR, ERROR] = decay * np.eye(mekf.MEASUREMENT_SIZE)
+    noise = np.zeros((GM_STATE_SIZE, GM_STATE_SIZE))
+    noise[BASE, BASE] = mekf.process_noise(state.omega, dt, q_omega, q_v)
+    noise[ERROR, ERROR] = (1.0 - decay**2) * fraction * measurement_covariance
+    covariance = transition @ state.covariance @ transition.T + noise
+    return GmState(beta_end, omega_bc_end, base.r, base.v, base.error, 0.5 * (covariance + covariance.T))
 
 
 def innovation(state: GmState, beta_measured: FloatArray, r_measured: FloatArray) -> FloatArray:
@@ -122,13 +191,20 @@ def filter_step(
     beta_measured: FloatArray | None = None,
     r_measured: FloatArray | None = None,
     gate: float = mekf.GATE_99_6_DOF,
+    acceleration: FloatArray | None = None,
+    euler: tuple[FloatArray, FloatArray, FloatArray] | None = None,
 ) -> tuple[GmState, FloatArray, FloatArray, float, bool, bool]:
     """Propagate, then update if a measurement passes the gate.
 
     Without a measurement, covariance_now is the last frame's R, which keeps c's size. Returns the
     state, the innovation, S, the NIS, and whether there was a measurement and it was accepted.
+    euler = (inertia, omega_CN at the start, omega_CN at the end) selects `propagate_euler`
+    (Phase 7b variant); None keeps the frozen constant-omega model.
     """
-    predicted = propagate(state, dt, q_omega, q_v, tau, fraction, covariance_now)
+    if euler is None:
+        predicted = propagate(state, dt, q_omega, q_v, tau, fraction, covariance_now, acceleration)
+    else:
+        predicted = propagate_euler(state, dt, q_omega, q_v, tau, fraction, covariance_now, *euler, acceleration)
     if beta_measured is None:
         blank = np.full(mekf.MEASUREMENT_SIZE, np.nan)
         return predicted, blank, np.outer(blank, blank), float("nan"), False, False
