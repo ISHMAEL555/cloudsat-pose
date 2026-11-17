@@ -29,13 +29,19 @@ last commit on the branch matches the "Done" list below, then carry on with "In 
   `mc_7d_*`): FDIR-03 fails in every nominal set, two keep-out entries, CTL-01 above 2 deg in 218 of 468
   HOLD runs (note 20 table). Kept as revision 6's result. The rendered stage was stopped at 10:41, unread.
 - Revision 7 (note 20): fix 1, degraded frames count for vision loss (d924d9b, a bug against 4.2); fix 2,
-  the abort burn's attitude chosen by a linear program when a thruster is valved off (this commit).
+  the abort burn's attitude chosen by a linear program when a thruster is valved off (a249e32).
+
+- Tuning regression with revision 7 (45/45 same outcome, NIS bound 13.7, 46def55); tag `phase7d-tuning-r7`.
+- Held-out campaign from that tag (16 Nov 11:26 to 17 Nov 00:12 UTC): Monte Carlo 11000-11849 (`mc_7d_r7_*`),
+  rendered 7500-7519 and 7600-7603 (`heldout_7d_*`). Rendered 24/24 HOLD, no abort. Monte Carlo:
+  FDIR-03 fails in every nominal set (class B), keep-out entry 11003, CTL-01 fails.
+- C++/Python filter timing merged (0b809c9); `docs/gnc_7d_results.md` with the end-of-7d review
+  (decision: 7d closed as measured, revision 8 proposed); design note section 21.
+
+- PERF-01 single-process runs (seeds 7700 CPU, 7701 GPU, from 0b809c9) and the C++ filter timing:
+  worst frame 145 ms on the CPU (fails as written, Python navigation), C++ filters 10.8 us mean.
+- 7d closed by the end-of-7d review (`docs/gnc_7d_results.md`); tag `phase7d-reviewed`.
 
 ## Next
 
-1. Synthetic tuning rerun with revision 7 (scratchpad `chain_7d_r7.sh`, `tuning_7d_r7_syn_*`), NIS-bound
-   rule on it; tag `phase7d-tuning-r7`.
-2. Held-out campaign from that tag (scratchpad `heldout_7d_r7.sh`): Monte Carlo 11000-11849
-   (`mc_7d_r7_*`), then the rendered verification 7500-7519, 7600-7603.
-3. PERF-01 with the C++ filter; `docs/gnc_7d_results.md` (revisions 6 and 7), end-of-7d review; Phase 7
-   report and animation.
+1. Phase 7 report and animation.
