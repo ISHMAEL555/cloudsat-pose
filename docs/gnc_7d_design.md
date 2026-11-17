@@ -1,6 +1,6 @@
 # Phase 7d design note: FDIR, the Monte Carlo campaign and the C++ filter
 
-Revision 7, 2026-11-16 (revision 1 reviewed in section 15; changes found while implementing in section 16; view field 17; rejection rule 18; thruster faults on the tuning runs 19; the held-out Monte Carlo at the tag and two fixes 20). Branch `phase7d-gnc-fdir`, from the closed 7c (6582c3d; tag `phase7c-reviewed` once the PERF-01 timing runs are in).
+Revision 7, 2026-11-16 (revision 1 reviewed in section 15; changes found while implementing in section 16; view field 17; rejection rule 18; thruster faults on the tuning runs 19; the held-out Monte Carlo at the tag and two fixes 20; the held-out results of revision 7 and the end of 7d in section 21). Branch `phase7d-gnc-fdir`, from the closed 7c (6582c3d; tag `phase7c-reviewed` once the PERF-01 timing runs are in).
 Sub-phase plan from `docs/gnc_7a_design.md`: 7d fills `gnc/fdir.py`, runs the statistical campaign
 and ports the filters to C++. The 7c review (`docs/gnc_7c_results.md`) adds the failures that the
 rendered loop exposed; this note designs against those first, because they are what cost runs.
@@ -754,3 +754,19 @@ isolated thruster faults:
 
 7046 and 7047 keep their corridor overrun (finding 3 of section 19). The NIS-bound rule over these sets
 and the rendered r5 reruns gives 13.7 again (largest window on 7043), so the bound is unchanged.
+
+## 21. The held-out results of revision 7, and what is left (end of 7d)
+
+The campaign ran from `phase7d-tuning-r7`: the Monte Carlo on 11000-11849, then the rendered
+verification on 7500-7519 and 7600-7603. The figures and the end-of-7d review are in
+`docs/gnc_7d_results.md`.
+
+The two fixes of section 20 did what they were meant to do:
+- No class-A abort is left.
+- Every reoriented abort was safe.
+
+The class-B divergence, which section 20 left unchanged, causes every remaining false abort and one
+keep-out entry (11003). The review closes 7d on these results. It proposes revision 8 (an
+accelerometer-propagated CW EKF with a restart on a rejection streak, an abort sized for the velocity
+doubt, and an attitude check that includes the torque) for a later phase, with its own seeds. It is
+not done here, because these held-out seeds have now been read.
