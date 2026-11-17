@@ -208,6 +208,11 @@ def test_the_frozen_filter_can_still_be_operational() -> None:
         navigation.from_config(config.Configs(BASE.vehicle, BASE.gnc, configs.scenario, BASE.errors, nav), navigation.load_keypoints(), np.random.default_rng(14))
 
 
+MC_SPIN2 = config.CONFIG_DIR / "scenario_7d_mc_spin2.yaml"
+VIEW_FIELD = config.ROOT / config.load_configs(MC_SPIN2).errors["view_field"]["path"]
+
+
+@pytest.mark.skipif(not VIEW_FIELD.exists(), reason=f"needs the view-field sweep ({VIEW_FIELD.relative_to(config.ROOT)}), not in git")
 def test_degraded_frames_the_cw_ekf_accepts_keep_the_estimate_usable(monkeypatch) -> None:
     """Note 4.2/4.6: a degraded frame that passes the CW gate counts as accepted for the vision-loss rule.
 
@@ -216,7 +221,7 @@ def test_degraded_frames_the_cw_ekf_accepts_keep_the_estimate_usable(monkeypatch
     """
     from gnc import view_field
 
-    mc = config.load_configs(config.CONFIG_DIR / "scenario_7d_mc_spin2.yaml")
+    mc = config.load_configs(MC_SPIN2)
     sc = copy.deepcopy(mc.scenario)
     sc["chaser"]["rho0_H_m"] = [0.0, -13.0, 0.0]
     configs = config.Configs(mc.vehicle, mc.gnc, sc, mc.errors, mc.nav, mc.perception)
