@@ -1,0 +1,267 @@
+# Phase 7e design note: revision 8 of the closed loop
+
+Revision 1, 2026-11-17. Branch `phase7e-gnc-r8`, from `main` at 3942840 (Phase 7 merged, 7d closed at
+the tag `phase7d-reviewed`). The owner asked to start revision 8 and delegates the reviews to Claude.
+This note is written before any code. It starts from the five items that the end-of-7d review proposed
+(`docs/gnc_7d_results.md`, "Revision 8") and revises them on new evidence (section 2).
+
+## 1. Scope
+
+In scope, in the order of the evidence:
+
+1. **The CW EKF restart** (class B, GNC-FDIR-03, GNC-GUI-01, GNC-GUI-02): section 3.
+2. **The abort-attitude check with the torque**, and the abort delta-v booked as delivered
+   (7d finding 2, GNC-FDIR-04, GNC-GUI-03): section 4.
+3. **The C++ filters called from the loop** (GNC-PERF-01's worst frame): section 5.
+4. **A comparison case for the accelerometer as the CW EKF's input** (the 7d review's item 1): section 3.4.
+
+Out of scope:
+- **Reaction wheels** (the 7d review's item 5, GNC-CTL-01). The owner's rule is that attitude control
+  stays on thrusters; wheels are proposed, not added. GNC-CTL-01 stays failed.
+- **The abort sized for the velocity doubt** (the 7d review's item 2). Dropped, section 3.5.
+- The far leg, eclipse, real imagery, retraining: as in 7d.
+
+## 2. What the revision-7 runs show (diagnosis)
+
+The revision-7 Monte Carlo (seeds 11000-11849) was read in the end-of-7d review, so it is no longer
+held out. It is used here as diagnosis and, below, as the tuning set. The scripts are in
+`gnc/restart_diagnosis_7e.py`. Numbers are over the three nominal sets (500 runs).
+
+**2.1 Coasting does not create the velocity error.** In every one of the 15 vision-loss aborts, the CW
+velocity error changes by at most 0.13 cm/s over the 30 s rejection streak before the abort. The
+filter coasts on the commanded thrust, and that input is accurate enough. So propagating on the
+accelerometer (the 7d review's item 1) would not have changed these aborts.
+
+**2.2 The velocity error comes in at a disagreement restart.** The 7d flag (7d note 4.1) restarts the
+CW EKF on the MEKF position after 20 flagged frames agree with the MEKF's coasting prediction. The
+restart keeps the velocity but resets its sigma to 0.1 m/s (`initial_sigma_v_m_s`). The next frames,
+often still in the burst, then pull the velocity:
+
+| Runs | With a disagreement restart | A restart added > 1 cm/s of velocity error | Worst added |
+|---|---|---|---|
+| 19 aborted (vision loss or NIS) | 14 | 12 | 29.8 cm/s |
+| 476 reaching HOLD | 81 | 76 | 22.7 cm/s |
+
+- An abort follows in 14 of 95 runs with a restart (15%) against 5 of 405 without (1.2%; the 405
+  include the 5 runs that stay in INIT). Of the 131 restarts, 110 added more than 1 cm/s.
+- **All 18 GUI-02 failures** (hold error > 0.5 m or speed > 2 cm/s) are runs with a restart. None of
+  the 395 runs without one fails GUI-02.
+- 11003 (the keep-out entry): a burst of 0.35-0.6 m frames; the restart moves the along-track estimate
+  by 0.82 m; within 1.5 s the velocity error goes from 0.2 to 11 cm/s; the MPC brakes at its
+  10 mm/s^2 limit; the CW EKF then rejects every good frame.
+
+**2.3 The restart usually adopts the burst.** At the 131 restarts, the CW position error was:
+
+| Restart position | Median | 90th percentile | Best of the three |
+|---|---|---|---|
+| none (CW estimate kept) | 0.17 m | 0.84 m | 92 |
+| the MEKF position (7d) | 0.45 m | 1.43 m | 19 |
+| the median of the last 20 frames | 0.59 m | 1.51 m | 20 |
+
+The 7d arbitration ("the frames agree with the MEKF, so the CW EKF is the wrong one") is wrong in
+about 70% of cases. The MEKF's position sigma is wider than the CW EKF's, so a burst of 0.3-0.6 m
+passes the MEKF's coasting gate. Agreement with a wider filter is weak evidence.
+
+**2.4 Five aborts have no restart.** 11167 (a real dropout); 11200 and 11201 (both filters reject
+frames 0.2-0.3 m off for 30 s while the CW EKF is 0.3-0.4 m off and overconfident); 11382 and 11468
+(NIS divergence). These set the floor of section 3 alone.
+
+**2.5 A constant offset cannot be told from a constant bias.** A camera alone cannot separate "the
+estimate is 0.5 m off" from "the frames are 0.5 m off" if either lasts. This is the range-bias
+consider state of 7b. No restart rule can be always right, so the design bounds the harm instead.
+
+## 3. The CW EKF restart (item 1)
+
+### 3.1 Principle
+
+A restart may correct the **position**. It must not create a **velocity**. Over the seconds of a burst
+the true velocity changes only by the thrust the chaser applied, which the filter already propagates
+(2.1). So a restart keeps the velocity estimate and a velocity covariance that is justified by the
+input's error, not the start-up 0.1 m/s.
+
+### 3.2 Velocity covariance at a restart
+
+At a restart at time t_r, after a flag set at t_f:
+
+    P_vv(t_r) = P_vv,coast(t_r) + diag(sigma_in^2),   sigma_in = eps_u * sum_k |u_k| dt   (k over [t_f, t_r])
+    P_rho,rho = R_H + sigma_k^2 b b^T,  P_rho,v = 0,  c and k as in cw_ekf.initialise
+
+- P_vv,coast is the CW EKF's own velocity block, propagated through the flag (it coasted).
+- eps_u = 0.035 for the commanded input: the 2 deg thruster misalignment of the 7d dispersion, plus
+  attitude knowledge (60 arcsec, 3e-4).
+- Worst case: the MPC at its 0.01 m/s^2 limit for the whole 30 s vision-loss window gives
+  sigma_in = 0.035 x 0.3 = 10.5 mm/s, ten times less than 0.1 m/s. A hold with the thrusters nearly
+  idle gives well under 1 mm/s.
+
+### 3.3 Variants compared on the tuning set
+
+| Key | Disagreement restart | Rejection-streak restart |
+|---|---|---|
+| R7 | on the MEKF position, sigma_v reset (7d, the baseline) | none |
+| V1 | on the MEKF position, velocity kept (3.2) | none |
+| V2-50, V2-150 | **none**: a burst coasts both filters, as 7d 4.1 does for frames that fail the MEKF too | after N = 50 or 150 solved frames that the CW EKF rejected in a row, position-only on the median of the last 20 frames, velocity kept (3.2) |
+
+- V2 follows 2.3: keeping the CW estimate is best in 70% of disagreements. A long streak is then the
+  only evidence that the CW EKF is wrong (2.4: 11200, 11201), and a long streak is rare.
+- A streak restart counts as an accepted frame for the vision-loss rule. More than 3 streak restarts
+  in 300 s end in an abort with the new reason "navigation inconsistency", so a run cannot cycle.
+- While the flag is set, the MEKF keeps its 7d rule (attitude rows only), in every variant.
+
+**Selection rule, fixed now.** On the 500 nominal tuning runs, at the new commit:
+1. A variant with a keep-out entry, or more corridor violations than R7, is out.
+2. Fewest aborts not scripted wins.
+3. Ties (within 2 aborts): fewer GUI-02 failures, then fewer restarts.
+
+### 3.4 The accelerometer as the CW EKF's input (comparison case)
+
+The 7d review proposed propagating the CW EKF on the measured specific force. Variant **A**: the chosen
+variant of 3.3, with the input u_H replaced by the accelerometer's measured delta-v over the step,
+rotated to H with the attitude estimate, **while any thruster fires**. With the thrusters off, the
+input stays zero, so the 1e-4 m/s^2 residual bias does not integrate during a coast. Then eps_u in 3.2
+becomes 1.3e-3 (scale plus misalignment) and bias x firing time.
+
+Expected effect: none on nominal runs (2.1). It may help the undetected stuck-off case (7d finding 4,
+11528), where the commanded and delivered force differ by up to 1 N.
+
+Adopted only if, on the tuning set, it lowers the aborts not scripted or the GUI-02 failures and
+raises neither, in the nominal sets or the stuck-off set.
+
+### 3.5 Why the "abort sized for the doubt" is dropped
+
+- The doubt came from the restart's velocity (2.2), which 3.2 removes at the source.
+- Adding 0.1 m/s to the nominal 0.062 m/s burn would exceed GUI-03's 0.15 m/s abort line on every
+  abort.
+- The abort burn stays computed from the estimate. GNC-FDIR-02's sweep checks it with navigation in
+  the loop.
+
+### 3.6 Bounded harm
+
+A position-only restart adopts at most the error of the frames it lands on.
+- **V2 (the frame median):** the per-run maximum of the 2 s median PnP error in HOLD, over the 476
+  tuning runs that reached HOLD, is:
+  - along the boresight: 99th percentile 1.16 m, maximum 2.97 m;
+  - lateral: 99th percentile 0.14 m, maximum 0.47 m.
+- **V1 (the MEKF position):** in 7d the restart moved the estimate by up to 4.46 m (99th percentile
+  2.98 m).
+- **Margins at the 13 m hold:**
+  - keep-out (7 m): 13 - 2.97 = 10.0 m, so 3.0 m of margin;
+  - corridor (10 deg, 2.29 m lateral): 2.29 - 0.47 = 1.8 m of margin;
+  - V1's 4.46 m worst case leaves 1.5 m of keep-out margin. This is thinner, and it is one reason
+    V2 is listed.
+
+## 4. The abort attitude with the torque, and the delivered delta-v (item 2)
+
+### 4.1 The check
+
+7d checks a candidate attitude with `allocation.force_feasible`. Thrusts are non-negative and
+unbounded, the torque is zero, and the force is a direction. The burn then stalls in 14 runs: the
+allocator cannot give the force and the attitude torque together on eleven 1 N thrusters
+(7d finding 2).
+
+New check, per candidate attitude: the largest burn acceleration s the remaining thrusters can give
+while also giving any attitude torque in a box of half-width tau_m.
+
+    maximise s  subject to  B_F t = s m F_hat,  B_tau t = tau_j,  0 <= t <= f_max,  for each corner tau_j of [-tau_m, tau_m]^3
+
+- The torque set is a box, so feasibility at its 8 corners means feasibility inside it (convexity).
+- s_c = min over the corners is the candidate's capability. Each LP is solved by scipy HiGHS: 8 LPs
+  per candidate, 32 per abort, once per abort.
+- Choice: the first candidate in the 7d order with s_c >= a_abort (0.01 m/s^2). If none, the
+  candidate with the largest s_c, burned at a = s_c (a longer burn) with the 7d order breaking ties.
+- tau_m: the 99th percentile of the commanded attitude torque per axis during the abort burns of the
+  tuning stuck-on and stuck-off sets (11000-11849 layout), fixed before any held-out run. The
+  expected size: thrust misalignment at 1.5 N, 2 deg and a 0.6 m arm gives 0.03 N m.
+
+### 4.2 The booking
+
+`dv_abort_m_s` becomes the delivered delta-v: the accelerometer's measured delta-v over the burn, in
+H. Today it is the commanded acceleration times dt. The commanded figure stays in the summary as
+`dv_abort_commanded_m_s`, so a stall shows as the difference.
+
+## 5. The C++ filters in the loop (item 3)
+
+- A shared library built from `cpp/nav` with a C interface: one MEKF-GM step and one CW step on flat
+  double arrays.
+- `gnc/cpp_nav.py` loads it with `ctypes` (standard library) and falls back to the numpy filters when
+  the library is not built, so CI and a fresh checkout still run.
+- `nav.backend: python | cpp` in `configs/gnc/nav.yaml`. The restart logic, the flag and the gates
+  stay in Python; only the filter maths moves.
+- GNC-SW-01 extends to the loop: the same seed with the two backends gives the same mode history and
+  final state to 1e-9 relative.
+- PERF-01 is measured again with single-process timing runs on new seeds (7701 and 7700 layout) with
+  the C++ backend.
+
+## 6. Requirements
+
+The 7a-7d IDs apply unchanged. New:
+
+| ID | Requirement | Test |
+|---|---|---|
+| GNC-NAV-07 (new) | a CW EKF restart adds at most 5 mm/s to the velocity error (the 3 sigma of NAV-06), in 99% of restarts | Monte Carlo logs; `tests/test_fdir_nav.py` restart unit tests |
+| GNC-FDIR-05 (new) | every abort burn after a thruster isolation delivers its delta-v to 5 mm/s; `dv_abort_m_s` is the delivered delta-v | stuck-on and stuck-off sets; `tests/test_fdir_thrusters.py` |
+| GNC-SW-04 (new) | the loop runs with the C++ filters and, without the library, with the numpy filters; the two give the same run to 1e-9 | `tests/test_cpp_nav.py` |
+
+## 7. What I expect
+
+Stated before any run:
+
+- **GNC-FDIR-03.** The 14 aborts with a restart go away or become harmless. Floor from 2.4: 1 / 3-4 / 1
+  false aborts (spin 0 / spin 2 / back-lit). At N = 200, at most 4 passes (4.5%); at N = 100, at most
+  1 passes (4.7%). So a pass is possible but not sure, most at risk at spin 2 (NIS aborts 11382-type,
+  which this revision does not touch).
+- **GNC-GUI-02.** From 18 of 476 to a few. **GNC-GUI-01**: no keep-out entry from the class-B chain.
+- **GNC-NAV-06** improves with it (the same velocity kicks). **GNC-NAV-02, 03, 05, CTL-01**: unchanged.
+- **GNC-PERF-01.** With the C++ filters, the worst frame loses most of the 50+ ms of Python navigation.
+  The YOLO + PnP worst frame (92 ms on the CPU) leaves only 8 ms of margin, so a pass on the worst
+  frame is not sure.
+
+## 8. Seeds and campaigns
+
+| Set | Seeds | Use |
+|---|---|---|
+| tuning: variants of 3.3 and 3.4, tau_m | 11000-11849 (the revision-7 Monte Carlo, already read) | selection rules of 3.3, 3.4 and 4.1 |
+| regression | synthetic tuning sets 7010-7054 | no run ends differently except by the intended mechanism |
+| Monte Carlo (held out) | 13000-13849, the 7d layout | every Monte Carlo row |
+| rendered verification (held out) | 7800-7819 (10 per spin), 7900-7903 back-lit | every rendered row |
+| PERF-01 | 7702 (CPU), 7703 (GPU) | single-process timing |
+
+- The tuning set was the revision-7 held-out set. Its numbers after this revision are in-sample and
+  are reported as tuning. Only 13000-13849 and the new rendered seeds are evidence.
+- The campaign starts from a clean tag `phase7e-tuning`, with the hygiene rules of 7d.
+- Cost: 500 nominal tuning runs take about 1.3 h per variant (4 variants plus A), the held-out Monte
+  Carlo about 2.3 h, the rendered set about 10.5 h. The 7d cost rule applies (over 1.5 times: 6
+  rendered runs per spin).
+
+## 9. Configuration and code plan
+
+- `configs/gnc/nav.yaml`:
+  - `fdir.disagreement_restart: mekf | keep_velocity | none`;
+  - `fdir.streak_restart_frames: null | N`, `fdir.streak_restart_limit: [3, 300.0]`;
+  - `cw_ekf.input_error_fraction: 0.035`, `cw_ekf.accelerometer_input: false`;
+  - `backend: python`.
+- `gnc/cw_ekf.py`: `restart_position(state, rho, r_h, ..., sigma_in)`, which keeps the velocity
+  block (3.2).
+- `gnc/fdir_nav.py`: the variants of 3.3, the streak counter and its limit.
+- `gnc/mode_manager.py`: the "navigation inconsistency" abort reason.
+- `gnc/allocation.py`: `burn_capability(b, force_dir, mass, f_max, tau_m)` (4.1).
+- `gnc/abort.py`: the choice by capability and the delivered booking (4.2).
+- `gnc/cpp_nav.py`, `cpp/nav/capi.cpp` (5).
+- `gnc/restart_diagnosis_7e.py` (section 2).
+- Tests for each, in `tests/`.
+
+## 10. Known limits
+
+- Bounded harm, not detection: a burst that outlasts the streak length is adopted (2.5, 3.6).
+- The NIS-divergence aborts (11382, 11468 type) are not addressed.
+- The tuning set is the revision-7 held-out set; the selection is made on it, the verdict on new seeds.
+- GNC-CTL-01 stays failed (no reaction wheels).
+
+## 11. Decisions (delegated review of revision 1)
+
+| # | Question | Decision | Reason |
+|---|---|---|---|
+| 1 | Keep the 7d review's item 1 (accelerometer-propagated CW EKF) as the fix for class B? | **No**: it becomes the comparison case 3.4 | 2.1: coasting adds at most 0.13 cm/s over 30 s; the error enters at the restart (2.2) |
+| 2 | Keep the restart onto the MEKF position? | **Compare** (R7, V1, V2) by the rule of 3.3 | 2.3: it is wrong about 70% of the time, but V1 alone already removes the velocity kick |
+| 3 | Size the abort for the doubt (item 2)? | **No** | 3.5: GUI-03's abort line, and the cause is removed |
+| 4 | Reaction wheels (item 5)? | **No** | The owner's rule |
+| 5 | Reuse 11000-11849 as tuning seeds? | **Yes**, reported as in-sample | They were read in the 7d review; new held-out seeds 13000-13849 and rendered 7800-7819 / 7900-7903 are unused |
