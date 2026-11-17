@@ -94,11 +94,12 @@ def hold_faults() -> dict:
 
 
 def test_without_a_radial_thruster_the_rolled_abort_delivers_the_burn(hold_faults) -> None:
-    """Note 20: thruster 5 out leaves no +x_H force at the pointing attitude. The old abort spends about
-    2.4 m/s and never completes the burn; rolled about the boresight, it completes it and stays clear."""
+    """Note 20: thruster 5 out leaves no +x_H force at the pointing attitude. The old abort commands about
+    2.4 m/s and never completes the burn (7e 4.2: it delivers almost none of it); rolled about the
+    boresight, it completes it and stays clear."""
     old, new = hold_faults[(5, False)], hold_faults[(5, True)]
     assert old["abort_reason"] == new["abort_reason"] == "thruster stuck_on"
-    assert old["dv_abort_m_s"] > 1.0 and old["burn_residual_m_s"] > 0.03
+    assert old["dv_abort_commanded_m_s"] > 1.0 and old["dv_abort_m_s"] < 0.1 and old["burn_residual_m_s"] > 0.03
     assert new["abort_attitude"] == "rolled" and new["burn_residual_m_s"] < 0.002 and new["dv_abort_m_s"] < 0.1
     assert 0.0 < new["burn_start_delay_s"] < 60.0
     assert new["keep_out_violations"] == 0 and new["min_distance_m"] > old["min_distance_m"]

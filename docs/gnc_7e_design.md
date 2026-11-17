@@ -1,6 +1,6 @@
 # Phase 7e design note: revision 8 of the closed loop
 
-Revision 1, 2026-11-17. Branch `phase7e-gnc-r8`, from `main` at 3942840 (Phase 7 merged, 7d closed at
+Revision 3, 2026-11-17 (revision 1; section 12: the abort stall found while implementing; section 13: V2's streak rule in the MEKF search). Branch `phase7e-gnc-r8`, from `main` at 3942840 (Phase 7 merged, 7d closed at
 the tag `phase7d-reviewed`). The owner asked to start revision 8 and delegates the reviews to Claude.
 This note is written before any code. It starts from the five items that the end-of-7d review proposed
 (`docs/gnc_7d_results.md`, "Revision 8") and revises them on new evidence (section 2).
@@ -265,3 +265,69 @@ Stated before any run:
 | 3 | Size the abort for the doubt (item 2)? | **No** | 3.5: GUI-03's abort line, and the cause is removed |
 | 4 | Reaction wheels (item 5)? | **No** | The owner's rule |
 | 5 | Reuse 11000-11849 as tuning seeds? | **Yes**, reported as in-sample | They were read in the 7d review; new held-out seeds 13000-13849 and rendered 7800-7819 / 7900-7903 are unused |
+
+## 12. Changes found while implementing (revision 2)
+
+**12.1 The torque-aware attitude check (4.1) is dropped; the stall is a termination problem.**
+
+The check of 4.1 was implemented and tabulated before any run. With tau_m = 0.03 N m it chooses the
+same attitude as 7d for each of the 12 lost thrusters, at the hold and at 20 m closing at 0.05 m/s,
+and every choice gives the full 0.01 m/s^2. So it would not have changed the stalls, and it is removed.
+
+A traced rerun of 11569 (thruster 2 stuck on, isolated, the burn flown rolled) shows the mechanism:
+1. During the 40 s reorientation, the attitude control's torques on eleven thrusters also push the
+   chaser. 28 mm/s accumulate along -x_A, the one force direction thruster 2 gave (cross-track).
+2. The burn then delivers the radial and along-track parts in about 20 s (they fall to 0.3 mm/s).
+3. The 28 mm/s left lie along the lost direction. The allocator gives about 0 N of the 1.5 N asked,
+   so the per-axis end rule is never met and the burn stays active to the end of the run. The
+   accelerometer bias (1e-4 m/s^2) then grows the "remaining" to 137 mm/s over 1500 s, and the
+   commanded booking reads 15.7 m/s.
+
+In all 7 stalled revision-7 burns the allocator gives under 10% of the asked force from 6-44 s into
+the burn onward, with 3-50% of the delta-v left.
+
+**Rule (replaces 4.1):** an abort burn ends, marked stalled, when the thrusters give under 10% of the
+asked force along it for `abort.stall_end_s` (2 s, fixed now). The remainder stays in `burn_residual_m_s`,
+and `burn_stalled` is reported.
+- Why this is safe: in the traced case the remainder is cross-track. Cross-track CW motion is a pure
+  oscillation with no secular drift, and it is perpendicular to the approach axis, so it only adds range.
+  Whether every stalled remainder is of this kind is checked on the fault sets (GNC-FDIR-05 keeps its
+  5 mm/s bound and is expected to fail in the stalled runs, which the results will count).
+- GNC-FDIR-05 is restated: every abort burn after an isolation either delivers its delta-v to 5 mm/s or
+  ends stalled within 2 s of the stall, with no keep-out entry; `dv_abort_m_s` is the delivered delta-v.
+
+**12.2 First tuning numbers (in-sample, for the record before the selection).** At the time of writing,
+V1 has finished its three sets: aborts not scripted 5 / 12 / 4 (R7: 5 / 11 / 3), no keep-out entry
+(R7: 1), GUI-02 failures 2 / 1 / 3 (R7: 7 / 6 / 5). V1 removes the velocity kick (velocity error at the
+abort at most 0.56 cm/s, against up to 20 cm/s), but not the lock-out: its restart lands on the MEKF
+position, which has taken in the burst, so the CW EKF ends up 0.8-1.6 m off and then rejects the good
+frames for 30 s. Section 7's expectation for FDIR-03 under V1 was wrong. The selection rule of 3.3 is
+applied unchanged once V2-50 and V2-150 finish.
+
+## 13. V2's streak rule while the MEKF searches (revision 3)
+
+**What the V2-50 tuning runs showed.** V2-50's 8 spin-2 aborts are all vision-loss aborts with the
+same end state. In the 30 s before each abort, 301 frames had a PnP solution, the MEKF had been dropped
+by its rejection counter (20 rejections, Phase 5's guard) and was searching, and the 7d guarded restart
+(7d note 18) refused every start-up triple. That guard lets the MEKF restart only on frames the
+*coasting* CW EKF accepts, and the CW EKF was 0.25-1.25 m off with a small covariance. So neither
+filter could take a frame again: a deadlock, ended by the vision-loss rule.
+
+**Why V2 missed it.** The streak counter of 3.3 ran inside the two-filter step, which runs only while
+the MEKF exists. Once the MEKF drops (after 2 s), the counter stops below 50, so V2-50 and V2-150 never
+restart the CW EKF in this state. Note 3.3 states the rule as "N solved frames that the CW EKF did not
+accept in a row". In the search, the CW EKF accepts none, so the rule covers this state. The code
+did not, so this is an implementation gap, not a new rule.
+
+**Fix.** While the MEKF searches, every solved frame counts towards the CW streak (no frame is
+accepted), with the same N, the same position-only restart on the median of the last 20 frames, the same
+input error and the same limit of 3 restarts in 300 s. A guarded MEKF restart ends the streak.
+
+**Consequences for the tuning.**
+- V2-50's results so far (3 / 8 / back-lit aborts) are of the incomplete code. They stay recorded and
+  are not used for the selection.
+- V2-150 was stopped before it started.
+- Both are rerun with the fix on the same seeds, and the selection rule of 3.3 is applied to R7, V1,
+  and the two rerun V2 variants.
+- This is a correction made after reading in-sample tuning results, which is allowed for tuning seeds.
+  The held-out seeds remain unread.

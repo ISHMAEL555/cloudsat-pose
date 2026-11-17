@@ -5,16 +5,21 @@ Branch `phase7e-gnc-r8`, from `main` at 3942840. Design note: `docs/gnc_7e_desig
 ## Done
 
 - 17 Nov: diagnosis of the revision-7 Monte Carlo (`gnc/restart_diagnosis_7e.py`); design note
-  revision 1 with the delegated review (section 11).
+  revision 1 with the delegated review (section 11). Commit c6854b9.
+- 17 Nov: the restart variants R7 / V1 / V2 (note 3), `--nav-override`. Commit 632415d.
+- 17 Nov 08:03: tuning campaign V1, V2-50, V2-150 on 11000-11499 started from the worktree
+  `../cloudsat-pose-7e` at 632415d (log `results/gnc/tune_7e.log`).
+- 17 Nov: variant A (accelerometer input while thrusters fire, note 3.4); the abort stall rule and the
+  delivered delta-v booking (note 12.1, which replaces 4.1 after a traced rerun of 11569); the C++
+  backend (`cpp/nav/capi.cpp`, `gnc/cpp_nav.py`, `nav.backend`), equal to numpy to 2e-13 in the loop.
+  Design note revision 2 (section 12).
 
 ## Next
 
-1. `cw_ekf.restart_position` and the restart variants R7, V1, V2-50, V2-150 in `gnc/fdir_nav.py`, with
-   the streak limit and the "navigation inconsistency" abort (note 3).
-2. The accelerometer input for variant A (note 3.4).
-3. `allocation.burn_capability` and the abort choice by capability; the delivered delta-v booking
-   (note 4).
-4. The C++ C interface, `gnc/cpp_nav.py` and the backend switch (note 5).
-5. Tuning on 11000-11849 by the selection rules; tau_m; regression on 7010-7054; tag `phase7e-tuning`.
-6. Held-out Monte Carlo 13000-13849, rendered 7800-7819 and 7900-7903, PERF-01 on 7702 and 7703.
-7. Results and the end-of-7e review.
+1. When the campaign ends: apply the selection rule of note 3.3; then variant A against the chosen one
+   on the nominal and stuck-off sets (note 3.4).
+2. Fix `abort.stall_end_s: 2.0` and the chosen nav settings in the 7e configs; regression on 7010-7054;
+   tag `phase7e-tuning`.
+3. Held-out Monte Carlo 13000-13849, rendered 7800-7819 and 7900-7903, PERF-01 on 7702 and 7703 with the
+   C++ backend.
+4. Results and the end-of-7e review.

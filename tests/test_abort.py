@@ -95,3 +95,30 @@ def test_envelope_range_band_keeps_only_its_triggers() -> None:
     assert min(near.min_distance, far.min_distance) >= full.min_distance - 1e-9
     assert near.e_total <= full.e_total and far.e_total <= full.e_total
     assert far.min_distance > near.min_distance  # far triggers start far from the keep-out sphere
+
+
+def test_a_stalled_burn_ends_after_the_stall_time_and_not_before() -> None:
+    """7e note 4 (revision 2): under 10% of the asked force, along it, for stall_end_s ends the burn as stalled."""
+    from gnc import abort as ab  # noqa: PLC0415
+
+    burn = ab.AbortBurn(np.array([0.06, 0.025, 0.0]), 0.01, 1e-3, 0.1, 1.0591e-3, stall_end_s=2.0)
+    burn.active = burn.started = True
+    asked = np.array([-1.5, 0.0, 0.0])
+    for k in range(19):
+        ab.record_delivery(burn, 0.1 * k, asked, np.array([-0.5, 0.0, 0.0]), 0.1)  # a third of it: not stalled
+    assert burn.active and burn.stall_time == 0.0
+    for k in range(19):
+        ab.record_delivery(burn, 2.0 + 0.1 * k, asked, np.array([0.01, 0.02, 0.0]), 0.1)
+    assert burn.active
+    ab.record_delivery(burn, 3.9, asked, np.zeros(3), 0.1)
+    assert not burn.active and burn.stalled and burn.end_t == 3.9
+
+
+def test_without_a_stall_time_the_burn_never_ends_stalled() -> None:
+    from gnc import abort as ab  # noqa: PLC0415
+
+    burn = ab.AbortBurn(np.array([0.06, 0.025, 0.0]), 0.01, 1e-3, 0.1, 1.0591e-3)
+    burn.active = burn.started = True
+    for k in range(100):
+        ab.record_delivery(burn, 0.1 * k, np.array([-1.5, 0.0, 0.0]), np.zeros(3), 0.1)
+    assert burn.active and not burn.stalled
