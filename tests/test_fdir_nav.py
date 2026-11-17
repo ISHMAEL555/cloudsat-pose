@@ -71,3 +71,56 @@ def test_pre_window_estimate_coasts_the_snapshot() -> None:
         fn.nis_window_step(window, float("nan"), state, np.zeros(3))
     coasted = fn.pre_window_estimate(window, 1.0591e-3, 0.1, 1e-9, 10.0, 0.4, np.eye(3) * 1e-3)
     assert np.isclose(coasted.rho[1], -13.0 + 0.01 * 0.3, atol=1e-6)
+
+
+def test_restart_mode_none_never_restarts_on_agreement() -> None:
+    """7e V2: frames that agree with the MEKF but fail the CW gate keep the flag set, with no restart."""
+    flag, settings = fn.Disagreement(), fn.Settings(restart_mode="none")
+    actions = [fn.record(flag, settings, True, False, 2.0) for _ in range(5 * settings.restart_after)]
+    assert "restart_cw" not in actions and flag.active and flag.restarts == 0
+
+
+def test_settings_reject_an_unknown_restart_mode_and_a_zero_streak() -> None:
+    import pytest  # noqa: PLC0415
+
+    with pytest.raises(ValueError):
+        fn.Settings(restart_mode="frames")
+    with pytest.raises(ValueError):
+        fn.Settings(streak_frames=0)
+
+
+def test_streak_restarts_after_n_solved_frames_and_skips_unsolved_ones() -> None:
+    """7e 3.3: only solved frames the CW EKF did not accept count; steps without a solution leave the count."""
+    flag, settings = fn.Disagreement(), fn.Settings(streak_frames=5)
+    rho = np.array([0.0, -13.0, 0.0])
+    verdicts = []
+    for k in range(9):
+        solved = rho + 0.01 * k if k % 2 == 0 else None  # every other step has no PnP solution
+        verdicts.append(fn.streak_step(flag, settings, 0.1 * k, solved, False, 0.001))
+    assert verdicts[:8] == ["none"] * 8 and verdicts[8] == "restart"
+    assert np.isclose(flag.streak_thrust, 0.008)  # the 8 steps after the streak's first frame
+    expected = np.median(np.array([rho + 0.01 * k for k in range(0, 9, 2)]), axis=0)
+    assert np.allclose(fn.median_recent(flag), expected)
+
+
+def test_an_accepted_frame_ends_the_streak() -> None:
+    flag, settings = fn.Disagreement(), fn.Settings(streak_frames=3)
+    rho = np.zeros(3)
+    for _ in range(2):
+        fn.streak_step(flag, settings, 0.0, rho, False, 0.0)
+    assert fn.streak_step(flag, settings, 0.2, rho, True, 0.0) == "none" and flag.streak == 0
+    assert [fn.streak_step(flag, settings, 0.3, rho, False, 0.0) for _ in range(3)][-1] == "restart"
+
+
+def test_the_fourth_streak_restart_within_the_window_is_inconsistent() -> None:
+    """7e 3.3: three streak restarts are allowed in 300 s; the fourth sets the abort flag."""
+    flag, settings = fn.Disagreement(), fn.Settings(streak_frames=1, streak_limit=(3, 300.0))
+    rho = np.zeros(3)
+    verdicts = []
+    for t in (0.0, 50.0, 100.0, 150.0):
+        verdicts.append(fn.streak_step(flag, settings, t, rho, False, 0.0))
+        if verdicts[-1] == "restart":
+            fn.end_streak(flag)
+    assert verdicts == ["restart", "restart", "restart", "inconsistent"] and flag.inconsistent
+    fresh = fn.Disagreement(streak_restart_times=[0.0, 50.0, 100.0])
+    assert fn.streak_step(fresh, settings, 401.0, rho, False, 0.0) == "restart"  # the old ones left the window

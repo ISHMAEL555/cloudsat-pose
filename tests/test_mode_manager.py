@@ -166,3 +166,13 @@ def test_the_pre_start_fallback_does_not_count_as_converged() -> None:
     assert not mode_manager.navigation_converged(m, fallback)
     perfect = NavEstimate(0.0, np.array([0.0, -100.0, 0.0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), np.array([1.0, 0, 0, 0]), np.zeros(3), None, True, float("nan"))
     assert mode_manager.navigation_converged(m, perfect)  # 7a: no covariance, valid
+
+
+def test_inconsistent_navigation_aborts_with_its_own_reason() -> None:
+    """7e note 3.3: too many CW streak restarts end in a 'navigation inconsistency' abort."""
+    from dataclasses import replace  # noqa: PLC0415
+
+    m = manager()
+    acquire(m)
+    state = mode_manager.update(m, replace(nav(100.1, [0, -50, 0], [0, 0, 0]), inconsistent=True), 50.0, False, 0.0)
+    assert state.mode == Mode.ABORT and state.abort_reason == "navigation inconsistency"

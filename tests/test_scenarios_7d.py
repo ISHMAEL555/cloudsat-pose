@@ -63,3 +63,14 @@ def test_the_7d_scenarios_carry_the_tuned_nis_bound(name: str) -> None:
     assert configs.nav["fdir"]["nis_bound"] == pytest.approx(13.7)
     s = sim.build(configs, 10000)
     assert s.navigator.nis_window is not None and s.navigator.nis_window.bound == pytest.approx(13.7)
+
+
+def test_nav_override_merges_into_the_nav_block_only() -> None:
+    """7e: the Monte Carlo runner's --nav-override changes the named nav keys and nothing else."""
+    from gnc import config, monte_carlo  # noqa: PLC0415
+
+    base = config.load_configs(config.CONFIG_DIR / "scenario_7d_mc_spin2.yaml")
+    out = monte_carlo.with_nav_override(base, {"fdir": {"disagreement_restart": "none", "streak_restart_frames": 50}})
+    assert out.nav["fdir"]["disagreement_restart"] == "none" and out.nav["fdir"]["streak_restart_frames"] == 50
+    assert out.nav["fdir"]["nis_bound"] == base.nav["fdir"]["nis_bound"] and out.nav["cw_ekf"] == base.nav["cw_ekf"]
+    assert out.scenario == base.scenario and monte_carlo.with_nav_override(base, None) is base

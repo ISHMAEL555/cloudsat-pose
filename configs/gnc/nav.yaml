@@ -22,6 +22,8 @@ cw_ekf:
   initial_sigma_v_m_s: 0.1                # the planned velocity is known to 0.01 m/s (dispersion); 10x margin
   consider_range_bias_sigma: 0.0030       # Schmidt consider state: the range bias's stated 1 sigma, as a fraction of range
   use_accelerometer_in_burn: true         # measured specific force replaces the commanded one while the abort burn runs
+  input_error_fraction: 0.035             # 7e note 3.2: eps_u, the thrust input's relative error (2 deg misalignment + attitude knowledge)
+  accelerometer_input: false              # 7e note 3.4 (variant A): the measured delta-v replaces the commanded input while thrusters fire
 
 startup:
   planned_rho_from_scenario: true         # before the first PnP solution, navigation outputs the planned start point
@@ -31,6 +33,9 @@ fdir:                                     # 7d disagreement flag (docs/gnc_7d_de
   clear_after_frames: 10                  # frames accepted by both filters that clear the flag
   restart_after_frames: 20                # flagged frames consistent with the MEKF's coasting prediction that restart the CW EKF
   coasting_gate_nis_3_dof: 11.3449        # chi-square(3) at 99%
+  disagreement_restart: mekf              # 7e note 3.3: mekf (7d), keep_velocity (V1, velocity kept) or none (V2, a burst coasts)
+  streak_restart_frames: null             # 7e note 3.3 (V2): solved frames in a row the CW EKF did not accept before a position-only restart
+  streak_restart_limit: [3, 300.0]        # more streak restarts than this within this many seconds: 'navigation inconsistency' abort
   flip_reprojection_factor: 1.5           # 4.3: the prediction-seeded PnP may replace a rejected rendered frame if its reprojection RMS is within this factor
   degraded_measurement: false             # 4.2: position-only measurement from 4-5 confident keypoints (after the qualification)
   guarded_restart: false                  # 18: the MEKF restarts only on frames the coasting CW EKF's gate accepts (the CW EKF is kept), and measurement rejection no longer aborts
