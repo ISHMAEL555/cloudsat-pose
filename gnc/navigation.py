@@ -332,7 +332,10 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
             step_cw = cpp_nav.cw_filter_step if nav.backend == "cpp" else cw_ekf.filter_step
             nav.cw_state = step_cw(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, None, nav.gate_cw).state
             nav.replay = {"z_H": np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))}
+        fdir_nav.search_step(nav, truth.t, meas, dcm_hc, u_h)  # 7e note 13: the CW streak rule continues in the search
         outcome = restart(nav, meas, dcm_hc) if nav.startup.add(truth.t, meas.beta_BC, meas.r_C) else "searching"
+        if outcome == "restarted_mekf":
+            fdir_nav.end_streak(nav.disagreement)
         if outcome != "searching":
             count(nav, {"started": "starts", "restarted_mekf": "guarded_restarts", "refused": "restarts_refused"}[outcome])
         if outcome == "started":

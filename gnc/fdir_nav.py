@@ -162,6 +162,11 @@ def streak_step(flag: Disagreement, settings: Settings, t: float, solved_rho_h: 
     return "restart"
 
 
+def input_error_step(settings: Settings, u_h: FloatArray, firing: bool, dt: float) -> float:
+    """Return one step's growth of the velocity error the thrust input can build (7e note 3.2, 3.4), m/s."""
+    return (settings.input_error_fraction * float(np.linalg.norm(u_h)) + (settings.input_bias if firing else 0.0)) * dt
+
+
 def end_streak(flag: Disagreement) -> None:
     """Reset the streak counter and its input error."""
     flag.streak, flag.streak_input_error = 0, 0.0
@@ -238,7 +243,7 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
     if z is not None and accepted and not cw_accepted:
         count(nav, "cw_only_rejections")
     flag, settings = nav.disagreement, nav.fdir
-    error_dv = (settings.input_error_fraction * float(np.linalg.norm(u_h)) + (settings.input_bias if nav.firing else 0.0)) * nav.dt
+    error_dv = input_error_step(settings, u_h, nav.firing, nav.dt)
     if flag.active:
         flag.input_error += error_dv
     if action == "restart_cw":
@@ -268,6 +273,30 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
     disputed = bool(accepted and flag.active and not cw_accepted)
     usable = bool(accepted or (z is not None and cw_accepted) or streak_restart)  # while flagged the CW EKF's acceptance counts
     return accepted, cw_accepted, nis_mekf, nis_cw, disputed, usable
+
+
+def search_step(nav: Any, t: float, meas: Any, dcm_hc: FloatArray, u_h: FloatArray) -> None:
+    """V2's streak rule while the MEKF searches (7e note 13): every solved frame counts, since the CW EKF
+    accepts none; at N the CW EKF restarts position-only on the recent frames' median, so the guarded MEKF
+    restart (7d note 18) can find frames its gate accepts. `nav` is a gnc.navigation.Navigator."""
+    settings, flag = nav.fdir, nav.disagreement
+    if settings is None or settings.streak_frames is None or nav.cw_state is None:
+        return
+    from gnc import cw_ekf  # noqa: PLC0415
+    from gnc.navigation import count  # noqa: PLC0415
+
+    solved = -dcm_hc @ meas.r_C if meas.valid else None
+    verdict = streak_step(flag, settings, t, solved, False, input_error_step(settings, u_h, nav.firing, nav.dt))
+    if verdict == "restart":
+        r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
+        b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
+        rho = median_recent(flag)
+        nav.cw_state = cw_ekf.restart_position(nav.cw_state, rho, r_h, nav.fraction_cw, flag.streak_input_error, nav.sigma_bias, b)
+        nav.replay["restart_rho_H"] = rho
+        count(nav, "streak_restarts")
+        end_streak(flag)
+    elif verdict == "inconsistent":
+        count(nav, "inconsistent")
 
 
 def restart_agrees(cw_state: Any, rho_h: FloatArray, r_h: FloatArray, fraction: float, bias_col: FloatArray, gate: float) -> tuple[bool, float]:
