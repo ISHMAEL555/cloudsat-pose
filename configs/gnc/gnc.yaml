@@ -76,6 +76,7 @@ abort:
   reorient_on_fault: true          # 7d note 20: with a thruster valved off, burn in the first attitude (pointing, rolled, away, away and rolled) that can give the burn
   reorient_settle_deg: 5.0         # the burn waits until the attitude is this close to the chosen one ...
   reorient_timeout_s: 120.0        # ... or this long, then burns as it can
+  stall_end_s: null                # 7e note 4 rev 2: end a burn given < 10% of its force for this long (null: never, 7d)
   sweep:
     approach_ranges_m: [100.0, 60.0, 30.0, 20.0, 15.0, 13.5]
     hold_speed_m_s: 0.02

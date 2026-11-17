@@ -25,6 +25,8 @@ cw_ekf:
   input_error_fraction: 0.035             # 7e note 3.2: eps_u, the thrust input's relative error (2 deg misalignment + attitude knowledge)
   accelerometer_input: false              # 7e note 3.4 (variant A): the measured delta-v replaces the commanded input while thrusters fire
 
+backend: python                           # 7e note 5: python, or cpp (the C++ filters through gnc/cpp_nav.py, numpy if not built)
+
 startup:
   planned_rho_from_scenario: true         # before the first PnP solution, navigation outputs the planned start point
 

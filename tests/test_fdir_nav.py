@@ -98,7 +98,7 @@ def test_streak_restarts_after_n_solved_frames_and_skips_unsolved_ones() -> None
         solved = rho + 0.01 * k if k % 2 == 0 else None  # every other step has no PnP solution
         verdicts.append(fn.streak_step(flag, settings, 0.1 * k, solved, False, 0.001))
     assert verdicts[:8] == ["none"] * 8 and verdicts[8] == "restart"
-    assert np.isclose(flag.streak_thrust, 0.008)  # the 8 steps after the streak's first frame
+    assert np.isclose(flag.streak_input_error, 0.008)  # the 8 steps after the streak's first frame
     expected = np.median(np.array([rho + 0.01 * k for k in range(0, 9, 2)]), axis=0)
     assert np.allclose(fn.median_recent(flag), expected)
 

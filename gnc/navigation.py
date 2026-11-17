@@ -21,7 +21,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from filter import guard, mekf, mekf_gm
-from gnc import attitude_knowledge, cw_ekf, fdir_nav, lighting, measurement_model, view_field
+from gnc import attitude_knowledge, cpp_nav, cw_ekf, fdir_nav, lighting, measurement_model, view_field
 from gnc.config import ROOT, load_yaml
 from gnc.cw import hill_dcm
 from gnc.dynamics import euler_omega_dot_torque, relative_pose
@@ -90,6 +90,9 @@ class Navigator:
     disagreement: fdir_nav.Disagreement = field(default_factory=fdir_nav.Disagreement)
     counts: dict[str, int] = field(default_factory=dict)
     replay: dict[str, Any] = field(default_factory=dict)  # this step's CW EKF inputs, for the log
+    accelerometer_input: bool = False  # 7e note 3.4 (variant A): the measured specific force is the CW input while thrusters fire
+    firing: bool = False  # this step's command fired a thruster (force or torque)
+    backend: str = "python"  # 7e note 5: 'cpp' runs the 7d/7e path's filter maths in C++ (gnc/cpp_nav.py); the 7b-7c path stays numpy
 
 
 def frozen_constants(nav: dict[str, Any]) -> dict[str, Any]:
@@ -151,6 +154,10 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator, ru
         **mekf_variants(nav, scenario, run_seed),
     )
     navigator.camera, navigator.sun = camera, sun
+    navigator.accelerometer_input = bool(cw.get("accelerometer_input", False))
+    navigator.backend = str(nav.get("backend", "python"))
+    if navigator.backend not in ("python", "cpp"):
+        raise ValueError(f"nav.backend must be python or cpp, not {navigator.backend!r}")
     if configs.errors.get("model", "synthetic") == "view_field" and camera is None:
         navigator.view_model = view_field.from_config(configs.errors["view_field"], int(scenario["seed"] if run_seed is None else run_seed), dt)
     if nav["mekf"].get("torque_observer_s") is not None:
@@ -168,6 +175,7 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator, ru
             streak_frames=None if streak is None else int(streak),
             streak_limit=(int(limit[0]), float(limit[1])),
             input_error_fraction=float(cw.get("input_error_fraction", 0.035)),
+            input_bias=float(vehicle["accelerometer"]["bias_m_s2"]) if cw.get("accelerometer_input", False) else 0.0,
         )
         navigator.flip_factor = float(fdir_cfg.get("flip_reprojection_factor", 0.0))
         navigator.degraded_enabled = bool(fdir_cfg.get("degraded_measurement", False))
@@ -314,12 +322,15 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
     usable: bool | None = None  # 7d FDIR path: usable for the mode manager; None: the MEKF's acceptance
     nis_mekf = nis_cw = float("nan")
 
-    accel_a = specific_force_A if (burning and nav.use_accelerometer and specific_force_A is not None) else force_A / nav.mass
+    nav.firing = bool(np.any(force_A != 0.0) or np.any(torque_A != 0.0))
+    measured_input = (burning and nav.use_accelerometer) or (nav.accelerometer_input and nav.firing)  # 7e 3.4: coasts stay on zero input
+    accel_a = specific_force_A if (measured_input and specific_force_A is not None) else force_A / nav.mass
     u_h = hill_dcm(nav.n, truth.t) @ beta_to_dcm(known.beta_AN).T @ accel_a
     if nav.mekf_state is None:
         if nav.cw_state is not None:  # searching after a restart: the CW EKF propagates on the known input
             r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
-            nav.cw_state = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, None, nav.gate_cw).state
+            step_cw = cpp_nav.cw_filter_step if nav.backend == "cpp" else cw_ekf.filter_step
+            nav.cw_state = step_cw(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, None, nav.gate_cw).state
             nav.replay = {"z_H": np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))}
         outcome = restart(nav, meas, dcm_hc) if nav.startup.add(truth.t, meas.beta_BC, meas.r_C) else "searching"
         if outcome != "searching":

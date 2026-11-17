@@ -73,11 +73,13 @@ def summarise(sim: Simulation, hold_entered: float | None, abort_entered: float 
         "dv_total_m_s": dv_total,
         "dv_trans_m_s": dv_trans,
         "dv_att_m_s": dv_total - dv_trans,
-        "dv_abort_m_s": sim.burn.delta_v_spent,
+        "dv_abort_m_s": sim.burn.delta_v_delivered,  # 7e 4.2: delivered, as measured
+        "dv_abort_commanded_m_s": sim.burn.delta_v_spent,
         "burn_start_delay_s": sim.burn.start_delay,
         "burn_duration_s": sim.burn.duration,
         "burn_residual_m_s": float(np.abs(sim.burn.remaining).max()) if sim.burn.started else np.nan,  # per axis, as the termination rule
         "burn_calibrated": sim.burn.calibrated,
+        "burn_stalled": sim.burn.stalled,
         "mpc_solve_ms_max": float(frame["solve_ms"].max()),
         "mpc_slack_max": float(np.nanmax(frame["slack"].to_numpy())),
         "mpc_fallbacks": guidance_count(sim, frame, "fallback"),
