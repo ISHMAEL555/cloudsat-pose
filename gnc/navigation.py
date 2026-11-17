@@ -160,7 +160,15 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator, ru
         navigator.knowledge = attitude_knowledge.from_config(knowledge_cfg, int(scenario["seed"] if run_seed is None else run_seed), dt)
     fdir_cfg = nav.get("fdir") or {}
     if fdir_cfg.get("enabled", False):
-        navigator.fdir = fdir_nav.Settings(int(fdir_cfg["clear_after_frames"]), int(fdir_cfg["restart_after_frames"]), float(fdir_cfg["coasting_gate_nis_3_dof"]))
+        streak = fdir_cfg.get("streak_restart_frames")
+        limit = fdir_cfg.get("streak_restart_limit", [3, 300.0])
+        navigator.fdir = fdir_nav.Settings(
+            int(fdir_cfg["clear_after_frames"]), int(fdir_cfg["restart_after_frames"]), float(fdir_cfg["coasting_gate_nis_3_dof"]),
+            restart_mode=str(fdir_cfg.get("disagreement_restart", "mekf")),
+            streak_frames=None if streak is None else int(streak),
+            streak_limit=(int(limit[0]), float(limit[1])),
+            input_error_fraction=float(cw.get("input_error_fraction", 0.035)),
+        )
         navigator.flip_factor = float(fdir_cfg.get("flip_reprojection_factor", 0.0))
         navigator.degraded_enabled = bool(fdir_cfg.get("degraded_measurement", False))
         navigator.guarded_restart = bool(fdir_cfg.get("guarded_restart", False))
@@ -404,6 +412,7 @@ def assemble(nav: Navigator, truth: TruthState, dcm_hc: FloatArray, meas: measur
         truth.t, nav.cw_state.rho.copy(), nav.cw_state.v.copy(), truth.beta_AN.copy(), truth.omega_AN.copy(),
         nav.mekf_state.beta.copy(), nav.mekf_state.omega.copy(), covariance, bool(valid), float("nan"), bool(meas.valid),
         bool(disputed), bool(nav.nis_window is not None and nav.nis_window.diverged),
+        bool(nav.fdir is not None and nav.disagreement.inconsistent),
     )
 
 

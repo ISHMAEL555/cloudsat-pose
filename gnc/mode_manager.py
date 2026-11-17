@@ -143,6 +143,8 @@ def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrust
             reason = manager.fdir_abort
         elif nav.diverged:
             reason = "NIS divergence"
+        elif nav.inconsistent:
+            reason = "navigation inconsistency"
         if reason:
             enter(manager, Mode.ABORT, nav.t, events)
             manager.abort_reason = reason

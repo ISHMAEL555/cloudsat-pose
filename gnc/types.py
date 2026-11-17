@@ -52,6 +52,7 @@ class NavEstimate:
     measured: bool = True  # a measurement existed on this step (False: no PnP solution, the frame is coasted)
     disputed: bool = False  # 7d: the MEKF accepted the frame but the filters disagree, so its position was not used
     diverged: bool = False  # 7d: the MEKF's windowed NIS passed its bound (note 4.4)
+    inconsistent: bool = False  # 7e: more CW streak restarts than the limit allows (docs/gnc_7e_design.md, 3.3)
 
 
 @dataclass(frozen=True)
