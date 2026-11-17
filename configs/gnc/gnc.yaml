@@ -1,0 +1,81 @@
+# GNC parameters (docs/gnc_7a_design.md, sections 5.3 to 9).
+
+rates:
+  truth_hz: 100
+  control_hz: 10          # navigation, pointing, attitude control, allocation
+  guidance_hz: 1
+
+guidance:
+  horizon_steps: 60
+  weight_position: 1.0            # per m^2
+  weight_velocity: 400.0          # per (m/s)^2: 0.05 m/s weighs as much as 1 m
+  weight_input: 2.0e+3            # per (m/s^2)^2
+  terminal_scale: 10.0            # multiplies the state weights at the last step
+  slack_cost: 1.0e+4              # per m of constraint violation, L1
+  u_max_m_s2: 0.01
+  v_lim_m_s: 0.15
+  keep_out_margin_m: 0.5
+  relinearise_passes: 2
+  relinearise_angle_deg: 1.0
+  glideslope:
+    v_max_m_s: 0.1
+    tau_s: 200.0
+  osqp:
+    eps_abs: 1.0e-6
+    eps_rel: 1.0e-6
+    max_iter: 20000
+
+pointing:
+  roll_reference_H: [0.0, 0.0, 1.0]   # +x_A as close as possible to this H axis (orbit normal)
+
+attitude_control:
+  omega_n_rad_s: 0.1
+  zeta: 0.7
+
+allocation:
+  force_weight: 1.0
+  torque_weight: 10.0
+  fuel_penalty: 1.0e-7       # moves the wrench by under 1e-6 N, see tests/test_allocation.py
+  uniqueness_penalty: 1.0e-9
+
+modes:
+  t_start_s: 0.0
+  acquisition_pointing_deg: 1.0    # INIT -> APPROACH once the pointing error has been below this ...
+  acquisition_dwell_s: 10.0        # ... for this long (attitude acquisition gate)
+  nav_convergence_sigma_v_m_s: 1.667e-3  # 7b review D2: ... and the CW EKF's velocity sigma below 5/3 mm/s per axis (3 sigma = GNC-NAV-06)
+  hold_box_m: 0.5
+  hold_speed_m_s: 0.02
+  dwell_s: 30.0
+  vision_loss_frames: 300          # 7c review (note 12.1): no accepted frame for 30 s is vision loss; frames without a PnP solution are coasted
+  vision_reject_frames: 15         # solved frames rejected by the gate 15 in a row: abort, before the MEKF restart at 20 adopts a fault (the 7a rule); off with the 7d guarded restart (nav.yaml fdir.guarded_restart, 7d note 18)
+  calibration_quiet_s: 10.0        # thrusters off for this long before the accelerometer is zeroed
+  quiet_window_after_hold_s: 60.0  # 7b: scheduled quiet window in HOLD (scenarios with quiet_window: true) ...
+  quiet_window_s: 10.5             # ... every thruster held off this long (10 s needed + a step of margin, 7b finding)
+
+evaluation:
+  hold_steady_from_s: 120.0        # hold figures split: entry transient before this, steady state after
+  pointing_steady_from_s: 100.0    # pointing split: initial attitude error settles within 100 s (2% at 57 s)
+
+fdir:                              # 7d (docs/gnc_7d_design.md, 4.5); used where a scenario sets fdir_thrusters: true
+  thrusters:
+    window_steps: 10                 # 1 s window of the wrench residual
+    detect_sigmas: 6.0
+    sigma_force_n: 0.06              # 1 sigma of a 1 s mean force residual: accelerometer VRW 0.02 m/s/sqrt(h) and bias, x 150 kg
+    sigma_torque_nm: 0.005           # 1 sigma of a 1 s mean torque residual from the gyro's rate change (stated, generous)
+    misalignment_sigma_deg: 2.0      # note 19: the alignment budget (1 sigma per axis, the dispersion's value) in the no-fault scatter
+    abort_on_isolation: true         # note 19: abort once a thruster is isolated (valve closed); 11 thrusters cannot hold attitude and position
+abort:
+  v_post_H_m_s: [0.060, 0.025, 0.0]
+  a_abort_m_s2: 0.01
+  eps_term_m_s: 1.0e-3
+  post_burn_log_s: 120.0           # the run continues this long after the burn ends
+  assumed_eps_v_m_s: 5.0e-3        # GNC-NAV-06, used by the sizing test only
+  detection_delay_s: 2.0
+  fallback_k: 4.0
+  safety_orbits: 2
+  reorient_on_fault: true          # 7d note 20: with a thruster valved off, burn in the first attitude (pointing, rolled, away, away and rolled) that can give the burn
+  reorient_settle_deg: 5.0         # the burn waits until the attitude is this close to the chosen one ...
+  reorient_timeout_s: 120.0        # ... or this long, then burns as it can
+  sweep:
+    approach_ranges_m: [100.0, 60.0, 30.0, 20.0, 15.0, 13.5]
+    hold_speed_m_s: 0.02

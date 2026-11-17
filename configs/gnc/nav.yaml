@@ -1,0 +1,46 @@
+# Navigation filters (docs/gnc_7b_design.md, section 2). The MEKF constants are the frozen Phase 6
+# values, read from configs/final.yaml at load time (not copied); `mekf.overrides` may replace any
+# of them for a variant run, and the run's provenance records what was used.
+
+mekf:
+  constants_from: configs/final.yaml      # filter: tau_s, correlated_fraction_of_r, q_omega, q_v, initial sigmas, gate; guard
+  overrides: {}
+  propagation: euler                      # 7b review D1: the Euler-propagation MEKF is operational (constant_omega = frozen Phase 6)
+  shadow: true                            # the other model (here the frozen one) runs beside it on the same frames, own gate
+  thruster_input: true                    # the chaser's thruster and rotating-frame acceleration of r_C as a known input
+  torque_observer_s: null                 # 7d: low-pass time constant of the gyro-based torque-disturbance observer (null: commanded torque, 7b-7c)
+  euler:                                  # decision 7 constants, fixed before any run
+    inertia_scale: [1.08, 0.93, 1.05]     # model inertia = scenario inertia x these on the diagonal (assumed CAD error)
+    q_omega_rad2_s3: 6.0e-7               # 7b review: chosen on tuning seeds by gnc/tune_7b_mekf.py (NEES <= 8); was 2e-8 (NEES 17)
+
+cw_ekf:
+  q_v_m2_s3: 1.0e-9                       # velocity random walk; tuned on seeds 1000-1019 (rev 2 value 1e-8)
+  tau_s: 10.0                             # Gauss-Markov position error; tuned on seeds 1000-1019 (rev 2 value 1.3, Phase 5)
+  correlated_fraction: 0.6                # of R_H, the rest white; tuned on seeds 1000-1019 (rev 2 value 0.4)
+  gate_nis_3_dof: 11.3449                 # chi-square(3) at 99%
+  restart_after_rejections: 20            # lock-out guard: re-initialise after this many MEKF-accepted frames fail the CW gate
+  initial_sigma_v_m_s: 0.1                # the planned velocity is known to 0.01 m/s (dispersion); 10x margin
+  consider_range_bias_sigma: 0.0030       # Schmidt consider state: the range bias's stated 1 sigma, as a fraction of range
+  use_accelerometer_in_burn: true         # measured specific force replaces the commanded one while the abort burn runs
+
+startup:
+  planned_rho_from_scenario: true         # before the first PnP solution, navigation outputs the planned start point
+
+fdir:                                     # 7d disagreement flag (docs/gnc_7d_design.md, 4.1); off: the 7c lock-out guard
+  enabled: false
+  clear_after_frames: 10                  # frames accepted by both filters that clear the flag
+  restart_after_frames: 20                # flagged frames consistent with the MEKF's coasting prediction that restart the CW EKF
+  coasting_gate_nis_3_dof: 11.3449        # chi-square(3) at 99%
+  flip_reprojection_factor: 1.5           # 4.3: the prediction-seeded PnP may replace a rejected rendered frame if its reprojection RMS is within this factor
+  degraded_measurement: false             # 4.2: position-only measurement from 4-5 confident keypoints (after the qualification)
+  guarded_restart: false                  # 18: the MEKF restarts only on frames the coasting CW EKF's gate accepts (the CW EKF is kept), and measurement rejection no longer aborts
+  nis_window_frames: 50                   # 4.4: windowed mean of the MEKF NIS over this many accepted frames (18, item 3)
+  nis_bound: null                         # 4.4: set after the MEKF refit on the tuning seeds (null: no NIS trigger)
+
+attitude_knowledge:                       # 7d (docs/gnc_7d_design.md, 6); off: the chaser's attitude from the truth (7a-7c)
+  enabled: false
+  sigma_arcsec: [10.0, 10.0, 60.0]        # star tracker, stated: cross-boresight, cross-boresight, about the boresight
+  tau_s: 100.0
+  gyro_arw_deg_sqrt_h: 0.005
+  gyro_bias_deg_h: 0.01
+  gyro_bias_tau_s: 100.0

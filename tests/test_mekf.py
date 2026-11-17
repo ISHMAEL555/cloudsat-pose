@@ -311,3 +311,22 @@ def test_dropping_the_cross_terms_breaks_consistency() -> None:
     dropped = np.concatenate([simulate(seed, full_covariance(), filter_r=diagonal)[1] for seed in range(10)])
     assert full.var() == pytest.approx(12.0, rel=0.2)
     assert dropped.var() > 1.2 * full.var()
+
+
+def test_known_acceleration_moves_r_and_v_but_not_the_covariance() -> None:
+    """Phase 7b: the chaser's thruster acceleration is a known input to the translation states."""
+    covariance = np.diag([0.01, 0.01, 0.02, 0.05, 0.05, 0.3]) ** 2
+    state = mekf.initialise(random_beta(rng(3)), np.array([0.0, 0.0, 20.0]), covariance)
+    state.v = np.array([0.01, -0.02, 0.03])
+    a = np.array([1e-3, -2e-3, 5e-4])
+    with_input, without = state, state
+    for _ in range(100):
+        with_input = mekf.propagate(with_input, 0.1, 1e-6, 1e-8, a)
+        without = mekf.propagate(without, 0.1, 1e-6, 1e-8)
+    t = 10.0
+    assert with_input.r == pytest.approx(state.r + state.v * t + 0.5 * a * t**2, abs=1e-12)
+    assert with_input.v == pytest.approx(state.v + a * t, abs=1e-12)
+    assert with_input.covariance == pytest.approx(without.covariance)
+    assert without.r == pytest.approx(state.r + state.v * t, abs=1e-12)
+    step = mekf.filter_step(state, 0.1, 1e-6, 1e-8, acceleration=a)
+    assert step.state.v == pytest.approx(state.v + a * 0.1)

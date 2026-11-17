@@ -144,6 +144,21 @@ Full reports: `docs/final_results.md`, `docs/filter_eval.md`, `docs/pnp_eval.md`
   val poses at a cutoff of 0.02 lowers the val maximum to 1.95 px. Train was not re-rendered, so its 3.7 px is presumed
   to be the same effect.
 
+## Closed-loop GNC (Phase 7)
+
+Phase 7 puts the pipeline in a closed loop: a thruster-controlled chaser flies a V-bar approach to a
+13 m hold behind the tumbling target. Its parts are an MPC on the CW equations (OSQP), FDIR, and a
+Monte Carlo campaign over a measured error model. The navigation filters are also ported to C++.
+
+![Rendered closed-loop approach](results/figures/gnc_7d/approach_7510.gif)
+
+- All 24 rendered held-out runs reached the hold with no abort and no constraint violation.
+- Across 500 nominal Monte Carlo runs, the false-abort rate is 5-9% against a 5% requirement.
+  There is one keep-out entry. Both come from one CW EKF lock-out mechanism.
+- Pointing with thrusters only exceeds 2 deg in about half of the runs.
+
+Report, requirement status and proposed next steps: `docs/gnc_phase7_report.md`.
+
 ## How to run
 
 Everything runs in WSL Ubuntu from the project root, with Python 3.11. Images, weights and caches are not in the
