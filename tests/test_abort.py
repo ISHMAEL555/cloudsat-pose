@@ -122,3 +122,15 @@ def test_without_a_stall_time_the_burn_never_ends_stalled() -> None:
     for k in range(100):
         ab.record_delivery(burn, 0.1 * k, np.array([-1.5, 0.0, 0.0]), np.zeros(3), 0.1)
     assert burn.active and not burn.stalled
+
+
+def test_an_abort_late_in_hold_runs_its_burn_and_coast_past_the_hold_timer() -> None:
+    """7e note 15: the run used to stop hold_duration_s after HOLD entry even with an abort under way, which
+    cut the burn or the coast after it. An abort 290 s into a 300 s HOLD now runs its burn and is logged
+    for post_burn_log_s after the abort."""
+    configs = short_scenario({"mode": "HOLD", "after_s": 290.0}, [0.0, -13.0, 0.0], 1000.0)
+    summary = sim.run(configs, seed=0)
+    assert summary["final_mode"] == "ABORT" and summary["abort_reason"] == "scripted"
+    assert summary["burn_residual_m_s"] < ABORT["eps_term_m_s"]
+    assert summary["duration_s"] >= summary["abort_entered_s"] + ABORT["post_burn_log_s"] - 0.2  # the stop counts from abort entry
+    assert summary["duration_s"] > summary["hold_entered_s"] + 300.0 + 10.0
