@@ -435,8 +435,8 @@ def run(configs: Configs, seed: int | None = None, run_dir: Path | None = None) 
             sim.truth = dynamics.step(sim.truth, actual, sim.bodies, dt_truth)
         timed(sim, "truth", t0)
         monitor_thrusters(sim, command, omega_start, dt_control)
-        if hold_entered is not None and sim.truth.t - hold_entered >= hold_duration:
-            break
+        if hold_entered is not None and abort_entered is None and sim.truth.t - hold_entered >= hold_duration:
+            break  # 7e note 15: an abort in HOLD runs to its own end (burn + post_burn_log_s), not to the HOLD timer
         if abort_entered is not None and not sim.burn.active and sim.truth.t - abort_entered >= configs.gnc["abort"]["post_burn_log_s"]:
             break
     summary = run_summary.summarise(sim, hold_entered, abort_entered)

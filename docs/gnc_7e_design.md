@@ -408,3 +408,27 @@ Tuning seeds 11000-11499 (spin 0 / spin 2 / back-lit; in-sample), all on the cod
 `fdir.disagreement_restart: none`, `fdir.streak_restart_frames: 150`, `fdir.streak_restart_limit: [3, 300]`,
 `cw_ekf.accelerometer_input: false`, `abort.stall_end_s: 2.0` (in a scenario `gnc:` block, now merged into
 gnc.yaml like `nav:`). The two PERF-01 scenarios also set `backend: cpp`.
+
+## 15. The HOLD timer cut aborts short (found on the held-out Monte Carlo, 18 Nov)
+
+**Defect.** `gnc/sim.py` ended a run `hold_duration_s` (300 s) after HOLD entry, even after the run had left
+HOLD for ABORT. An abort late in HOLD was therefore logged only to that point.
+- 40 of the 850 held-out runs are affected: 36 scripted aborts and 4 stuck-off isolations. In 7d's
+  revision-7 campaign, 44 runs were affected.
+- In 38 of them the burn had finished and only the coast after it was cut. 13542 and 13528 stopped 12 s
+  and 37 s after the abort, before the burn started (the vehicle was turning to the rolled attitude). The
+  rendered seed 7809 is affected too (a vision-loss abort 109 s before the timer).
+- Effect on the evidence: the coast after these aborts was not observed. GNC-GUI-01 (keep-out) and
+  GNC-FDIR-05 are under-observed for them. Nothing before the cut changes.
+
+**Fix.** The HOLD timer ends a run only while no abort has been entered. An abort runs to the abort's own
+stop, `post_burn_log_s` after abort entry with the burn ended. Test:
+`tests/test_abort.py::test_an_abort_late_in_hold_runs_its_burn_and_coast_past_the_hold_timer`.
+
+**Rerun.** This is a stop-condition fix, not a GNC change: every run is identical up to its old end.
+- The held-out sets that hold affected runs (`mc_7e_abort`, `mc_7e_fault_stuck_off`) and the rendered seed
+  7809 are rerun on the same seeds from the fixed commit, into `*_r2` directories.
+- Each rerun is checked to match the first run, row for row, up to the first run's last row. The other sets
+  stand as run.
+- This reuses held-out seeds, which is allowed here because nothing was tuned: the configuration and the
+  GNC code are unchanged.

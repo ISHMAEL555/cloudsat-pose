@@ -68,7 +68,7 @@ abort:
   v_post_H_m_s: [0.060, 0.025, 0.0]
   a_abort_m_s2: 0.01
   eps_term_m_s: 1.0e-3
-  post_burn_log_s: 120.0           # the run continues this long after the burn ends
+  post_burn_log_s: 120.0           # the run is logged this long after the abort is entered, and at least until the burn ends
   assumed_eps_v_m_s: 5.0e-3        # GNC-NAV-06, used by the sizing test only
   detection_delay_s: 2.0
   fallback_k: 4.0
