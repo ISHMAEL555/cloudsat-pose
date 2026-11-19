@@ -20,6 +20,7 @@ from gnc.types import NavEstimate
 from pose.attitude import beta_to_dcm
 
 FloatArray = NDArray[np.float64]
+STALL_FRACTION = 0.1  # 7e: a step gives under this share of the asked force along it: stalled
 
 
 @dataclass
@@ -39,12 +40,16 @@ class AbortBurn:
     trigger_t: float = float("nan")
     first_force_t: float = float("nan")
     end_t: float = float("nan")
-    delta_v_spent: float = 0.0
+    delta_v_spent: float = 0.0  # commanded: the acceleration asked for, times dt
+    delta_v_delivered: float = 0.0  # 7e 4.2: |[HA] delta_v_meas| over the burn
     away: bool = False  # 7d note 20: the burn's attitude after a thruster was valved off
     roll_sign: float = 1.0
     aligned: bool = True  # the burn waits for the attitude while False
     settle_rad: float = float(np.deg2rad(5.0))
     timeout_s: float = 120.0
+    stall_end_s: float | None = None  # 7e note 4 (revision 2): end the burn after this long stalled; None: never (7d)
+    stall_time: float = 0.0
+    stalled: bool = False  # the burn ended stalled; `remaining` is what the thrusters could not give
 
     @property
     def start_delay(self) -> float:
@@ -62,7 +67,7 @@ def from_config(gnc: dict[str, Any], n: float) -> AbortBurn:
     cfg = gnc["abort"]
     return AbortBurn(
         np.asarray(cfg["v_post_H_m_s"], dtype=float), float(cfg["a_abort_m_s2"]), float(cfg["eps_term_m_s"]),
-        1.0 / gnc["rates"]["control_hz"], n,
+        1.0 / gnc["rates"]["control_hz"], n, stall_end_s=None if cfg.get("stall_end_s") is None else float(cfg["stall_end_s"]),
     )
 
 
@@ -73,7 +78,7 @@ def start(burn: AbortBurn, nav: NavEstimate, accel: sensors.Accelerometer, calib
     burn.active = burn.started = True
     burn.calibrated = calibrated
     burn.trigger_t = nav.t
-    burn.delta_v_spent = 0.0
+    burn.delta_v_spent = burn.delta_v_delivered = 0.0
     if calibrated:
         sensors.calibrate(accel)
     sensors.reset(accel)
@@ -90,6 +95,7 @@ def force(burn: AbortBurn, nav: NavEstimate, accel: sensors.Accelerometer, mass:
         return np.zeros(3)
     dcm_ha = dcm_HA(burn, nav)
     burn.remaining = burn.dv_cmd_H - dcm_ha @ accel.delta_v
+    burn.delta_v_delivered = float(np.linalg.norm(dcm_ha @ accel.delta_v))  # 7e 4.2: as the accelerometer measured it
     if np.abs(burn.remaining).max() < burn.eps_term:
         burn.active = False
         burn.end_t = nav.t
@@ -136,3 +142,20 @@ def update_alignment(burn: AbortBurn, nav: NavEstimate, beta_cmd: FloatArray) ->
     angle = float(np.arccos(np.clip(0.5 * (np.trace(relative) - 1.0), -1.0, 1.0)))
     burn.aligned = angle <= burn.settle_rad or nav.t - burn.trigger_t >= burn.timeout_s
 
+
+
+def record_delivery(burn: AbortBurn, t: float, asked_A: FloatArray, given_A: FloatArray, dt: float) -> None:
+    """End a burn whose thrusters give under STALL_FRACTION of the asked force, along it, for stall_end_s
+    (docs/gnc_7e_design.md, 4, revision 2). With a thruster valved off, the attitude control's torques also
+    push the chaser, and part of that delta-v can lie along the one force direction the eleven thrusters
+    cannot give; the burn then never met eps_term and stayed active to the end of the run (7d finding 2).
+    """
+    if burn.stall_end_s is None or not (burn.active and burn.aligned):
+        return
+    asked = float(np.linalg.norm(asked_A))
+    if asked == 0.0:
+        return
+    along = float(np.asarray(given_A, dtype=float) @ np.asarray(asked_A, dtype=float)) / asked
+    burn.stall_time = burn.stall_time + dt if along < STALL_FRACTION * asked else 0.0
+    if burn.stall_time >= burn.stall_end_s:
+        burn.active, burn.stalled, burn.end_t = False, True, t

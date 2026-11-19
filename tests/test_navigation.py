@@ -239,3 +239,26 @@ def test_degraded_frames_the_cw_ekf_accepts_keep_the_estimate_usable(monkeypatch
     estimates = [e for e, _ in out]
     assert not any(e.measured for e in estimates)
     assert sum(e.valid for e in estimates) >= 0.9 * len(estimates)  # the mode manager's missing count keeps resetting
+
+
+def test_accelerometer_input_replaces_the_command_only_while_thrusters_fire() -> None:
+    """7e note 3.4 (variant A): the CW input is the measured specific force while a thruster fires, else the command."""
+
+    def cw_input(accelerometer_input: bool, force_a: np.ndarray, torque_a: np.ndarray) -> np.ndarray:
+        configs = configs_at_hold(errors=CLEAN)
+        configs.nav["cw_ekf"]["accelerometer_input"] = accelerometer_input
+        navigator = navigation.from_config(configs, navigation.load_keypoints(), np.random.default_rng(5))
+        truth = hold_truth(np.random.default_rng(6))
+        run_navigator(navigator, truth, 40)  # started, so the filters run
+        navigation.step(navigator, truth, force_a, torque_a, measured, False)
+        return navigator.replay["u_H"]
+
+    measured = np.array([0.002, -0.001, 0.0005])
+    force = np.array([0.15, 0.0, 0.0])
+    commanded = cw_input(False, force, np.zeros(3))
+    with_accel = cw_input(True, force, np.zeros(3))
+    assert np.linalg.norm(commanded) == pytest.approx(0.15 / BASE.vehicle["mass_kg"], rel=1e-9)
+    assert np.linalg.norm(with_accel) == pytest.approx(np.linalg.norm(measured), rel=1e-9)
+    torque_only = cw_input(True, np.zeros(3), np.array([0.0, 0.0, 0.01]))  # a couple fires thrusters with no net force
+    assert np.linalg.norm(torque_only) == pytest.approx(np.linalg.norm(measured), rel=1e-9)
+    assert np.all(cw_input(True, np.zeros(3), np.zeros(3)) == 0.0)  # a coast keeps the zero input, not the bias

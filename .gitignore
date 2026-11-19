@@ -16,3 +16,4 @@ results/*
 .env.*
 *.pem
 *.key
+cpp/nav/build/

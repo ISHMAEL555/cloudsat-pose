@@ -12,14 +12,16 @@ for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 
 import argparse  # noqa: E402
 import json  # noqa: E402
+from dataclasses import replace  # noqa: E402
 from multiprocessing import Pool  # noqa: E402
 from pathlib import Path
 from typing import Any
 
 import numpy as np  # noqa: E402
+import yaml  # noqa: E402
 
 from gnc import sim  # noqa: E402
-from gnc.config import CONFIG_DIR, Configs, load_configs  # noqa: E402
+from gnc.config import CONFIG_DIR, Configs, load_configs, merged  # noqa: E402
 
 KEYS = (
     "final_mode", "approach_entered_s", "hold_entered_s", "corridor_violations", "keep_out_violations", "min_distance_m",
@@ -55,6 +57,15 @@ def table(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def with_nav_override(configs: Configs, override: dict[str, Any] | None) -> Configs:
+    """Return the configs with `override` merged into nav; each run's provenance then records the merged nav."""
+    if not override:
+        return configs
+    if not isinstance(override, dict):
+        raise ValueError("--nav-override must be a YAML mapping")
+    return replace(configs, nav=merged(configs.nav or {}, override))
+
+
 def main() -> None:
     """Parse the arguments, run the seeds, write the table."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -63,8 +74,10 @@ def main() -> None:
     parser.add_argument("--first-seed", type=int, default=1, help="seed 0 stays the frozen nominal run")
     parser.add_argument("--processes", type=int, default=12)
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--nav-override", type=yaml.safe_load, default=None,
+                        help="YAML mapping merged into the scenario's nav block (7e variants), e.g. '{fdir: {disagreement_restart: none}}'")
     args = parser.parse_args()
-    configs = load_configs(args.scenario)
+    configs = with_nav_override(load_configs(args.scenario), args.nav_override)
     out = args.out or Path("results") / "gnc" / configs.scenario["name"]
     out.mkdir(parents=True, exist_ok=True)
     seeds = range(args.first_seed, args.first_seed + args.seeds)
