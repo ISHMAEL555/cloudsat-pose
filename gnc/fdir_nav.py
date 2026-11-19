@@ -29,6 +29,8 @@ FloatArray = NDArray[np.float64]
 ATTITUDE_ROWS = np.arange(3)
 POSITION_ROWS = np.arange(3, 6)
 GATE_99_3_DOF = 11.3449
+RESTART_MODES = ("mekf", "keep_velocity", "none")
+RECENT = 20  # 7e 3.3: the streak restart lands on the median of this many solved frames
 
 
 @dataclass
@@ -40,15 +42,32 @@ class Disagreement:
     accepted_by_cw: int = 0  # frames the CW EKF accepted since the flag was set
     flagged_frames: int = 0
     restarts: int = 0
+    input_error: float = 0.0  # 7e 3.2: the velocity error the thrust input could have built since the flag was set (m/s)
+    streak: int = 0  # 7e 3.3: solved frames in a row that the CW EKF did not accept
+    streak_input_error: float = 0.0  # the same over the streak (m/s)
+    recent_rho: list = field(default_factory=list)  # the last solved frames' positions in H (at most RECENT)
+    streak_restart_times: list = field(default_factory=list)
+    inconsistent: bool = False  # 7e 3.3: more streak restarts than the limit allows (abort)
 
 
 @dataclass(frozen=True)
 class Settings:
-    """Thresholds of the rule (configs/gnc/nav.yaml: fdir)."""
+    """Thresholds of the rule (configs/gnc/nav.yaml: fdir and cw_ekf). The defaults are 7d's behaviour."""
 
     clear_after: int = 10
     restart_after: int = 20
     coasting_gate: float = GATE_99_3_DOF
+    restart_mode: str = "mekf"  # 7e 3.3: 'mekf' (7d), 'keep_velocity' (V1) or 'none' (V2)
+    streak_frames: int | None = None  # 7e 3.3: V2's rejection-streak restart; None: no streak restart
+    streak_limit: tuple[int, float] = (3, 300.0)  # more than this many streak restarts within this many seconds: inconsistent
+    input_error_fraction: float = 0.035  # 7e 3.2: eps_u, the thrust input's relative error
+    input_bias: float = 0.0  # 7e 3.4: the input's residual bias while thrusters fire (m/s^2; the accelerometer's, variant A)
+
+    def __post_init__(self) -> None:
+        if self.restart_mode not in RESTART_MODES:
+            raise ValueError(f"restart_mode must be one of {RESTART_MODES}, not {self.restart_mode!r}")
+        if self.streak_frames is not None and self.streak_frames < 1:
+            raise ValueError("streak_frames must be >= 1 or None")
 
 
 def update_rows(state: GmState, y: FloatArray, fraction: float, measurement_covariance: FloatArray, rows: NDArray[np.int_]) -> GmState:
@@ -96,6 +115,7 @@ def record(flag: Disagreement, settings: Settings, mekf_accepted: bool, cw_accep
         if mekf_accepted and not cw_accepted:
             flag.active, flag.agreeing_with_mekf, flag.accepted_by_cw, flag.flagged_frames = True, 0, 0, 1
             flag.agreeing_with_mekf += int(coasting_nis <= settings.coasting_gate)
+            flag.input_error = 0.0
         return "none"
     flag.flagged_frames += 1
     if cw_accepted:
@@ -106,11 +126,56 @@ def record(flag: Disagreement, settings: Settings, mekf_accepted: bool, cw_accep
         return "none"
     if mekf_accepted and coasting_nis <= settings.coasting_gate:
         flag.agreeing_with_mekf += 1
-        if flag.agreeing_with_mekf >= settings.restart_after:
+        if settings.restart_mode != "none" and flag.agreeing_with_mekf >= settings.restart_after:  # V2: a burst coasts, no restart
             flag.active = False
             flag.restarts += 1
             return "restart_cw"
     return "none"
+
+
+def streak_step(flag: Disagreement, settings: Settings, t: float, solved_rho_h: FloatArray | None, cw_accepted: bool, input_error_dv: float) -> str:
+    """Update the rejection streak with one step; return 'none', 'restart' or 'inconsistent' (7e note 3.3).
+
+    A streak counts solved frames (a PnP solution, `solved_rho_h` its position in H) that the CW EKF did not
+    accept, in a row; a frame the CW EKF accepts ends it, and steps without a solution leave it as it is.
+    At `streak_frames` it restarts, unless the limit's count of streak restarts already happened within
+    its window, which makes navigation inconsistent. `input_error_dv` is the step's input-error growth
+    (m/s). The caller restarts on `median_recent` with `flag.streak_input_error` before calling `end_streak`.
+    """
+    count, window = settings.streak_limit
+    flag.streak_restart_times = [s for s in flag.streak_restart_times if t - s <= window]
+    flag.inconsistent = False  # a trigger, not a latch: it holds on the step the limit is hit (INIT ignores it, 7e note 13)
+    if solved_rho_h is not None:
+        flag.recent_rho = (flag.recent_rho + [np.asarray(solved_rho_h, dtype=float)])[-RECENT:]
+    if cw_accepted:
+        end_streak(flag)
+        return "none"
+    if flag.streak > 0:
+        flag.streak_input_error += input_error_dv
+    if solved_rho_h is not None:
+        flag.streak += 1
+    if settings.streak_frames is None or flag.streak < settings.streak_frames:
+        return "none"
+    if len(flag.streak_restart_times) >= count:
+        flag.inconsistent = True
+        return "inconsistent"
+    flag.streak_restart_times.append(t)
+    return "restart"
+
+
+def input_error_step(settings: Settings, u_h: FloatArray, firing: bool, dt: float) -> float:
+    """Return one step's growth of the velocity error the thrust input can build (7e note 3.2, 3.4), m/s."""
+    return (settings.input_error_fraction * float(np.linalg.norm(u_h)) + (settings.input_bias if firing else 0.0)) * dt
+
+
+def end_streak(flag: Disagreement) -> None:
+    """Reset the streak counter and its input error."""
+    flag.streak, flag.streak_input_error = 0, 0.0
+
+
+def median_recent(flag: Disagreement) -> FloatArray:
+    """Return the per-axis median of the recent solved frames' positions in H."""
+    return np.median(np.array(flag.recent_rho), axis=0)
 
 
 def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: FloatArray,
@@ -125,17 +190,21 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
     gnc.navigation.Navigator (imported at call time: navigation imports this module).
     """
     from filter import mekf_gm  # noqa: PLC0415
-    from gnc import cw_ekf  # noqa: PLC0415
+    from gnc import cpp_nav, cw_ekf  # noqa: PLC0415
     from gnc.navigation import count, variant  # noqa: PLC0415
+
+    cpp = nav.backend == "cpp"  # 7e note 5: the filter maths in C++; the gates, the flag and the restarts stay here
 
     q_omega, euler = variant(nav, nav.operational_euler, truth)
     if euler is None:
-        predicted = mekf_gm.propagate(nav.mekf_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now, a_c)
+        predicted = cpp_nav.gm_propagate(nav.mekf_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now, a_c) if cpp \
+            else mekf_gm.propagate(nav.mekf_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now, a_c)
     else:
-        predicted = mekf_gm.propagate_euler(nav.mekf_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now, *euler, a_c)
+        predicted = cpp_nav.gm_propagate(nav.mekf_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now, a_c, euler) if cpp \
+            else mekf_gm.propagate_euler(nav.mekf_state, nav.dt, q_omega, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now, *euler, a_c)
     if nav.shadow_state is not None:
         q_shadow, euler_shadow = variant(nav, not nav.operational_euler, truth)
-        nav.shadow_state = mekf_gm.filter_step(nav.shadow_state, nav.dt, q_shadow, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
+        nav.shadow_state = (cpp_nav.gm_filter_step if cpp else mekf_gm.filter_step)(nav.shadow_state, nav.dt, q_shadow, nav.q_v_mekf, nav.tau_mekf, nav.fraction_mekf, r_now,
                                                meas.beta_BC, meas.r_C, nav.gate_mekf, acceleration=a_c, euler=euler_shadow)[0]
     accepted, nis_mekf, coasting_nis, y = False, float("nan"), float("nan"), None
     if meas.valid:
@@ -163,7 +232,7 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
             z, r_h = -dcm_hc @ degraded[0], dcm_hc @ degraded[1] @ dcm_hc.T
             count(nav, "degraded_frames")
     b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
-    cw_result = cw_ekf.filter_step(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, z, nav.gate_cw, b)
+    cw_result = (cpp_nav.cw_filter_step if cpp else cw_ekf.filter_step)(nav.cw_state, nav.n, nav.dt, u_h, nav.q_v_cw, nav.tau_cw, nav.fraction_cw, r_h, z, nav.gate_cw, b)
     nav.cw_state, nis_cw, cw_accepted = cw_result.state, cw_result.nis, cw_result.accepted
     nav.replay = {"z_H": z if z is not None else np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": b, "degraded": degraded is not None,
                   "mekf_in": np.r_[r_now[np.triu_indices(6)], a_c, euler[2] if euler is not None else nav.dcm_CA @ truth.omega_AN]}
@@ -174,16 +243,65 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
     nav.mekf_state = predicted
     if z is not None and accepted and not cw_accepted:
         count(nav, "cw_only_rejections")
+    flag, settings = nav.disagreement, nav.fdir
+    error_dv = input_error_step(settings, u_h, nav.firing, nav.dt)
+    if flag.active:
+        flag.input_error += error_dv
     if action == "restart_cw":
         restart_rho = -dcm_hc @ nav.mekf_state.r
-        nav.cw_state = cw_ekf.initialise(restart_rho, nav.cw_state.v.copy(), r_h, nav.fraction_cw, nav.sigma_v0_cw, nav.sigma_bias, b)
+        if settings.restart_mode == "keep_velocity":  # 7e V1: the position moves, the velocity stays (note 3.2)
+            nav.cw_state = cw_ekf.restart_position(nav.cw_state, restart_rho, r_h, nav.fraction_cw, flag.input_error, nav.sigma_bias, b)
+        else:
+            nav.cw_state = cw_ekf.initialise(restart_rho, nav.cw_state.v.copy(), r_h, nav.fraction_cw, nav.sigma_v0_cw, nav.sigma_bias, b)
         nav.replay["restart_rho_H"] = restart_rho
         count(nav, "cw_restarts")
-    if nav.disagreement.active:
+        end_streak(flag)
+    streak_restart = False
+    if settings.streak_frames is not None:
+        solved = -dcm_hc @ meas.r_C if meas.valid else None
+        verdict = streak_step(flag, settings, truth.t, solved, cw_accepted, error_dv)
+        if verdict == "restart":  # 7e V2: position-only on the recent frames' median (note 3.3)
+            restart_rho = median_recent(flag)
+            nav.cw_state = cw_ekf.restart_position(nav.cw_state, restart_rho, r_h, nav.fraction_cw, flag.streak_input_error, nav.sigma_bias, b)
+            nav.replay["restart_rho_H"] = restart_rho
+            count(nav, "streak_restarts")
+            end_streak(flag)
+            streak_restart = True
+        elif verdict == "inconsistent":
+            count(nav, "inconsistent")
+    if flag.active:
         count(nav, "disputed_frames" if accepted and not cw_accepted else "flagged_frames")
-    disputed = bool(accepted and nav.disagreement.active and not cw_accepted)
-    usable = bool(accepted or (z is not None and cw_accepted))  # while flagged the CW EKF's acceptance counts
+    disputed = bool(accepted and flag.active and not cw_accepted)
+    usable = bool(accepted or (z is not None and cw_accepted) or streak_restart)  # while flagged the CW EKF's acceptance counts
     return accepted, cw_accepted, nis_mekf, nis_cw, disputed, usable
+
+
+def search_step(nav: Any, t: float, meas: Any, dcm_hc: FloatArray, u_h: FloatArray) -> None:
+    """V2's streak rule while the MEKF searches (7e note 13): a solved frame counts if it fails the CW EKF's
+    gate (the CW EKF only coasts here, so its gate is applied as the guarded restart applies it); one that
+    passes ends the streak. At N the CW EKF restarts position-only on the recent frames' median, so the
+    guarded MEKF restart (7d note 18) can find frames its gate accepts. `nav` is a gnc.navigation.Navigator."""
+    settings, flag = nav.fdir, nav.disagreement
+    if settings is None or settings.streak_frames is None or nav.cw_state is None:
+        return
+    from gnc import cw_ekf  # noqa: PLC0415
+    from gnc.navigation import count  # noqa: PLC0415
+
+    solved = -dcm_hc @ meas.r_C if meas.valid else None
+    r_h = dcm_hc @ nav.last_r[3:, 3:] @ dcm_hc.T
+    b = cw_ekf.bias_column(dcm_hc, float(np.linalg.norm(nav.cw_state.rho)))
+    gate_passed = False
+    if solved is not None:  # the CW EKF takes no frame in the search; a frame its gate would accept ends the streak
+        gate_passed, _ = restart_agrees(nav.cw_state, solved, dcm_hc @ meas.covariance[3:, 3:] @ dcm_hc.T, nav.fraction_cw, b, nav.gate_cw)
+    verdict = streak_step(flag, settings, t, solved, gate_passed, input_error_step(settings, u_h, nav.firing, nav.dt))
+    if verdict == "restart":
+        rho = median_recent(flag)
+        nav.cw_state = cw_ekf.restart_position(nav.cw_state, rho, r_h, nav.fraction_cw, flag.streak_input_error, nav.sigma_bias, b)
+        nav.replay["restart_rho_H"] = rho
+        count(nav, "streak_restarts")
+        end_streak(flag)
+    elif verdict == "inconsistent":
+        count(nav, "inconsistent")
 
 
 def restart_agrees(cw_state: Any, rho_h: FloatArray, r_h: FloatArray, fraction: float, bias_col: FloatArray, gate: float) -> tuple[bool, float]:

@@ -121,3 +121,19 @@ def test_consider_bias_is_never_estimated_and_keeps_the_filter_consistent() -> N
     bounds = chi2.ppf([0.005, 0.995], runs * 6) / runs
     assert bounds[0] <= np.mean(nees[True]) <= bounds[1]
     assert np.mean(nees[False]) > 2.0 * bounds[1]
+
+
+def test_position_restart_keeps_the_velocity_and_adds_only_the_input_error() -> None:
+    """7e note 3.2: a restart moves the position, keeps v, and grows P_vv by sigma_in^2 only."""
+    r_h = np.diag([0.02, 0.02, 0.2]) ** 2
+    state = cw_ekf.initialise(np.array([0.0, -13.0, 0.0]), np.array([0.001, -0.002, 0.0]), r_h, 0.6, 0.002)
+    state.covariance[cw_ekf.VEL, cw_ekf.VEL] = np.diag([1e-6, 2e-6, 3e-6])
+    rho = np.array([0.1, -12.4, 0.05])
+    restarted = cw_ekf.restart_position(state, rho, r_h, 0.6, sigma_in=0.003)
+    assert restarted.rho == pytest.approx(rho)
+    assert restarted.v == pytest.approx(state.v)
+    assert restarted.covariance[cw_ekf.VEL, cw_ekf.VEL] == pytest.approx(np.diag([1e-6, 2e-6, 3e-6]) + 0.003**2 * np.eye(3))
+    assert np.all(restarted.covariance[cw_ekf.RHO, cw_ekf.VEL] == 0.0)
+    fresh = cw_ekf.initialise(rho, state.v, r_h, 0.6, 0.0)
+    assert restarted.covariance[cw_ekf.RHO, cw_ekf.RHO] == pytest.approx(fresh.covariance[cw_ekf.RHO, cw_ekf.RHO])
+    assert np.all(np.linalg.eigvalsh(restarted.covariance) >= -1e-15)

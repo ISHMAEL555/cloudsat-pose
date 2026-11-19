@@ -11,3 +11,6 @@ add_compile_options(-Wall -Wextra -ffp-contract=off)
 add_library(nav STATIC filters.cpp)
 add_executable(nav_replay main.cpp)
 target_link_libraries(nav_replay nav)
+# The closed loop's C interface (Phase 7e, docs/gnc_7e_design.md section 5), loaded by gnc/cpp_nav.py.
+add_library(nav_c SHARED filters.cpp capi.cpp)
+set_target_properties(nav_c PROPERTIES POSITION_INDEPENDENT_CODE ON)

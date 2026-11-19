@@ -117,6 +117,24 @@ def initialise(
     return CwState(x, covariance)
 
 
+def restart_position(
+    state: CwState,
+    rho: FloatArray,
+    r_h: FloatArray,
+    fraction: float,
+    sigma_in: float,
+    sigma_bias: float = 0.0,
+    bias_col: FloatArray | None = None,
+) -> CwState:
+    """Restart the position only (docs/gnc_7e_design.md, 3.2): the velocity estimate is kept, with its own
+    covariance block plus sigma_in^2 on each axis, the velocity error the thrust input could have built
+    since the flag was set. Position, c and k start as in `initialise`; the velocity's cross terms are zero.
+    """
+    restarted = initialise(rho, state.v, r_h, fraction, 0.0, sigma_bias, bias_col)
+    restarted.covariance[VEL, VEL] = state.covariance[VEL, VEL] + sigma_in**2 * np.eye(3)
+    return restarted
+
+
 def propagate(state: CwState, n: float, dt: float, u_h: FloatArray, q_v: float, tau: float, fraction: float, r_h: FloatArray) -> CwState:
     """Advance by dt with the known acceleration u_H held constant over the step."""
     f = transition_matrix(n, dt, tau)
