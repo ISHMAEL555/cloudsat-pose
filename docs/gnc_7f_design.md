@@ -154,5 +154,5 @@ earlier campaign before use.
 | # | Question | Decision | Reason |
 |---|---|---|---|
 | 1 | Are the NIS aborts detections? | **No: false alarms**, all 17 | Section 2.2: no filter diverged; the trigger is the position rows of frames the MEKF did not use for position |
-| 2 | Is a revision 9 campaign worth it? | **Yes**, if the owner agrees to the cost (about 13 h of PC time) | One condition, no tuned parameter, and a predicted effect on the largest remaining false-abort class |
+| 2 | Is a revision 9 campaign worth it? | **Yes, but deferred by the owner** (2026-11-19, budget). Phase 7 closes on the 7e results; the NIS aborts stay a known limit with this fix proposed | One condition, no tuned parameter, and a predicted effect on the largest remaining false-abort class |
 | 3 | Refit the bound? | **No** | Section 3: the refit rule removes the margin by construction |
