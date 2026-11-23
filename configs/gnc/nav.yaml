@@ -43,6 +43,7 @@ fdir:                                     # 7d disagreement flag (docs/gnc_7d_de
   guarded_restart: false                  # 18: the MEKF restarts only on frames the coasting CW EKF's gate accepts (the CW EKF is kept), and measurement rejection no longer aborts
   nis_window_frames: 50                   # 4.4: windowed mean of the MEKF NIS over this many accepted frames (18, item 3)
   nis_bound: null                         # 4.4: set after the MEKF refit on the tuning seeds (null: no NIS trigger)
+  nis_window_input: accepted              # 7f GNC-FDIR-06: accepted (7d, 7e) or full_update (frames whose six rows updated the MEKF)
 
 attitude_knowledge:                       # 7d (docs/gnc_7d_design.md, 6); off: the chaser's attitude from the truth (7a-7c)
   enabled: false

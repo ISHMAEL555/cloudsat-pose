@@ -1,11 +1,11 @@
 # Phase 7f design note: the NIS-divergence aborts
 
-Revision 1, 2026-11-19. Branch `phase7f-nis-diagnosis`, from `main` at 4eb1342 (7e merged, tag
+Revision 2, 2026-11-23 (revision 1, 2026-11-19: the diagnosis). Branch `phase7f-nis-diagnosis`, from `main` at 4eb1342 (7e merged, tag
 `phase7e-reviewed`). The owner asked for the diagnosis proposed by the end-of-7e review
 (`docs/gnc_7e_results.md`, "Proposed next", item 2). The owner delegates the reviews to Claude.
 
-This note is the diagnosis and a proposal. No flight code is changed on this branch; the only code is
-`gnc/nis_diagnosis_7f.py` and its test.
+Revision 1 was the diagnosis and a proposal, with no flight code changed. On 2026-11-23 the owner resumed the
+work: revision 2 implements the proposal (section 3) and runs it (section 6).
 
 ## 1. The question
 
@@ -88,7 +88,7 @@ Before the flag went up, the same runs had attitude and position parts of 0.7-1.
   leaves no margin. Every one of the 17 triggers is between 13.70 and 13.94.
 - 7d note 18 also records that the window has no demonstrated detection beyond its unit test.
 
-## 3. Proposal (revision 9, not done)
+## 3. Proposal (revision 9)
 
 **The window takes the NIS of frames that updated the MEKF with all six rows.** That is, accepted and
 `position_update_allowed`. A frame used for attitude only does not enter it. This is 7d note 4.4's
@@ -135,10 +135,11 @@ GNC-FDIR-01 (NIS part, timing) and GNC-FDIR-03 apply unchanged.
 |---|---|---|---|
 | regression (read) | the 17 NIS-abort runs, plus 50 runs row-for-row | 3.2 | about 15 min |
 | held-out Monte Carlo | 14000-14849, the 7e layout | every Monte Carlo row | about 2.3 h |
-| held-out rendered | 8000-8019 (10 per spin), 8100-8103 back-lit | every rendered row | about 10.5 h |
+| held-out rendered | 8200-8219 (10 per spin), 8300-8303 back-lit | every rendered row | about 10.5 h |
 
-There is no tuning campaign: no parameter is chosen. The rendered seeds would need checking against every
-earlier campaign before use.
+There is no tuning campaign: no parameter is chosen. Revision 1 proposed rendered seeds 8000-8019 and
+8100-8103; 8000 is the base of the 7d view-sweep streams (7d note, section 3), so revision 2 moves them to
+8200-8219 and 8300-8303. No run directory, config or note uses those or 14000-14849.
 
 ## 4. Known limits
 
@@ -154,5 +155,15 @@ earlier campaign before use.
 | # | Question | Decision | Reason |
 |---|---|---|---|
 | 1 | Are the NIS aborts detections? | **No: false alarms**, all 17 | Section 2.2: no filter diverged; the trigger is the position rows of frames the MEKF did not use for position |
-| 2 | Is a revision 9 campaign worth it? | **Yes, but deferred by the owner** (2026-11-19, budget). Phase 7 closes on the 7e results; the NIS aborts stay a known limit with this fix proposed | One condition, no tuned parameter, and a predicted effect on the largest remaining false-abort class |
+| 2 | Is a revision 9 campaign worth it? | **Yes.** Deferred by the owner on 2026-11-19 (budget), resumed on 2026-11-23 | One condition, no tuned parameter, and a predicted effect on the largest remaining false-abort class |
 | 3 | Refit the bound? | **No** | Section 3: the refit rule removes the margin by construction |
+
+## 6. Revision 2: implementation and runs
+
+- `fdir_nav.nis_window_value` (GNC-FDIR-06): 'accepted' is the 7d/7e rule; 'full_update' takes a frame only
+  if `filters_with_fdir` updated the MEKF with all six rows (`nav.full_update`). Unknown settings are refused
+  when the config loads. Tests: `tests/test_fdir_nav.py`.
+- `gnc/make_7f_scenarios.py` writes `scenario_7f_*.yaml`: the 7e scenarios plus `nis_window_input: full_update`.
+- `gnc/regress_7f.py`: the section 3.2 regression, from each run's saved configs.
+
+Results: pending.
