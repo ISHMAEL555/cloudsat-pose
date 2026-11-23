@@ -237,8 +237,10 @@ def filters_with_fdir(nav: Any, truth: Any, meas: Any, dcm_hc: FloatArray, u_h: 
     nav.replay = {"z_H": z if z is not None else np.full(3, np.nan), "r_H": r_h, "u_H": u_h, "b_H": b, "degraded": degraded is not None,
                   "mekf_in": np.r_[r_now[np.triu_indices(6)], a_c, euler[2] if euler is not None else nav.dcm_CA @ truth.omega_AN]}
     action = record(nav.disagreement, nav.fdir, accepted, cw_accepted, coasting_nis) if z is not None else "none"
+    nav.full_update = False
     if accepted:
         rows = np.arange(6) if position_update_allowed(nav.disagreement, cw_accepted) else ATTITUDE_ROWS
+        nav.full_update = len(rows) == 6  # 7f GNC-FDIR-06: the NIS window may take only these frames
         predicted = update_rows(predicted, y, nav.fraction_mekf, r_now, rows) if len(rows) < 6 else mekf_gm.update(predicted, y, nav.fraction_mekf, r_now)
     nav.mekf_state = predicted
     if z is not None and accepted and not cw_accepted:
@@ -362,6 +364,19 @@ class NisWindow:
     nis: list[float] = field(default_factory=list)
     snapshots: list[Any] = field(default_factory=list)  # (CwState, u_H) per step, oldest first
     diverged: bool = False
+
+
+NIS_WINDOW_INPUTS = ("accepted", "full_update")
+
+
+def nis_window_value(mode: str, nis: float, accepted: bool, full_update: bool) -> float:
+    """Return the MEKF NIS the window records for one step, NaN for a step it skips. 'accepted' (7d note 18
+    item 3) takes every accepted frame; 'full_update' (7f GNC-FDIR-06) only frames whose six rows updated
+    the MEKF, so a frame used for attitude only cannot trigger it."""
+    if mode not in NIS_WINDOW_INPUTS:
+        raise ValueError(f"fdir.nis_window_input must be one of {NIS_WINDOW_INPUTS}, not {mode!r}")
+    used = accepted if mode == "accepted" else (accepted and full_update)
+    return float(nis) if used else float("nan")
 
 
 def nis_window_step(window: NisWindow, nis: float, cw_state: Any, u_h: FloatArray) -> bool:

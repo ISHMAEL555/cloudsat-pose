@@ -76,6 +76,8 @@ class Navigator:
     degraded_enabled: bool = False  # 7d note 4.2: position-only measurement from 4-5 keypoints to the CW EKF
     guarded_restart: bool = False  # 7d note 18: the MEKF restarts only on frames the CW EKF's gate accepts; the CW EKF keeps coasting
     nis_window: fdir_nav.NisWindow | None = None  # 7d note 4.4 (nav.yaml fdir.nis_bound set); None: no NIS trigger
+    nis_window_input: str = "accepted"  # 7f GNC-FDIR-06: 'accepted' (7d, 7e) or 'full_update' (revision 9)
+    full_update: bool = False  # set by fdir_nav.filters_with_fdir: this step's frame updated the MEKF with all six rows
     torque_observer_s: float | None = None  # 7d: time constant of the torque-disturbance observer; None: commanded torque (7b, 7c)
     torque_disturbance: FloatArray = field(default_factory=lambda: np.zeros(3))
     omega_an_prev: FloatArray | None = None
@@ -182,6 +184,8 @@ def from_config(configs: Any, points_b: FloatArray, rng: np.random.Generator, ru
         navigator.guarded_restart = bool(fdir_cfg.get("guarded_restart", False))
         if fdir_cfg.get("nis_bound") is not None:
             navigator.nis_window = fdir_nav.NisWindow(int(fdir_cfg["nis_window_frames"]), float(fdir_cfg["nis_bound"]))
+            navigator.nis_window_input = str(fdir_cfg.get("nis_window_input", "accepted"))
+            fdir_nav.nis_window_value(navigator.nis_window_input, 0.0, False, False)  # rejects an unknown setting at load
     return navigator
 
 
@@ -350,7 +354,8 @@ def step(nav: Navigator, truth: TruthState, force_A: FloatArray, torque_A: Float
         if nav.fdir is not None:
             measured = bool(meas.valid)
             accepted, cw_accepted, nis_mekf, nis_cw, disputed, usable = fdir_nav.filters_with_fdir(nav, known, meas, dcm_hc, u_h, a_c, r_now)
-            if nav.nis_window is not None and fdir_nav.nis_window_step(nav.nis_window, nis_mekf if accepted else float("nan"), nav.cw_state, u_h):  # note 18 item 3: accepted frames only
+            window_nis = fdir_nav.nis_window_value(nav.nis_window_input, nis_mekf, accepted, nav.full_update)  # note 18 item 3; 7f FDIR-06
+            if nav.nis_window is not None and fdir_nav.nis_window_step(nav.nis_window, window_nis, nav.cw_state, u_h):
                 count(nav, "nis_divergence")
         else:
             q_omega, euler = variant(nav, nav.operational_euler, known)
