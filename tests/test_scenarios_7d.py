@@ -1,10 +1,16 @@
 """The 7d scenarios carry the tuned settings (docs/gnc_7d_design.md, sections 5 and 18)."""
 
 import numpy as np
+from pathlib import Path
+
 import pytest
 
 from gnc import config, measurement_model, sim, view_field
 from gnc.config import CONFIG_DIR
+
+REPO = Path(__file__).resolve().parent.parent
+FIELD = REPO / "results" / "gnc" / "view_sweep" / "field.npz"  # 5.8 MB, not in git: the v2.0 release asset or gnc/view_sweep.py
+needs_field = pytest.mark.skipif(not FIELD.exists(), reason="needs the view field (results/gnc/view_sweep/field.npz), not in git")
 
 RENDERED = ("scenario_7d_spin0", "scenario_7d_spin2", "scenario_7d_backlit")
 MONTE_CARLO = ("scenario_7d_mc_spin0", "scenario_7d_mc_spin2", "scenario_7d_mc_backlit",
@@ -20,6 +26,7 @@ def test_the_7d_scenarios_use_the_refit_and_the_guarded_restart(name: str) -> No
     assert configs.nav["attitude_knowledge"]["enabled"]
 
 
+@needs_field
 @pytest.mark.parametrize("name", MONTE_CARLO)
 def test_the_monte_carlo_scenarios_build_with_the_field_and_without_the_rejection_abort(name: str) -> None:
     """The synthetic 7d runs build with the view-field generator, the refitted MEKF and no rejection abort."""
@@ -29,6 +36,7 @@ def test_the_monte_carlo_scenarios_build_with_the_field_and_without_the_rejectio
     assert s.modes.vision_reject_frames is None
 
 
+@needs_field
 def test_the_field_generator_injects_the_long_fault_only() -> None:
     """In field runs the scenario's long fault replaces solved frames; the 7b model's random bursts do not."""
     s = sim.build(config.load_configs(CONFIG_DIR / "scenario_7d_mc_fault_long.yaml"), 10000)
@@ -50,6 +58,8 @@ def test_the_field_generator_injects_the_long_fault_only() -> None:
 def test_the_thruster_monitor_carries_the_misalignment_and_aborts_on_isolation(name: str) -> None:
     """Revision 6 (note 19): the monitor's no-fault scatter includes the 2 deg alignment budget, and an
     isolated thruster fault aborts."""
+    if "_mc_" in name and not FIELD.exists():
+        pytest.skip("needs the view field (results/gnc/view_sweep/field.npz), not in git")
     s = sim.build(config.load_configs(CONFIG_DIR / f"{name}.yaml"), 10000)
     assert s.thruster_monitor is not None and s.thruster_monitor.misalignment_var is not None
     assert s.thruster_monitor.misalignment_var.shape == (12, 6)
@@ -59,6 +69,8 @@ def test_the_thruster_monitor_carries_the_misalignment_and_aborts_on_isolation(n
 @pytest.mark.parametrize("name", RENDERED + MONTE_CARLO)
 def test_the_7d_scenarios_carry_the_tuned_nis_bound(name: str) -> None:
     """Note 19: the 4.4 rule on the tuning runs gives 13.7 (results/gnc/nis_bound_7d.json); the window is built."""
+    if "_mc_" in name and not FIELD.exists():
+        pytest.skip("needs the view field (results/gnc/view_sweep/field.npz), not in git")
     configs = config.load_configs(CONFIG_DIR / f"{name}.yaml")
     assert configs.nav["fdir"]["nis_bound"] == pytest.approx(13.7)
     s = sim.build(configs, 10000)
