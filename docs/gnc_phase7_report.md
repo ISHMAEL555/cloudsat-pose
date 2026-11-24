@@ -10,8 +10,8 @@ accelerometer flies a V-bar approach from 100 m to a 13 m hold point behind a tu
 
 Every number below comes from simulation with synthetic images. The architecture is in
 `docs/gnc_architecture.md`. Each sub-phase has a design note, written and reviewed before its code,
-and a results file with an end-of-sub-phase review. The owner delegated the reviews of 7b-7d to
-Claude.
+and a results file with an end-of-sub-phase review. The owner delegated the reviews of 7b-7f to
+Claude. Updated 2026-11-24, after 7f.
 
 ![approach](../results/figures/gnc_7d/approach_7510.gif)
 
@@ -19,7 +19,7 @@ Claude.
 and filter (cyan) keypoints. Right: the chaser's track in the Hill frame, inside the 10 deg corridor,
 outside the 7 m keep-out sphere, ending at the hold point (star).*
 
-## The four sub-phases
+## The sub-phases
 
 | Sub-phase | What it added | How it was verified | Headline | Tag |
 |---|---|---|---|---|
@@ -27,38 +27,47 @@ outside the 7 m keep-out sphere, ending at the hold point (star).*
 | 7b filters in the loop | MEKF (Euler propagation, shadow Phase 6 filter), CW EKF, synthetic PnP error model, pulse accumulator | tuning seeds, then 390 held-out runs at a tag; three defects fixed and checked on fresh seeds | NAV-01, GUI-02, GUI-03, NAV-05 pass; NAV-03 misses by 3% at 2 deg/s; back-lit false aborts | `phase7b-reviewed` |
 | 7c vision in the loop | Blender rendering, frozen YOLO and PnP in the loop, Sun geometry, back-lit handling | 24 rendered held-out runs with synthetic twins | 21 of 24 reach HOLD; no constraint violation; the synthetic error model was optimistic about dropouts, bursts and slow bias | `phase7c-reviewed` |
 | 7d FDIR, Monte Carlo, C++ | the view field (measured error model), degraded position-only update, disagreement flag, guarded restart, NIS trigger, thruster isolation with valve-off and a feasibility-checked abort attitude, attitude-knowledge error, C++ filters | 850-run Monte Carlo per revision (two held-out campaigns) and 24 rendered held-out runs | rendered 24 of 24 reach HOLD with no abort; Monte Carlo false aborts 5-9% against 5%; one keep-out entry in 500 nominal runs | `phase7d-reviewed` |
+| 7e revision 8 | the CW EKF keeps its estimate through a disagreement and restarts on a 150-frame rejection streak (V2-150); an abort stall rule; the C++ filters called from the loop | tuning on read seeds, then 850 held-out Monte Carlo runs and 24 rendered runs | FDIR-03 passes (1 / 1 / 1 false aborts); no keep-out entry in 850 runs; PERF-01 passes (worst frame 91.2 ms) | `phase7e-reviewed` |
+| 7f revision 9 | the NIS-divergence window takes only frames that updated the MEKF with all six rows (GNC-FDIR-06) | diagnosis on 1400 read runs, a regression on 67 of them, then 850 held-out Monte Carlo runs and 24 rendered runs | no NIS abort left; FDIR-03 0 / 0 / 1; no keep-out entry in 874 runs; rendered 23 of 24 reach HOLD, all 23 within GUI-02 | `phase7f-reviewed` |
 
 ## Requirement status at the end of Phase 7
 
-The last verdict for each requirement, from the latest campaign that measured it.
+The last verdict for each requirement, from the latest campaign that measured it. 7f re-measured every
+row its sets give; its window changes a run only when it fires (3 of the 850 held-out runs under the 7e
+rule), so the rows taken from 7e still hold. Monte Carlo figures are the nominal sets (spin 0 / spin 2 /
+back-lit, 200 / 200 / 100 runs); rendered figures are 24 held-out runs.
 
 | ID | Requirement | Status | Where measured |
 |---|---|---|---|
-| GNC-NAV-01 | position <= 2% of range at hold | **pass** (rendered boresight 0.57-1.77%, Monte Carlo 0.79-0.98%) | 7d |
-| GNC-NAV-02 | attitude <= 3 deg | **fails by 2-15%** (2.46-3.44 deg) | 7d |
-| GNC-NAV-03 | spin rate <= 0.1 deg/s | passes at spin 0 (0.025); **fails at 2 deg/s** (0.16-0.25 rendered) | 7d |
-| GNC-NAV-04 | NEES/NIS consistency | pose filter consistent on rendered data; **CW EKF overconfident at spin 0** | 7d |
-| GNC-NAV-05 | >= 99% of gross frames kept out | **fails** (rendered 2.5-9%, Monte Carlo 70-90%) | 7d |
-| GNC-NAV-06 | velocity <= 5 mm/s, 99.7% | run medians 1-3 mm/s; **fails in 25% of runs** | 7d |
-| GNC-GUI-01 | no corridor or keep-out violation | **fails**: 1 keep-out entry in 500 nominal Monte Carlo runs, 0 of 24 rendered | 7d |
-| GNC-GUI-02 | hold <= 0.5 m, <= 2 cm/s | **fails in 4% of runs** | 7d |
-| GNC-GUI-03 | delta-v budget | rendered pass (<= 0.64 m/s total); attitude line over in 2% of Monte Carlo runs | 7d |
-| GNC-GUI-04 | 11 keypoints in the image at the hold | **pass** | 7d |
-| GNC-CTL-01 | pointing <= 2 deg | **fails** once thruster misalignment (2 deg) is modelled: half of the runs, up to 6.7 deg | 7d |
+| GNC-NAV-01 | position <= 2% of range at hold | **pass** (boresight: Monte Carlo 0.78-1.00%, rendered 0.47-1.15%) | 7f |
+| GNC-NAV-02 | attitude <= 3 deg | **fails by 1-2%** in the Monte Carlo (pooled 3.03-3.07 deg, run medians 2.6-2.9); rendered 2.35-4.53 deg (spin 0 raised by 2 of 10 runs) | 7f |
+| GNC-NAV-03 | spin rate <= 0.1 deg/s | passes on rendered spin 0 (0.043); **fails** otherwise: run medians 0.13-0.18 deg/s; one run per set reaches 4.5-7.1 deg/s after MEKF restarts | 7f |
+| GNC-NAV-04 | NEES/NIS consistency | pose filter consistent in the Monte Carlo; **fails at spin 0 on rendered data** (pose and CW) | 7e |
+| GNC-NAV-05 | >= 99% of gross frames kept out | **fails** (Monte Carlo 69-86%, rendered 8-32%) | 7f |
+| GNC-NAV-06 | velocity <= 5 mm/s, 99.7% | **fails per run, by millimetres**: 47 of 499 Monte Carlo runs over (worst 7.7 mm/s), 2 of 23 rendered | 7f |
+| GNC-NAV-07 | a CW restart adds <= 5 mm/s in 99% of restarts | **fails narrowly** (99th percentile 6.8 mm/s) | 7e |
+| GNC-GUI-01 | no corridor or keep-out violation | keep-out **passes** (0 of 874, closest 8.99 m against 7 m); corridor **fails** in 5 stuck-off runs | 7f |
+| GNC-GUI-02 | hold <= 0.5 m, <= 2 cm/s | **fails in 0.4% of runs** (2 of 499); rendered 0 of 23 | 7f |
+| GNC-GUI-03 | delta-v budget | rendered pass (<= 0.43 m/s total); attitude line over in 1 of 499 Monte Carlo runs | 7f |
+| GNC-GUI-04 | 11 keypoints in the image at the hold | **pass** | 7e |
+| GNC-CTL-01 | pointing <= 2 deg | **fails** (thrusters only, 2 deg misalignment): 236 of 499 runs, up to 6.6 deg; rendered 11 of 23 | 7f |
 | GNC-CTL-02 | allocation exact and minimum-fuel | **pass** | 7a |
-| GNC-FDIR-01 | abort burn <= 2 s after the trigger | **pass** | 7d |
-| GNC-FDIR-02 | abort envelope with navigation in the loop | **pass** (200 scripted aborts, closest 11.94 m) | 7d |
-| GNC-FDIR-03 | false aborts <= 5% (95% bound) | **fails**: 5.2 / 8.9 / 7.6% | 7d |
-| GNC-FDIR-04 | thruster isolated <= 5 s, safe end | stuck on **passes** (50 of 50 in 1.2 s); **stuck off fails in 1 of 50** | 7d |
-| GNC-PERF-01 | YOLO + PnP + navigation <= 100 ms | **fails on the worst frame** (145 ms on the CPU, Python navigation); 99th percentile 54 ms | 7d |
+| GNC-FDIR-01 | abort burn <= 2 s after the trigger | **pass** | 7e |
+| GNC-FDIR-02 | abort envelope with navigation in the loop | **pass** (200 scripted aborts, closest 11.77 m) | 7f |
+| GNC-FDIR-03 | false aborts <= 5% (95% bound) | **pass**: 0 / 0 / 1, upper bounds 1.5 / 1.5 / 4.7% | 7f |
+| GNC-FDIR-04 | thruster isolated <= 5 s, safe end | stuck on **passes** (50 of 50); **stuck off fails in 2 of 50** (the run ends in APPROACH) | 7f |
+| GNC-FDIR-05 | an abort burn after an isolation delivers to 5 mm/s | **fails as written**: 83 of 93 deliver, 10 end on the stall rule | 7f |
+| GNC-FDIR-06 | the NIS window counts only full six-row updates | **pass** (no trigger in 850 held-out runs; largest window 10.33 against 13.7) | 7f |
+| GNC-PERF-01 | YOLO + PnP + navigation <= 100 ms | **pass** with the C++ filters: worst frame 91.2 ms (CPU), 94.1 ms (GPU) | 7e |
 | GNC-PERF-02 | guidance + control <= 50 ms | **pass** (0.6 ms mean) | 7a |
-| GNC-SW-01 | C++ filters match Python to 1e-9 | **pass** (2.6e-13) | 7d |
-| GNC-SW-02 | fixed-seed regressions | **pass** | 7a-7d |
+| GNC-SW-01 | C++ filters match Python to 1e-9 | **pass** (2.6e-13) | 7e |
+| GNC-SW-02 | fixed-seed regressions | **pass** (7f: 50 read runs equal row for row) | 7a-7f |
 | GNC-SW-03 | renderer matches the training data | **pass** | 7c |
+| GNC-SW-04 | the loop runs with either backend, the same run to 1e-9 | **pass** | 7e |
 
-Nine requirements pass, and twelve fail or pass only in part. Of those twelve, three fail only
-in a small share of runs: GUI-01 in 1 of 500, FDIR-04 in 1 of 50 and GUI-03's attitude line in 2%.
-Each row's verdict is made on its own, not by an average.
+Thirteen requirements pass, and twelve fail or pass only in part. Of those twelve, four fail only in a
+small share of runs: GUI-02 in 0.4%, GUI-03's attitude line in 0.2%, FDIR-04 in 2 of 50 stuck-off runs and
+GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an average.
 
 ## What Phase 7 showed
 
@@ -77,8 +86,9 @@ Each row's verdict is made on its own, not by an average.
    - One accepted bad update gives a velocity error of about 0.1 m/s.
    - The MPC acts on it at full thrust.
    - The filter then rejects every correct frame.
-   - This one mechanism causes every remaining false abort and the one keep-out entry.
-   - The fix is a design change (revision 8 below), not a parameter.
+   - In 7d this one mechanism caused every remaining false abort and the one keep-out entry.
+   - 7e fixed it by design, not by a parameter: keep the CW estimate through a disagreement and restart
+     on a long rejection streak. FDIR-03 then passed, with no keep-out entry in 850 runs.
 4. **Thruster-only attitude control costs pointing.**
    - With 2 deg thruster misalignment and attitude knowledge error, pointing exceeds 2 deg in about
      half of the runs.
@@ -93,17 +103,27 @@ Each row's verdict is made on its own, not by an average.
    - Choosing the abort attitude by a linear program (roll about the boresight, or turn away) made
      every thruster-fault abort safe.
    - The burn can stall in APPROACH, though: the check does not include the attitude torque.
+7. **A detector tuned to its own false alarms has no margin.**
+   - The NIS-divergence bound was set as the smallest with no trigger on the tuning runs. Its window
+     also counted frames the MEKF used for attitude only, so every disagreement episode pushed it up.
+   - All 17 NIS aborts on read seeds were false alarms, 13.70-13.94 against 13.7.
+   - 7f fed the window only full updates and kept the bound: the largest window fell to 10.33 on new
+     seeds, and the NIS aborts went to none.
 
-## Open items (revision 8, proposed)
+## Open items (proposed, not done)
 
-1. An accelerometer-propagated CW EKF, with a restart on a rejection streak instead of a vision-loss
-   abort.
-2. An abort burn sized for the velocity doubt when the filter is rejecting solved frames.
-3. An abort-attitude check that includes the attitude torque. Also book the delivered abort delta-v.
-4. The C++ filters called from the loop (GNC-PERF-01's worst frame).
-5. Reaction wheels (GNC-CTL-01).
+1. **Stuck-off thruster recovery (GNC-FDIR-04, GUI-01 corridor).** 2 of 50 runs end in APPROACH and 5
+   overrun the corridor. It is the only open item that touches safety. A diagnosis on the 7e and 7f logs
+   comes first.
+2. **Measured acceleration into the CW EKF on a disagreement (GNC-NAV-06, NAV-07).** Velocity misses by
+   millimetres; the 7e note has the design (variant A, not adopted).
+3. **An abort-attitude check that includes the attitude torque (GNC-FDIR-05).** 10 of 93 burns after an
+   isolation end on the stall rule.
+4. **Spin-rate convergence after an MEKF restart (GNC-NAV-03).** One run per Monte Carlo set keeps a
+   4.5-7.1 deg/s error at the hold.
+5. **Reaction wheels (GNC-CTL-01).** The only fix for pointing. Not added, by the owner's rule.
 
-Each needs its own tuning seeds and a new held-out campaign.
+Each needs its own tuning seeds (or a diagnosis on read ones) and a new held-out campaign.
 
 ## Limits
 
@@ -117,8 +137,8 @@ Each needs its own tuning seeds and a new held-out campaign.
 
 | What | Where |
 |---|---|
-| Design notes | `docs/gnc_7a_design.md` ... `docs/gnc_7d_design.md` |
-| Results and reviews | `docs/gnc_7a_results.md` ... `docs/gnc_7d_results.md` |
+| Design notes | `docs/gnc_7a_design.md` ... `docs/gnc_7f_design.md` (7f also holds its results) |
+| Results and reviews | `docs/gnc_7a_results.md` ... `docs/gnc_7e_results.md`; 7f in its design note, sections 6-7 |
 | Figures | `results/figures/gnc_7a` ... `gnc_7d` |
 | Run one scenario | `.venv/bin/python -m gnc.run_7a --scenario configs/gnc/<scenario>.yaml --seed <n>` |
 | Requirement rows | `.venv/bin/python -m gnc.report_7d <set> ...` |
