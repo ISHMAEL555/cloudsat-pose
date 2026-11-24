@@ -1,11 +1,17 @@
 """The frozen 7e scenarios (docs/gnc_7e_design.md, sections 9 and 14): each is its 7d scenario with the 7e
 settings, and a scenario's gnc block reaches the run's GNC config."""
 
+from pathlib import Path
+
 import pytest
 import yaml
 
 from gnc import config, make_7e_scenarios, sim
 from gnc.config import CONFIG_DIR
+
+REPO = Path(__file__).resolve().parent.parent
+FIELD = REPO / "results" / "gnc" / "view_sweep" / "field.npz"  # 5.8 MB, not in git: the v2.0 release asset or gnc/view_sweep.py
+needs_field = pytest.mark.skipif(not FIELD.exists(), reason="needs the view field (results/gnc/view_sweep/field.npz), not in git")
 
 
 @pytest.mark.parametrize("source", make_7e_scenarios.SOURCES)
@@ -31,6 +37,7 @@ def test_a_scenario_gnc_block_overrides_gnc_yaml_key_by_key() -> None:
     assert {k: v for k, v in ours.gnc.items() if k != "abort"} == {k: v for k, v in base.gnc.items() if k != "abort"}
 
 
+@needs_field
 def test_the_7e_stall_setting_reaches_the_abort_burn() -> None:
     s = sim.build(config.load_configs(CONFIG_DIR / "scenario_7e_mc_spin2.yaml"), 13000)
     assert s.burn.stall_end_s == 2.0

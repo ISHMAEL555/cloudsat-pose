@@ -110,7 +110,7 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
    - 7f fed the window only full updates and kept the bound: the largest window fell to 10.33 on new
      seeds, and the NIS aborts went to none.
 
-## Open items (proposed, not done)
+## Future work (proposed, not done)
 
 1. **Stuck-off thruster recovery (GNC-FDIR-04, GUI-01 corridor).** 2 of 50 runs end in APPROACH and 5
    overrun the corridor. It is the only open item that touches safety. A diagnosis on the 7e and 7f logs
