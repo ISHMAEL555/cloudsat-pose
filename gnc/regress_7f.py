@@ -6,13 +6,19 @@ Reruns, from each run's saved configs and with `nav.fdir.nis_window_input: full_
 - the 17 NIS-abort runs of results/gnc/nis_diagnosis_7f.json (none should abort on NIS), and
 - a seeded sample of the other read runs, which should equal their logs row for row (the window never fired
   in them, and it changes nothing else). A run may be longer than its original (7e note 15); equality is
-  checked over the shorter one.
+  checked over the shorter one, without the wall-clock columns (WALL_CLOCK).
 Writes regress_7f/<set>__seed_<n>/ and regress_7f.json under $GNC_RESULTS (default results/gnc).
 """
 
-import argparse
-import json
 import os
+
+# One BLAS thread per process, as in gnc/monte_carlo.py: threaded BLAS changes the last bit of the MEKF's
+# attitude columns, and the sample comparison is row for row. Set before numpy is imported.
+for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
+import argparse  # noqa: E402
+import json  # noqa: E402
 from dataclasses import replace
 from multiprocessing import Pool
 from pathlib import Path
@@ -27,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNS = Path(os.environ.get("GNC_RESULTS", ROOT / "results" / "gnc"))  # the read runs; set it when running from a worktree
 OUT = RUNS / "regress_7f"
 FILES = ("scenario", "vehicle", "gnc", "errors", "nav", "perception")
+WALL_CLOCK = ("solve_ms",)  # the MPC solve time is measured, not simulated: left out of the row-for-row check
 
 
 def rerun(run: str) -> dict[str, Any]:
@@ -44,7 +51,7 @@ def rerun(run: str) -> dict[str, Any]:
     n = min(old.height, new.height)
     before = json.loads((src / "summary.json").read_text(encoding="utf-8"))
     return {"run": run, "seed": seed, "rows_old": old.height, "rows_new": new.height,
-            "equal_over_shorter": bool(old.head(n).equals(new.head(n))),
+            "equal_over_shorter": bool(old.head(n).drop(WALL_CLOCK, strict=False).equals(new.head(n).drop(WALL_CLOCK, strict=False))),
             "final_mode_old": before["final_mode"], "abort_reason_old": before.get("abort_reason"),
             "final_mode": summary["final_mode"], "abort_reason": summary.get("abort_reason"),
             "nis_divergence": int(summary.get("nav_counts", {}).get("nis_divergence", 0)) if isinstance(summary.get("nav_counts"), dict) else None,
