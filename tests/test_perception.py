@@ -2,6 +2,8 @@
 locally and are skipped in CI, which has neither."""
 
 import numpy as np
+from pathlib import Path
+
 import pytest
 
 bpy = pytest.importorskip("bpy")
@@ -13,6 +15,10 @@ from gnc import config, perception  # noqa: E402
 from gnc.navigation import load_keypoints  # noqa: E402
 from pose.attitude import random_beta  # noqa: E402
 
+REPO = Path(__file__).resolve().parent.parent
+WEIGHTS = REPO / "runs" / "pose" / "cloudsat_e100" / "weights" / "best.pt"  # not in git: the v2.0 release asset or train/train_local.py
+needs_weights = pytest.mark.skipif(not WEIGHTS.exists(), reason="needs the keypoint weights (runs/pose/cloudsat_e100/weights/best.pt), not in git")
+
 CONFIGS = config.load_configs(config.CONFIG_DIR / "scenario_7c_regression.yaml")
 
 
@@ -21,6 +27,7 @@ def camera() -> perception.RenderedCamera:
     return perception.from_config(CONFIGS.perception, CONFIGS.errors, load_keypoints(), 4242)
 
 
+@needs_weights
 def test_a_frame_at_the_hold_gives_a_good_pose(camera) -> None:
     beta, r_c = random_beta(np.random.default_rng(3)), np.array([0.0, 0.0, 13.0])
     meas = perception.observe(camera, 0.0, beta, r_c, np.array([0.3, -0.6, -0.74]), False)
@@ -45,6 +52,7 @@ def test_back_lit_frames_get_the_inflated_r(camera) -> None:
     assert perception.reported_r(camera, covariance, back_lit=False) is covariance
 
 
+@needs_weights
 def test_the_same_frame_reproduces(camera) -> None:
     """Same run seed and frame number: the same image and the same pose (Cycles seed, noise stream)."""
     beta, r_c, sun = random_beta(np.random.default_rng(5)), np.array([0.2, -0.1, 20.0]), np.array([0.5, 0.5, -0.7])
@@ -56,6 +64,7 @@ def test_the_same_frame_reproduces(camera) -> None:
     assert first.r_C == pytest.approx(second.r_C, abs=1e-9)
 
 
+@needs_weights
 def test_the_weights_hash_is_checked(tmp_path) -> None:
     cfg = dict(CONFIGS.perception["detector"])
     final = config.load_yaml(config.ROOT / cfg["final_config"])

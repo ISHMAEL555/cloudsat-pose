@@ -8,6 +8,9 @@ only.
 0.153 m RMS, at about 60 frames/s with YOLO on an RTX 4060.** This is a synthetic-data result, with the
 limits listed below.
 
+**Status: complete (v2.0).** Phases 1-6 (the pose pipeline) and Phase 7 (closed-loop guidance, navigation
+and control) are finished and reviewed. What is left is listed under [Future work](#future-work).
+
 ![Reprojected keypoints and body axes from the filter estimate](results/figures/final/tracking.gif)
 
 *Keypoints and body axes reprojected from the filter estimate, over the whole final sequence. Filled
@@ -162,6 +165,18 @@ Results after revision 9 (Phase 7f, `docs/gnc_7f_design.md`), on held-out seeds:
 
 Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_report.md`.
 
+### Future work
+
+The project stops here. These items are open, in the order the Phase 7 report proposes them
+(`docs/gnc_phase7_report.md`, "Future work"):
+
+1. Recovery after a stuck-off thruster (2 of 50 runs end in APPROACH; 5 overrun the corridor).
+2. Measured acceleration into the CW EKF on a disagreement (velocity misses by millimetres).
+3. An abort-attitude check that includes the attitude torque (10 of 93 burns after an isolation stall).
+4. Spin-rate convergence after an MEKF restart.
+5. Reaction wheels, for pointing.
+6. Real imagery: everything here is synthetic.
+
 ## How to run
 
 Everything runs in WSL Ubuntu from the project root, with Python 3.11. Images, weights and caches are not in the
@@ -198,6 +213,9 @@ export OPENBLAS_NUM_THREADS=1
 .venv/bin/python timing.py
 ```
 
+To skip training, download `best.pt` from the [v2.0 release](https://github.com/ISHMAEL555/cloudsat-pose/releases/tag/v2.0)
+into `runs/pose/cloudsat_e100/weights/` (AGPL-3.0, see [License](#license)).
+
 `run_sequence.py` stops if the code or the weights differ from `configs/final.yaml`. It saves its run in
 `results/final/`, and a later call only redraws from that. A retrained model will have a different hash, so
 the frozen value would need updating, and the numbers will differ somewhat.
@@ -208,3 +226,11 @@ CloudSat 3D model: NASA/Kevin K. Lane, [NASA 3D Resources](https://science.nasa.
 [Ultralytics](https://github.com/ultralytics/ultralytics) YOLOv8n-pose. Rendering: [Blender](https://www.blender.org/).
 Attitude conventions: Schaub & Junkins, *Analytical Mechanics of Space Systems*. Pose: Lepetit, Moreno-Noguer & Fua,
 *EPnP* (2009).
+
+## License
+
+The code in this repository is under the MIT License (`LICENSE`). Parts it depends on or ships keep their own terms:
+
+- [Ultralytics](https://github.com/ultralytics/ultralytics) is AGPL-3.0. The trained keypoint weights (`best.pt`, a
+  release asset, not in git) are fine-tuned from `yolov8n-pose.pt` and are distributed under AGPL-3.0.
+- `model/cloudsat.glb` is from NASA 3D Resources and follows NASA's media usage guidelines; MIT does not cover it.

@@ -18,6 +18,9 @@ from gnc import config, sim  # noqa: E402
 
 REFERENCE_PATH = Path(__file__).parent / "reference" / "gnc_7c_reference.json"
 SCENARIO = config.CONFIG_DIR / "scenario_7c_regression.yaml"
+WEIGHTS = Path(__file__).resolve().parent.parent / "runs" / "pose" / "cloudsat_e100" / "weights" / "best.pt"  # not in git: the v2.0 release asset or train/train_local.py
+needs_weights = pytest.mark.skipif(not WEIGHTS.exists(), reason="needs the keypoint weights (runs/pose/cloudsat_e100/weights/best.pt), not in git")
+pytestmark = needs_weights
 
 
 def measures(run_dir: Path, summary: dict) -> dict:

@@ -3,6 +3,7 @@
 directory; the tests are skipped where CMake or a C++ compiler is missing."""
 
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -14,6 +15,8 @@ from pose.attitude import random_beta
 
 TOLERANCE = 1e-9
 needs_compiler = pytest.mark.skipif(shutil.which("cmake") is None or shutil.which("c++") is None, reason="needs CMake and a C++ compiler")
+FIELD = Path(__file__).resolve().parent.parent / "results" / "gnc" / "view_sweep" / "field.npz"  # 5.8 MB, not in git
+needs_field = pytest.mark.skipif(not FIELD.exists(), reason="needs the view field (results/gnc/view_sweep/field.npz), not in git")
 
 
 @pytest.fixture(scope="module")
@@ -94,6 +97,7 @@ def test_without_the_library_the_numpy_filters_run(monkeypatch) -> None:
     assert same_gm(a[0], b[0]) and np.array_equal(a[2], b[2])  # the numpy path returns S
 
 
+@needs_field
 @needs_compiler
 def test_the_loop_gives_the_same_run_with_either_backend(library, tmp_path) -> None:
     """GNC-SW-04: a 7d Monte Carlo seed, 60 s, with the numpy and the C++ filters: same modes, same accepted
