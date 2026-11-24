@@ -152,19 +152,15 @@ Monte Carlo campaign over a measured error model. The navigation filters are als
 
 ![Rendered closed-loop approach](results/figures/gnc_7d/approach_7510.gif)
 
-Results after revision 8 (Phase 7e, `docs/gnc_7e_results.md`):
+Results after revision 9 (Phase 7f, `docs/gnc_7f_design.md`), on held-out seeds:
 
-- 23 of 24 rendered held-out runs reached the hold; one aborted on vision loss.
-- Across 850 held-out Monte Carlo runs there is no keep-out entry. False aborts pass the 5% requirement
-  (1 in each nominal set, upper bounds 2.3-4.7%).
-- Pointing with thrusters only exceeds 2 deg in about half of the runs; velocity accuracy fails narrowly
-  (99th percentile 6.8 mm/s against 5).
+- 23 of 24 rendered runs reached the hold; one aborted on vision loss. All 23 meet the hold-accuracy requirement.
+- Across 850 Monte Carlo runs there is no keep-out entry. False aborts pass the 5% requirement
+  (0 / 0 / 1 in the nominal sets, upper bounds 1.5-4.7%), and no run aborts on the NIS-divergence check.
+- Pointing with thrusters only exceeds 2 deg in about half of the runs; a stuck-off thruster still leaves
+  2 of 50 runs in APPROACH.
 
-Phase 7 report: `docs/gnc_phase7_report.md`.
-
-**Next steps.** Most of the remaining false aborts come from the NIS-divergence check, which counts frames the filter
-used for attitude only. The diagnosis and a one-condition fix (revision 9, not yet run) are in
-`docs/gnc_7f_design.md`.
+Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_report.md`.
 
 ## How to run
 

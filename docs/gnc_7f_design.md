@@ -166,4 +166,72 @@ There is no tuning campaign: no parameter is chosen. Revision 1 proposed rendere
 - `gnc/make_7f_scenarios.py` writes `scenario_7f_*.yaml`: the 7e scenarios plus `nis_window_input: full_update`.
 - `gnc/regress_7f.py`: the section 3.2 regression, from each run's saved configs.
 
-Results: pending.
+### 6.1 Regression on read seeds (section 3.2), tag `phase7f-r9`
+
+`gnc.regress_7f` reran the 17 NIS-abort runs and a seeded sample of 50 other read runs from their saved
+configs, with `full_update` (results/gnc/regress_7f.json).
+
+| Run | 7e | Revision 9 |
+|---|---|---|
+| 13310, 13452, 13614, 11254, 11277, 11282, 11334, 11382, 11468 | NIS abort | HOLD |
+| 13556, 13570, 13575 (stuck on) | NIS abort before the fault | thruster stuck-on abort (isolation) |
+| 13670, 13782, 13828 (abort sweep) | NIS abort | scripted abort |
+| 11539 (stuck off) | NIS abort | thruster stuck-off abort (isolation) |
+| 13549 (stuck off) | NIS abort | ends in APPROACH (the 7e stuck-off limit) |
+
+- **No NIS abort is left (0/17)**, and every run now ends as its scenario intends. 13549 was the predicted
+  exception (section 3.2); it joins the 7e stuck-off runs that end in APPROACH.
+- **The 50 sample runs equal their logs row for row** (same length, every column except the wall-clock MPC
+  solve time `solve_ms`). The first pass, without single-threaded BLAS, differed in the MEKF attitude
+  columns by 1e-16 (threaded BLAS sums in another order); `gnc.regress_7f` now pins one thread, as
+  `gnc.monte_carlo` does. Its 17 outcomes were the same.
+
+### 6.2 Held-out runs (Monte Carlo 14000-14849, rendered 8200-8219 and 8300-8303, tag `phase7f-r9`)
+
+Finished 2026-11-24 05:36 IST. `results/gnc/requirements_7f.json` (`gnc.report_7d` over the 7f sets).
+The 7e column is the 7e held-out set, on other seeds: it is not a run-by-run comparison.
+
+| Set | 7e (13000-13849) | Revision 9 (14000-14849) |
+|---|---|---|
+| spin 0 / spin 2 / back-lit (200 / 200 / 100) | 199 / 199 / 99 HOLD; aborts: vision loss, NIS, NIS | **200 / 200 / 99 HOLD**; 1 vision-loss abort (back-lit) |
+| stuck on (50) | 47 isolated, 3 NIS aborts before the onset | **50 isolated** |
+| stuck off (50) | 36 isolated, 4 HOLD, 7 APPROACH, 2 vision loss, 1 NIS | 43 isolated, 5 HOLD, 2 APPROACH |
+| long fault (50) | 49 HOLD, 1 NIS | 49 HOLD, 1 vision loss |
+| abort sweep (200) | 197 scripted, 3 NIS | **200 scripted** |
+| rendered spin 0 / spin 2 / back-lit (10 / 10 / 4) | 9 / 10 / 4 HOLD (7809 vision loss) | 9 / 10 / 4 HOLD (8200 vision loss) |
+
+**What the window did.** Replayed offline on the 850 held-out logs (`gnc.nis_diagnosis_7f replay`,
+`results/gnc/nis_replay_7f_heldout.json`):
+- with `full_update`: **no trigger**; the largest window after INIT is 10.33, 3.4 below the bound (read
+  runs: 11.10);
+- with the 7e rule: 3 triggers, at 13.82-13.92 (14423 and 14494 back-lit, 14761 abort sweep). On these
+  seeds 7e would have had 3 false aborts in the 100 back-lit runs: upper bound 7.6%, an FDIR-03 failure.
+- The window changes a run only when it fires. So every other held-out run is the run 7e's code would give
+  on the same seed, and the remaining differences from the 7e column are the seeds.
+
+**Requirements** (rows revision 9 can move; the others are the 7e ones, `docs/gnc_7e_results.md`):
+
+| ID | 7e held-out | Revision 9 held-out | Verdict |
+|---|---|---|---|
+| GNC-FDIR-06 (new) | | 0 triggers in 850 runs and 17/17 regression runs; peak 10.33 | **pass** |
+| GNC-FDIR-03 | 1 / 1 / 1, upper 2.3 / 2.3 / 4.7% | **0 / 0 / 1, upper 1.5 / 1.5 / 4.7%**; rendered 1 / 0 / 0 | **pass** |
+| GNC-FDIR-04 | stuck on 47/47 isolated (3 aborted before the onset); stuck off 7/50 end in APPROACH | stuck on **50/50**; stuck off **2/50** end in APPROACH | stuck on passes; stuck off **still fails** (2/50) |
+| GNC-FDIR-05 | 75 of 83 deliver; 8 stall | 83 of 93 deliver; 10 stall (2 stuck off, 8 stuck on) | **fails as written**, as 7e |
+| GNC-GUI-01 | keep-out 0/874, closest 10.17 m; corridor 6 stuck-off runs | keep-out **0/874**, closest **8.99 m** (14547, stuck off, keep-out 7 m); corridor 5 stuck-off runs | keep-out passes; corridor fails in stuck off, as 7e |
+| GNC-GUI-02 | 5 of 497; rendered 2 of 23 | **2 of 499** (worst 0.88 m); rendered **0 of 23** (worst 0.49 m) | fails in 0.4% of runs |
+| GNC-NAV-06 | 48 of 497 over, worst 9.2 mm/s | 47 of 499, worst 7.7 mm/s | fails per run, by millimetres, as 7e |
+| GNC-CTL-01 | 230 of 497 over | 236 of 499, up to 6.6 deg | fails (no reaction wheels) |
+
+- **14547 (8.99 m)** is a stuck-off run: isolated, then aborted. The disagreement flag was never up (0 of
+  6664 accepted frames), so revision 9 did not touch it; it is the stuck-off class on a new seed.
+- **The three vision-loss aborts** (14419, 14635, 8200) are the 30 s rule; the 7e rule would not have fired
+  in any of them either.
+- GNC-NAV-07 was not recomputed: the window does not change restarts in a run where it does not fire.
+
+## 7. Decisions (delegated review of revision 2)
+
+| # | Question | Decision | Reason |
+|---|---|---|---|
+| 4 | Adopt revision 9 (`nis_window_input: full_update`)? | **Yes** | 0 NIS aborts in 850 held-out runs and the 17 read ones; FDIR-03 passes with more margin; the 7e rule would have failed FDIR-03 on these seeds |
+| 5 | Make `full_update` the default in `nav.yaml`? | **No** | 7d and 7e scenarios must still reproduce; the 7f scenarios set it |
+| 6 | Is the stuck-off result an improvement? | **Not claimed** | 7 to 2 runs in APPROACH is on other seeds; no NIS trigger in any of the 7 7e runs that ended in APPROACH, so revision 9 would not change them |
