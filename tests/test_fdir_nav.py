@@ -165,3 +165,23 @@ def test_the_inconsistency_trigger_does_not_latch() -> None:
     assert fn.streak_step(flag, settings, 3.0, np.zeros(3), False, 0.0) == "inconsistent" and flag.inconsistent
     fn.end_streak(flag)
     assert fn.streak_step(flag, settings, 3.1, np.zeros(3), True, 0.0) == "none" and not flag.inconsistent
+
+
+def test_nis_window_input_full_update_skips_attitude_only_frames() -> None:
+    """GNC-FDIR-06: with 'full_update' a frame used for attitude only cannot enter the NIS window."""
+    assert fn.nis_window_value("accepted", 20.0, True, False) == 20.0
+    assert np.isnan(fn.nis_window_value("full_update", 20.0, True, False))
+    assert fn.nis_window_value("full_update", 20.0, True, True) == 20.0
+    assert np.isnan(fn.nis_window_value("full_update", 20.0, False, True))
+    window = fn.NisWindow(10, 5.0)
+    for k in range(40):  # a flag episode: high NIS, attitude rows only
+        assert not fn.nis_window_step(window, fn.nis_window_value("full_update", 20.0, True, False), None, np.zeros(3))
+    assert window.nis == [] and not window.diverged
+
+
+def test_nis_window_input_rejects_an_unknown_setting() -> None:
+    try:
+        fn.nis_window_value("flagged", 1.0, True, True)
+    except ValueError:
+        return
+    raise AssertionError("an unknown nis_window_input was accepted")
