@@ -1,0 +1,45 @@
+%% =================================================================
+%% APPENDIX E TRACEABILITY
+%% =================================================================
+\section{Requirements traceability}
+\label{app:trace}
+\Cref{tab:trace} traces each requirement to its design element, its verification method (T test, A analysis, I inspection) and the section holding the evidence.
+
+{\small
+\begin{longtable}{@{}l P{0.31\linewidth} c P{0.31\linewidth}@{}}
+\caption{Requirements traceability.\label{tab:trace}}\\
+\toprule
+\hd{ID} & \hd{Design element} & \hd{Method} & \hd{Evidence} \\
+\midrule
+\endfirsthead
+\toprule
+\hd{ID} & \hd{Design element} & \hd{Method} & \hd{Evidence} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\req{PE-01} & Keypoint detector & T & \cref{sec:component}, \cref{tab:per-keypoint} \\
+\req{PE-02}, \req{PE-03} & Pose filter & T & \cref{sec:end-to-end}, \cref{tab:end-to-end} \\
+\req{PE-04} & Pose filter & T & \cref{tab:end-to-end}, \cref{sec:budget} \\
+\req{PE-05} & Calibrated $R$, filter & T, A & \cref{sec:consistency}, \cref{tab:consistency} \\
+\req{PE-06}--\req{PE-08} & Gate, guard, coasting & T & \cref{tab:guard-trade}, \cref{tab:robustness} \\
+\req{PE-09} & Implementation & T & \cref{sec:timing} \\
+\midrule
+\req{NAV-01}--\req{NAV-03} & Pose filter, CW EKF & T & \cref{sec:cl-final}, \cref{tab:compliance-gnc} \\
+\req{NAV-04} & $R$ calibration, filters & T & \cref{sec:cl-errors}, \cref{tab:compliance-gnc} \\
+\req{NAV-05} & Gates, rules & T & \cref{sec:cl-shortfalls} \\
+\req{NAV-06} & CW EKF, accelerometer closure & T, A & \cref{sec:abort}, \cref{sec:cl-shortfalls} \\
+\req{NAV-07} & Streak restart & T & \cref{sec:finding-lockout} \\
+\req{GUI-01} & MPC, mode manager & T & \cref{sec:cl-final}, \cref{fig:closest} \\
+\req{GUI-02}, \req{GUI-03} & MPC, hold logic & T & \cref{sec:cl-baseline}, \cref{fig:mc-dist} \\
+\req{GUI-04} & Hold range & A & \cref{sec:hold-range} \\
+\req{CTL-01} & Pointing control, allocation & T & \cref{sec:pointing}, \cref{fig:mc-dist} \\
+\req{CTL-02} & Allocation & T, A & \cref{sec:allocation} \\
+\req{FDIR-01}, \req{FDIR-02} & Abort & T, A & \cref{sec:abort}, \cref{tab:abort-cases} \\
+\req{FDIR-03} & FDIR rules & T & \cref{sec:cl-final}, \cref{tab:campaigns} \\
+\req{FDIR-04}, \req{FDIR-05} & Thruster monitor, abort attitude & T & \cref{sec:finding-thruster} \\
+\req{FDIR-06} & NIS window & T & \cref{sec:finding-nis} \\
+\req{PERF-01}, \req{PERF-02} & Implementation & T & \cref{sec:cl-timing}, \cref{tab:rates} \\
+\req{SW-01}--\req{SW-04} & C++ filters, regression harness & T & \cref{sec:test-levels}, \cref{sec:freeze} \\
+\end{longtable}
+}

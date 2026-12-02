@@ -1,0 +1,78 @@
+%% =================================================================
+%% 2 INTRODUCTION
+%% =================================================================
+\section{Introduction}
+\label{sec:introduction}
+
+\subsection{Background}
+Relative navigation to a non-cooperative target is a hard problem: the target carries no fiducials, cannot report its state, and may tumble. Keypoint detection followed by a geometric pose solver is an established approach~\cite{chen2019,sharma2020}. The SPEED and SPEED+ datasets and their competitions~\cite{kisantal2020,park2022,park2023,kelvins} show both its accuracy on synthetic images and the difficulty of crossing the gap to real ones. Rendezvous practice, including V-bar approaches and keep-out zones, is summarised in~\cite{fehse2003}.
+
+This work takes the problem end to end. A pose estimator is only one element of a proximity-operations chain; what matters operationally is whether the guidance, control and fault management built on it behave safely when its errors are slow, correlated, occasionally gross and sometimes absent. The report therefore treats the pose pipeline as a sensor with measured error characteristics and then closes the loop around it.
+
+\subsection{Objectives}
+\begin{enumerate}[label=O-\arabic*]
+\item Estimate the attitude and position of a known, tumbling target from single monocular images, with a covariance that a navigation user can rely on.
+\item Track attitude, angular rate, position and velocity with a filter that handles outliers, dropouts and start-up faults.
+\item Close the loop: guide a thruster-controlled chaser from 100\,m to a 13\,m hold behind the target without violating a corridor or keep-out constraint, using only the vision pipeline for relative navigation.
+\item Provide a passively safe abort and an FDIR layer, and measure their behaviour on held-out Monte Carlo and rendered runs.
+\item Report what is not shown as carefully as what is.
+\end{enumerate}
+
+\subsection{Scope and exclusions}
+\label{sec:scope}
+\textbf{In scope:} a target model with 11 keypoints; a synthetic data generator; the detector, pose solver and pose filter; the 6-DOF chaser model, guidance, control, mode logic, abort and FDIR; and verification by simulation, including one frozen end-to-end run and held-out closed-loop campaigns.
+
+\textbf{Out of scope:}
+\begin{itemize}
+\item real imagery and hardware;
+\item Earth or other non-space backgrounds, and eclipse in the rendered runs;
+\item target acquisition at long range: the rendered runs do not include the 100 to 30\,m leg;
+\item reaction wheels;
+\item orbit-determination errors of the target, and orbital perturbations (J2, drag, differential gravity);
+\item flight software and radiation-tolerant hardware.
+\end{itemize}
+No specific mission, sensor or vehicle is assumed. The chaser's mass, inertia, thrusters and accelerometer are placeholders with stated values (\cref{sec:assumptions}).
+
+\subsection{Approach}
+The work proceeded in two parts. First, the perception and pose-filtering chain was built and evaluated on rendered images, then frozen: its configuration was recorded and a single run on an unseen sequence was made against that record. Second, a closed loop was built around the frozen chain in stages of increasing realism, each stage verified on seeds that had not been used for tuning:
+\begin{enumerate}
+\item an \emph{ideal-navigation loop}, to establish what the guidance, control and abort can achieve with perfect knowledge;
+\item a loop with the \emph{filters in the loop} on a synthetic PnP error model;
+\item a loop with \emph{rendered vision in the loop}, through the frozen detector and solver;
+\item a \emph{Monte Carlo campaign} on an error model measured from a rendering sweep, with the FDIR layer, and finally a campaign on the finished design.
+\end{enumerate}
+The design that is reported is the finished one. Defects that earlier campaigns exposed, and the changes they led to, are collected in \cref{sec:findings}; the decisions behind the design are collected in \cref{app:decisions}.
+
+\subsection{Report structure}
+\Cref{tab:structure} maps the report to the design chain.
+
+\begin{table}[htbp]
+\centering
+\caption{Structure of the report.}
+\label{tab:structure}
+\small
+\begin{tabularx}{\linewidth}{@{}P{1.8cm} L@{}}
+\toprule
+\hd{Section} & \hd{Content} \\
+\midrule
+3 & Requirements, assumptions and constraints \\
+4 & Mission scenario, frames, functional architecture, interfaces and rates \\
+5--6 & Perception (detector, solver, covariance) and navigation (pose filter, relative-motion filter) \\
+7--8 & Guidance, attitude control and allocation; mode management, abort and FDIR \\
+9 & Verification approach \\
+10--12 & Results: pose pipeline; closed loop; development findings \\
+13--16 & Compliance, discussion and margins, risks and TRL, recommendations \\
+App.\ A--G & Keypoints and data, derivations, frozen configuration, design decisions, traceability, nomenclature, reproducibility \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{How to read this report.}
+\begin{itemize}
+\item \emph{Decision makers:} \cref{sec:summary} (results, compliance, maturity) and \cref{sec:recommendations}.
+\item \emph{GNC engineers reviewing the design:} \cref{sec:requirements,sec:architecture,sec:pose,sec:nav,sec:guidance,sec:fdir}, then the margins in \cref{sec:discussion}.
+\item \emph{Verification and quality reviewers:} \cref{sec:vv,sec:compliance} and the traceability matrix in \cref{app:trace}.
+\item \emph{Anyone reproducing the work:} \cref{app:config,app:repro}.
+\end{itemize}
+Every number in the report is a simulation result. Requirement identifiers are set in sans-serif (for example \req{NAV-06}); the closed-loop requirements are listed in \cref{sec:req-gnc} and the pose-estimation requirements in \cref{sec:req-pe}.
+\FloatBarrier

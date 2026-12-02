@@ -1,0 +1,112 @@
+%% =================================================================
+%% 6 NAVIGATION
+%% =================================================================
+\section{Navigation filters}
+\label{sec:nav}
+
+Two filters run in the loop. The \emph{pose filter} (an MEKF) estimates the target's attitude, angular rate, relative position and velocity in the camera frame from PnP poses. The \emph{CW EKF} estimates the chaser's relative position and velocity in the Hill frame, and is what the guidance and the abort use. \Cref{sec:mekf} describes the pose-filter design that was frozen and tested on its own, \cref{sec:guard} its start-up guard, \cref{sec:cl-mekf} the variant that runs in the closed loop, and \cref{sec:cw-ekf} the CW EKF.
+
+\subsection{Pose filter: Gauss--Markov MEKF}
+\label{sec:mekf}
+The base is a multiplicative filter~\cite{lefferts1982,markley2003,crassidis2011} with the error state $(\delta\vb{\alpha}, \delta\vb{\omega}, \delta\vb{r}, \delta\vb{v})$ and a separate global attitude $\vb{\beta}_{BC}$. The rate and velocity are held constant between frames, with random walks of spectral density $q_\omega$ and $q_v$. The attitude error is the same as the PnP error: in the same frame, on the same side and with the same sign, so the full $6\times6$ covariance $R$ applies untransformed (\cref{app:derivations}). This was verified over 1500 PnP solves of noisy pixels, where a camera-frame or sign-flipped error fails the match.
+
+\subsubsection{The problem: time-correlated measurement error}
+PnP errors are strongly correlated from frame to frame (\cref{fig:autocorr}). The mean lag-1 correlation is 0.920 on the tuning sequence and 0.929 on the test sequence, and the error falls to $1/e$ in 1.24\,s and 1.54\,s. The keypoint pixel errors behind them have a lag-1 correlation of 0.92. A filter that treats them as white shrinks its covariance without removing the error: the plain filter's mean NEES is 36.59 against 12, while its mean NIS is only 0.95 against 6, because its estimate follows the slow error and the innovations look small.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\linewidth]{figures/pnp_autocorr.pdf}
+\caption{Mean autocorrelation of the six raw PnP error components.}
+\label{fig:autocorr}
+\end{figure}
+
+\subsubsection{Filter variants}
+\Cref{tab:variants} and \cref{fig:nees-variants} compare the options on the tuning sequence. Each takes the process noise on a grid for which the $\vb{\omega}$ and $\vb{v}$ NEES blocks are closest to 3. The acceptance test was fixed before the Gauss--Markov attempt: mean NEES within $12 \pm 3$, and attitude RMS no worse than the 1\,Hz variant. Coloured measurement noise goes back to Bryson and Henrikson~\cite{bryson1968}; here the correlated error is augmented into the state (\cref{app:derivations}). The Gauss--Markov filter at 10\,Hz was chosen, with $\tau = 1.3$\,s, 0.4\,$R$ correlated and 0.6\,$R$ white, $q_\omega = 3\times10^{-5}$ and $q_v = 1\times10^{-8}$. It has the lowest position and rate RMS of the variants.
+
+\begin{table}[htbp]
+\centering
+\caption{Filter variants on the tuning sequence, frames from 6\,s, without the guard.}
+\label{tab:variants}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r r r r@{}}
+\toprule
+\hd{Measure} & \h{Raw\\PnP} & \h{Plain\\10\,Hz} & \h{$R\times24$\\10\,Hz} & \h{1\,Hz} & \h{1\,Hz\\$R\times2.81$} & \h{\textbf{GM}\\\textbf{10\,Hz}} \\
+\midrule
+Attitude RMS (\degC) & 3.18 & 3.29 & 4.06 & 3.71 & 4.31 & 3.34 \\
+Omega RMS (\degC/s) & \NA & 1.21 & 1.26 & 1.15 & 1.32 & 1.00 \\
+Position RMS (m) & 0.173 & 0.129 & 0.127 & 0.119 & 0.129 & 0.115 \\
+Mean NEES (target 12) & \NA & 36.59 & 5.66 & 9.64 & 5.67 & 10.61 \\
+Attitude-block NEES (3) & \NA & 14.96 & 2.74 & 4.53 & 2.68 & 5.57 \\
+Mean NIS (target 6) & \NA & 0.95 & 0.11 & 2.06 & 0.95 & 0.65 \\
+Whitened innovation lag-1 & \NA & 0.80 & 0.90 & 0.43 & 0.48 & 0.60 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\fullfig{nees_variants.pdf}{NEES over the tuning sequence for each filter variant, with the $\chi^2(12)$ 95\% bounds shaded.}{fig:nees-variants}
+
+\textbf{Rationale and caveats.}
+\begin{itemize}
+\item \emph{Inflating $R$} brings NEES down, but the mean NIS falls to 0.11 and an outlier must be about 4.9 times larger to be rejected, so the gate is effectively disabled.
+\item \emph{Decimating to 1\,Hz} is consistent but discards 90\% of the data, and its result depends on which frames are kept (attitude RMS 3.44 to 3.71\degC{} over the ten possible starts).
+\item \emph{Gauss--Markov} passes the acceptance test. The correlation time is the measured $1/e$ time (1.24\,s, rounded to 1.3\,s); a value of 2\,s also passes (NEES 9.43, attitude 3.47\degC). The correlated fraction 0.4 is the measured real error variance against $R$ (the raw mean NEES over 6 is 0.39).
+\item \emph{Limits of the choice.} The fraction was found after studying a first scan, and the same sequence chose it and tested it. Eight of the nine neighbouring settings of $\tau$ and the fraction pass. The other reading of the variance split (correlated $R$ plus white $R$) fails, with NEES 6.26 and attitude 3.82\degC.
+\end{itemize}
+
+\subsection{Start-up and restart guard}
+\label{sec:guard}
+Without a guard, a gross first measurement locks the filter out for the whole run (about 123\degC{} attitude RMS). The guard starts the filter only when three consecutive solutions agree: the first two, extrapolated at constant $\vb{\omega}$ and $\vb{v}$, must predict the third within 10\degC{} and 0.3\,m. It restarts the filter after $N$ consecutive gate rejections, during which the old state coasts. \Cref{tab:guard-trade} compares $N = 10$ and $N = 20$. With $N = 10$, a 15-frame fault with one repeated error triggers a restart in mid-fault and the filter adopts the wrong pose (8.46\degC{} attitude RMS against 3.37\degC). The cost of $N = 20$ is a slower escape from a real lock-out (2.7\,s against 1.9\,s). The fault lengths tested influenced this choice, and no real fault lengths are available.
+
+\begin{table}[htbp]
+\centering
+\caption{Gate and guard stress tests on the tuning sequence: median attitude RMS (\degC) over random injected errors, and recovery time.}
+\label{tab:guard-trade}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r r r@{}}
+\toprule
+\hd{Scenario} & \h{$N=10$} & \h{$N=20$} & \h{Gate\\alone} & \h{Recovery\\$N=10$ (s)} & \h{Recovery\\$N=20$ (s)} \\
+\midrule
+Gross first frame & 3.33 & 3.33 & 124.71 & 0.2 & 0.2 \\
+First 3 frames, same error & 3.32 & 3.37 & 132.91 & 1.9 & 2.7 \\
+Run of 5, errors drawn apart & 3.34 & 3.34 & 3.34 & 0.0 & 0.0 \\
+Run of 5, same error & 3.34 & 3.34 & 3.34 & 0.0 & 0.0 \\
+Run of 15, errors drawn apart & 3.68 & 3.37 & 3.37 & 0.0 & 0.0 \\
+Run of 15, same error & 8.46 & 3.37 & 3.37 & 1.2 & 0.0 \\
+Run of 30, errors drawn apart & 3.73 & 3.73 & 3.54 & 0.0 & 0.0 \\
+Run of 30, same error & 11.37 & 11.42 & 3.54 & 1.2 & 2.2 \\
+3\% random gross & 3.34 & 3.34 & 3.34 & \NA & \NA \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Pose filter in the closed loop}
+\label{sec:cl-mekf}
+In the closed loop the MEKF propagates with Euler's equations, using a model inertia equal to the scenario inertia scaled on the diagonal by $(1.08, 0.93, 1.05)$, an assumed CAD error, so that it does not use the true inertia. The frozen filter of \cref{sec:mekf} runs beside it as a shadow, for comparison. The thruster and rotating-frame acceleration of $\vb{r}_C$ enter as a known input.
+
+The Euler-propagated model has its own rate process noise, $q_\omega = 6\times10^{-7}$\,rad$^2$/s$^3$, chosen on the tuning seeds so that the NEES stays at or below 8; the first value, $2\times10^{-8}$, gave a NEES of 17. This variant beats the frozen filter on every navigation measure in the loop: the spin-rate error is 4 to 15 times lower and the attitude error 1.33 to 1.67\degC{} against 1.82 to 1.92\degC, which is why it is the operational filter.
+
+Chaser attitude knowledge is a modelled star tracker with $\sigma = (10, 10, 60)$\,arcsec (two cross-boresight axes, then about the boresight) and a gyro with $0.005$\,\degC/$\sqrt{\mathrm{h}}$ angle random walk and $0.01$\,\degC/h bias.
+
+\subsection{Relative-motion filter: CW EKF}
+\label{sec:cw-ekf}
+Relative position and velocity in the Hill frame come from a CW extended Kalman filter, fed with the PnP position rotated into $\mathcal{H}$ using the chaser's attitude knowledge. It uses the known thruster input, so the chaser's own acceleration is not mistaken for relative motion. Its settings were tuned on dedicated tuning seeds (\cref{tab:cw-ekf}). In an abort burn, the measured specific force of the accelerometer replaces the commanded input. The gate is the 99\% point of $\chi^2(3)$, 11.34. The behaviour of the filter through a disagreement with the pose filter, which decides much of the closed-loop result, is described in \cref{sec:fdir-layer,sec:finding-lockout}.
+
+\begin{table}[htbp]
+\centering
+\caption{CW EKF settings.}
+\label{tab:cw-ekf}
+\small
+\begin{tabularx}{\linewidth}{@{}L r L@{}}
+\toprule
+\hd{Parameter} & \hd{Value} & \hd{Note} \\
+\midrule
+Velocity random walk $q_v$ & $1\times10^{-9}$\,m$^2$/s$^3$ & Tuned on seeds 1000--1019 \\
+Gauss--Markov position-error time $\tau$ & 10\,s & Set from the measured rendered-frame correlation (11 to 30\,s); initial value 1.3\,s \\
+Correlated fraction of $R_H$ & 0.6 & Initial value 0.4 \\
+Initial velocity sigma & 0.1\,m/s & 10 times the planned dispersion \\
+Range-bias consider state & 0.3\% of range & Schmidt consider parameter, stated $1\sigma$ \\
+Thrust input error & 3.5\% & 2\degC{} misalignment plus attitude knowledge \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\FloatBarrier

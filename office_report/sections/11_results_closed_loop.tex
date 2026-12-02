@@ -1,0 +1,113 @@
+%% =================================================================
+%% 11 RESULTS: CLOSED LOOP
+%% =================================================================
+\section{Results: closed-loop GNC}
+\label{sec:results-cl}
+
+\Cref{sec:cl-baseline} establishes the ideal-navigation baseline, against which every later number is measured. \Cref{sec:cl-errors} shows how realistic measurement errors change the picture, \cref{sec:cl-final} gives the held-out results of the finished design, and \cref{sec:cl-shortfalls} lists what does not work. All requirement verdicts are collected in \cref{sec:compliance-gnc}.
+
+\subsection{Ideal-navigation baseline}
+\label{sec:cl-baseline}
+With perfect navigation, the guidance, control and abort show what they can achieve alone. The nominal run (\cref{fig:nominal}) acquires the target attitude in 22.9\,s, flies from 100\,m to the hold with no corridor or keep-out violation, enters HOLD at 1464\,s after the 30\,s dwell, and ends 300\,s later.
+
+\fullfig{gnc_nominal.pdf}{Nominal run with ideal navigation. (a) Range against the MPC reference. (b) Range rate; the dotted line is the 0.1\,m/s limit. (c) Pointing error on a logarithmic axis, against the 2\degC{} requirement. (d) Cumulative $\Delta v$. Grey: INIT. Green: HOLD.}{fig:nominal}
+
+\begin{itemize}
+\item \textbf{Hold accuracy.} 0.43\,m and 1.6\,cm/s at entry, and 1.2\,mm and 0.06\,mm/s in the steady state (from 120\,s after entry). The entry figure is set by the glide slope and the 30\,s dwell and not by the controller: HOLD is entered 30\,s after crossing the 0.5\,m box, and with $\tau_g = 200$\,s the chaser has moved only from 0.50 to 0.43\,m in that time. Removing the HOLD warm-start reset did not change the numbers, so the reset was not the cause.
+\item \textbf{Pointing.} The maximum in APPROACH and HOLD is 0.41\degC, the tail of the acquisition, and 0.002\degC{} in the steady state.
+\item \textbf{Delta-v.} 0.376\,m/s translational and 0.042\,m/s attitude plus overhead, 0.42\,m/s in total, against the 3\,m/s total budget.
+\item \textbf{Twenty dispersed seeds} all reach HOLD with no violation, with pointing 0.17 to 0.39\degC{} and total $\Delta v$ 0.41 to 0.45\,m/s. The MPC's worst solve is 19\,ms.
+\item \textbf{Computation.} 0.58\,ms mean per 10\,Hz step for guidance, pointing, control and allocation, with a 14\,ms worst MPC solve in the nominal run, against the 50\,ms requirement.
+\end{itemize}
+
+\textbf{Scripted aborts.} \Cref{tab:abort-cases} and \cref{fig:abort-cases} show the two scripted aborts. After the burn, the simulated drift matches the CW closed form to better than 1\,mm over 120\,s, so the two-orbit analysis of \cref{sec:abort} applies to the simulated state.
+
+\begin{table}[htbp]
+\centering
+\caption{Scripted aborts with ideal navigation.}
+\label{tab:abort-cases}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r r r@{}}
+\toprule
+\hd{Case} & \h{Trigger to\\first thrust (s)} & \h{Burn\\$\Delta v$ (m/s)} & \h{Burn\\time (s)} & \h{Residual per\\axis (mm/s)} & \h{Min.\ distance,\\2 orbits (m)} \\
+\midrule
+Approach, 30\,m & 0.0 & 0.085 & 8.5 & 0.53 & 28.5 \\
+HOLD & 0.0 & 0.066 & 6.6 & 0.31 & 12.3 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\fullfig{gnc_abort_cases.pdf}{Scripted aborts with ideal navigation, from the approach at 30\,m and from HOLD. (a) Free-drift path over two orbits after the burn, with the keep-out sphere. (b) Total thrust. (c) Remaining $\Delta v$ to the commanded post-burn velocity.}{fig:abort-cases}
+
+\textbf{A finding from the baseline.} The design assumed a zero-specific-force calibration of the accelerometer whenever the thrusters have been off for 10\,s. In the loop they never are, since the MPC commands a force every second and the attitude controller every 0.1\,s, so the burn used the uncalibrated in-run bias. A scheduled quiet window in HOLD (10.5\,s with every thruster off) was added to restore the calibration credit.
+
+\subsection{Effect of measured errors}
+\label{sec:cl-errors}
+\subsubsection{Filters in the loop on a synthetic error model}
+With the filters in the loop on the synthetic PnP error model (40\% correlated, 1.3\,s time constant), 390 held-out runs passed \req{NAV-01}, \req{GUI-02}, \req{GUI-03} and \req{NAV-05} and missed \req{NAV-03} by 3\% at 2\degC/s. The Euler-propagated MEKF beat the frozen filter on every navigation measure (\cref{sec:cl-mekf}).
+
+\subsubsection{Rendered frames in the loop}
+\label{sec:finding-structure-results}
+Replacing the synthetic generator by rendered frames through the frozen YOLO and PnP, 21 of 24 rendered held-out runs reached the hold, with no constraint violation in any of 56 runs. The comparison with the synthetic twins of the same runs showed that the synthetic model was wrong in structure. \Cref{fig:paired-errors} shows it: the rendered boresight range error is slow and self-correlated, where the synthetic one is fast noise of the same size.
+
+\fullfig{gnc_paired_errors.pdf}{A rendered run (blue) against its synthetic twin (grey), spin 2\degC/s. (a) Boresight and (b) lateral PnP error, as a percentage of range. (c) Filter attitude error. The synthetic model has the right size per frame and the wrong structure.}{fig:paired-errors}
+
+Rendered errors are 87 to 98\% correlated, with time constants of 11 to 30\,s. A static view (spin 0) keeps its bias for the whole run, dropouts last up to 38\,s and are set by the view, and gross frames come in bursts at particular views. At some views the PnP solution flips between two answers about 0.5\,m apart in range and 3\degC{} in attitude. The filter's NIS was far below its band (mean 0.2 to 0.45) while its pose NEES was above it (run medians 10.5, 13.6 and 8.1), because $R$ overstated the frame-to-frame noise and the filter averaged a slow error that it took for white. This is the evidence behind the measured error model of \cref{sec:view-field}.
+
+\subsection{Held-out results of the finished design}
+\label{sec:cl-final}
+\Cref{tab:mc-results} gives the outcomes of the final held-out campaign (Monte Carlo seeds 14000 to 14849, rendered seeds 8200 to 8219 and 8300 to 8303), run on the configuration frozen for it. Comparisons with earlier campaigns are on other seeds and are not run-by-run comparisons.
+
+\begin{table}[htbp]
+\centering
+\caption{Outcomes of the final held-out campaign.}
+\label{tab:mc-results}
+\small
+\begin{tabularx}{\linewidth}{@{}L r L@{}}
+\toprule
+\hd{Set} & \hd{Runs} & \hd{Outcome} \\
+\midrule
+Approach, spin 0 & 200 & 200 reach HOLD \\
+Approach, spin 2\degC/s & 200 & 200 reach HOLD \\
+Back-lit & 100 & 99 reach HOLD; 1 vision-loss abort \\
+Stuck-on thruster & 50 & 50 isolated \\
+Stuck-off thruster & 50 & 43 isolated, 5 reach HOLD, 2 end in APPROACH \\
+Burst fault & 50 & 49 reach HOLD; 1 vision-loss abort \\
+Abort sweep & 200 & 200 scripted aborts \\
+Rendered: spin 0 / spin 2 / back-lit & 10 / 10 / 4 & 9 / 10 / 4 reach HOLD; 1 vision-loss abort \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Safety and fault management}
+\begin{itemize}
+\item \textbf{Keep-out.} 0 entries in 874 runs (850 Monte Carlo, 24 rendered). The closest approach is 8.99\,m against the 7\,m sphere, in a stuck-off run (seed 14547) that was isolated and then aborted (\cref{fig:closest}). The disagreement flag was never up in that run, so the lock-out fix of \cref{sec:finding-lockout} did not touch it.
+\item \textbf{False aborts.} 0, 0 and 1 in the three nominal sets, with upper bounds 1.5\%, 1.5\% and 4.7\% against 5\%. The three vision-loss aborts (seeds 14419, 14635 and rendered 8200) are the 30\,s rule; the earlier rule would not have fired in any of them either.
+\item \textbf{NIS window.} Replayed offline on the 850 held-out logs, the full-update rule gives no trigger, with the largest window after INIT at 10.33 against the bound 13.7. The earlier rule would have fired three times, at 13.82 to 13.92, in the back-lit and abort sets: three false aborts in 100 back-lit runs, an \req{FDIR-03} failure (upper bound 7.6\%). On the 17 runs that aborted on NIS in the preceding campaign none aborts now, and a 50-run sample of other runs reproduces row for row (\cref{sec:finding-nis}).
+\item \textbf{Hold accuracy.} \req{GUI-02} fails in 2 of 499 runs (one at 0.88\,m, one at 2.5\,cm/s) and in 0 of 23 rendered runs (worst 0.49\,m). \req{NAV-01} at the hold is met (Monte Carlo boresight 0.78 to 1.00\% of range, rendered 0.47 to 1.15\%).
+\end{itemize}
+
+\fullfig{gnc_closest_approach.pdf}{Closest approach to the target in every run of the final Monte Carlo campaign, by set. The scripted aborts and the thruster-fault sets reach lower values than the nominal sets, which hold near 12 to 13\,m. The lowest point, 8.99\,m, is a stuck-off run.}{fig:closest}
+
+\fullfig{gnc_mc_distributions.pdf}{Distributions over the 499 nominal Monte Carlo runs that reached HOLD. (a) Maximum pointing error in APPROACH and HOLD. (b) Maximum steady hold position error. (c) 99.7th-percentile velocity error. (d) Total $\Delta v$. Dashed lines mark the requirement limits.}{fig:mc-dist}
+
+\subsubsection{Rendered run}
+\Cref{fig:rendered-run} shows one rendered held-out run, a spin-2\degC/s approach, with every frame rendered in Blender and passed through the frozen detector and solver. The along-track position error stays inside its $3\sigma$ bound after the initial convergence, and the operational MEKF and the frozen shadow filter show comparable attitude error in this run.
+
+\fullfig{gnc_rendered_run.pdf}{Rendered held-out run (seed 8210, spin 2\degC/s). (a) Range. (b) Target attitude error of the operational MEKF and of the frozen shadow filter. (c) Pointing error against the 2\degC{} requirement. (d) Along-track position error of the CW EKF with its $\pm3\sigma$ band.}{fig:rendered-run}
+
+\subsection{What does not work}
+\label{sec:cl-shortfalls}
+\begin{itemize}
+\item \textbf{Pointing} (\req{CTL-01}). 236 of 499 Monte Carlo runs exceed 2\degC{} (up to 6.6\degC), and 11 of 23 rendered runs (\cref{fig:mc-dist}a). Thrusters only (\cref{sec:pointing}).
+\item \textbf{Velocity} (\req{NAV-06}, \req{NAV-07}). 47 of 499 runs exceed 5\,mm/s (worst 7.7\,mm/s), and 2 of 23 rendered. A restart of the CW EKF adds at most 6.8\,mm/s at the 99th percentile (\req{NAV-07} requires 5\,mm/s).
+\item \textbf{Spin rate} (\req{NAV-03}). Run medians are 0.13 to 0.18\degC/s against 0.1; one run per set keeps 4.5 to 7.1\degC/s after MEKF restarts.
+\item \textbf{Gross-frame rejection} (\req{NAV-05}). 69 to 86\% in Monte Carlo and 8 to 32\% on rendered frames, against 99\%. Rendered gross frames are mostly small, slow errors that the gates cannot tell from good frames.
+\item \textbf{Stuck-off thruster} (\req{FDIR-04}, \req{GUI-01}). 2 of 50 runs end in APPROACH and 5 overrun the corridor. A thruster that the commands rarely use is not detected, because isolation waits for the commanded mean thrust to cross the detection level; 14 of 50 such faults were never isolated in the preceding campaign.
+\item \textbf{Abort after an isolation} (\req{FDIR-05}). 83 of 93 burns deliver to 5\,mm/s; 10 end on the stall rule with 6 to 25\,mm/s left, but every one stays clear (closest 12.3\,m, range opening). The capability check includes the force but not the attitude torque.
+\end{itemize}
+
+\subsection{Execution time}
+\label{sec:cl-timing}
+\req{PERF-01} (YOLO, PnP and navigation within 100\,ms) failed on the worst frame (145\,ms with YOLO on the CPU) while the navigation step was still in Python. Porting the filters to C++ (11\,$\mu$s against 1.4\,ms per update) and calling them from the loop brings the worst frame to 91.2\,ms with YOLO on the CPU and 94.1\,ms on the GPU, a margin of 6 to 9\%. What is left on the worst frames is YOLO during INIT on the CPU, and the navigation code that is still in Python on the GPU. The C++ and Python filters agree to $2.6\times10^{-13}$, against the requirement of $10^{-9}$. No embedded-processor figure exists.
+\FloatBarrier

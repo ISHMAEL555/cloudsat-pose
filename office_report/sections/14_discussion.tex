@@ -1,0 +1,55 @@
+%% =================================================================
+%% 14 DISCUSSION AND MARGINS
+%% =================================================================
+\section{Discussion, margins and lessons learned}
+\label{sec:discussion}
+
+\subsection{Design margins}
+\Cref{tab:margins} collects the margins of the finished design against its limits. Margins that are thin, or that rest on a single set of seeds, are marked in the last column.
+
+\begin{table}[htbp]
+\centering
+\caption{Design margins.}
+\label{tab:margins}
+\small
+\begin{tabularx}{\linewidth}{@{}L L L L@{}}
+\toprule
+\hd{Quantity} & \hd{Limit} & \hd{Achieved} & \hd{Remark} \\
+\midrule
+Abort distance, analytic worst case & $> 7$\,m & 10.75\,m & 3.75\,m margin; all 27 error corners, two orbits \\
+Abort distance, 200 scripted aborts in the loop & $> 7$\,m & $\ge 11.77$\,m & \\
+Closest approach, all 874 runs & $> 7$\,m & 8.99\,m & Stuck-off run; the nominal sets stay above 12\,m \\
+Tolerated velocity-knowledge error at abort & 5\,mm/s (requirement) & Design holds to about 15\,mm/s (9.2\,m) & Factor of 3 (\cref{fig:envelope}) \\
+Keypoints in the image at the hold & Inside 19.09\degC{} half-field & 1.51\degC{} (20\,px) & All worst cases stacked \\
+Frame time, YOLO + PnP + navigation & 100\,ms & 91.2\,ms (CPU), 94.1\,ms (GPU) & 6 to 9\%; thin, one machine \\
+Guidance and control time & 50\,ms & 0.6\,ms mean, 19\,ms worst MPC solve & Large \\
+False aborts, back-lit set (100 runs) & $\le 5\%$ & 4.7\% upper bound & No margin; one event is the most that passes \\
+NIS-divergence window & Bound 13.7 & Largest 10.33 & 25\% \\
+Abort acceleration & Attainable in all directions & 0.0107\,m/s$^2$ with 0.2\,N\,m reserve against 0.01\,m/s$^2$ used & Torque reserve above six times the demand \\
+Translation $\Delta v$ & $1.5$\,m/s & 0.38\,m/s in the ideal run & Large \\
+Abort burn $\Delta v$ & $0.15$\,m/s & 0.111\,m/s at the worst sweep trigger & 26\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{What limits the performance}
+\begin{itemize}
+\item \textbf{Perception error structure.} The pose error is slow, view-dependent and occasionally gross. That, and not its size, limits attitude accuracy (\cref{sec:budget}), forces the Gauss--Markov augmentation (\cref{sec:mekf}), and decided the closed-loop result (\cref{sec:finding-structure}).
+\item \textbf{Velocity knowledge.} The abort is passively safe only if the velocity is known to a few mm/s at the trigger. The navigation reaches that in most runs but not in 47 of 499 (\req{NAV-06}).
+\item \textbf{Actuation.} Thrusters-only pointing under a 2\degC{} misalignment limits the pointing to about half the runs within 2\degC{} (\req{CTL-01}). Reaction wheels would decouple pointing from translation.
+\item \textbf{Fault coverage.} An actuator that the commands rarely use cannot be diagnosed from the commands (\req{FDIR-04}).
+\end{itemize}
+
+\subsection{Lessons learned}
+\begin{enumerate}
+\item \textbf{The error structure decides the result, not the error size.} Every failure that cost runs in the rendered loop came from what the synthetic error model left out: long dropouts, bursts of the same gross error and slow bias. A model with the right per-frame size and the wrong time structure is worse than no model, because it produces confidence. The investment in a measured view field was the most valuable single step of the closed-loop work.
+\item \textbf{A filter that looks consistent can still be wrong, and NIS alone is not a health check.} The plain filter had a low NIS and a high NEES at once, and the rendered MEKF had a NIS far below its band while its pose NEES was above it. An operational system has no truth from which to compute NEES. The FDIR therefore cannot rely on NIS alone, and an independent health monitor remains open (\cref{tab:risks}, R-08).
+\item \textbf{Fix mechanisms, not parameters.} The CW EKF lock-out was removed by changing what the filter does through a disagreement, which brought nominal false aborts from 19 to 3 in 500 runs and removed the keep-out entry. Re-tuning the gate would have shifted the failures to another set of seeds.
+\item \textbf{A detector tuned to its own false alarms has no margin.} Rather than raise the NIS bound, which would treat the symptom, the window was changed to count what the detector is meant to monitor.
+\item \textbf{Held-out discipline catches what tuning does not.} The first held-out campaign of the FDIR design found a defect and a design flaw that tuning had not. Where later campaigns still failed a requirement, the failure is reported as it came out, and requirements were not relaxed after the fact.
+\item \textbf{Losing one thruster leaves a vehicle that can still abort safely, but not necessarily deliver the burn.} Choosing the abort attitude by a linear program made every thruster-fault abort safe, but a burn can stall because the check does not include the attitude torque.
+\item \textbf{Close the abort burn on a sensor that can see it.} The accelerometer closure was the difference between a 10.75\,m and a 0.30\,m worst-case miss distance.
+\item \textbf{Record requirements before testing.} The pose-estimation targets were not recorded in the project files before the final run, so compliance had to be assessed retrospectively. The closed-loop requirements were written down before the code, which is why the failures there are unambiguous.
+\item \textbf{Check assumptions against data.} The dim stretch of the test sequence was expected to be weak and was not; the real weak stretch appeared only in the confidence plot. The assumed accelerometer calibration window never occurred in the loop (\cref{sec:finding-assumptions}).
+\end{enumerate}
+\FloatBarrier

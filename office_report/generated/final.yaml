@@ -1,0 +1,65 @@
+# Frozen settings for the one run on data/sequence/. Written and committed before that run.
+# run_sequence.py stops if any of these differ from the code, or if the weights' hash differs.
+
+weights:
+  path: runs/pose/cloudsat_e100/weights/best.pt
+  sha256: 0c930cedd33be473d89cf050ab57a1c85b4e7ce608a59a1b64ff6eb31e036bb7
+  imgsz: 640
+  detection_conf: 0.25
+
+pnp:
+  conf_gate: 0.5
+  threshold_mode: adaptive    # max(5 px, 0.02 x bbox diagonal)
+  fixed_threshold_px: 5.0
+  adaptive_bbox_fraction: 0.02
+  min_inliers: 6
+  ransac_seed: 0
+
+r:
+  sigma_px_per_diagonal: 0.01660
+  attitude_scale: 1.087
+  position_scale: 0.804
+
+filter:
+  variant: gauss_markov
+  rate_hz: 10
+  tau_s: 1.3
+  correlated_fraction_of_r: 0.4    # The other 0.6 R is white.
+  q_omega_rad2_s3: 3.0e-5
+  q_v_m2_s3: 1.0e-8
+  initial_sigma_omega_deg_s: 20.0
+  initial_sigma_v_m_s: 1.0
+  gate_nis_6_dof: 16.8119
+
+guard:
+  startup_frames: 3
+  attitude_deg: 10.0
+  position_m: 0.3
+  restart_after_rejections: 20
+
+evaluation:
+  statistics_from_s: 6.0
+  gross_attitude_deg: 10.0
+  gross_translation_fraction: 0.05
+
+# CLAUDE.md holds no numeric accuracy targets. These are the references fixed before the run: the
+# acceptance band and chi-square values used so far, and what the tuning sequence gave. They are not
+# requirements, and the tuning sequence tumbles faster (9 against 6 deg/s).
+references:
+  mean_nees_12_dof: [9.0, 15.0]
+  mean_nis_6_dof: 6.0
+  block_nees_3_dof: 3.0
+  chi2_12_95: [4.4038, 23.3367]
+  chi2_6_95: [1.2373, 14.4494]
+  tuning_sequence:
+    raw_attitude_rms_deg: 3.18
+    raw_position_rms_m: 0.173
+    attitude_rms_deg: 3.34
+    omega_rms_deg_s: 1.00
+    position_rms_m: 0.116
+    velocity_rms_m_s: 0.0177
+    mean_nees: 10.61
+    attitude_block_nees: 5.56
+    mean_nis: 0.65
+    gate_rejections: 0
+    restarts: 0

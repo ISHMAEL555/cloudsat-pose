@@ -1,0 +1,72 @@
+%% =================================================================
+%% APPENDIX B DERIVATIONS
+%% =================================================================
+\section{Derivations}
+\label{app:derivations}
+
+\subsection{Attitude error kinematics}
+The error $\delta\vb{\alpha}$ is the rotation from the estimate $\hat{\mathcal{B}}$ to the truth $\mathcal{B}$, expressed in $\hat{\mathcal{B}}$:
+\begin{equation}
+[BC] = \exp\!\big(-[\widetilde{\delta\vb{\alpha}}]\big)[\hat{B}C] \approx \big(I - [\widetilde{\delta\vb{\alpha}}]\big)[\hat{B}C].
+\label{eq:attitude-error}
+\end{equation}
+With $[\dot{BC}] = -[\tilde{\vb{\omega}}][BC]$ and $\vb{\omega} = \hat{\vb{\omega}} + \delta\vb{\omega}$, differentiating \cref{eq:attitude-error} and keeping first-order terms gives~\cite{markley2003,crassidis2011}
+\begin{equation}
+\dot{\delta\vb{\alpha}} = -[\tilde{\hat{\vb{\omega}}}]\,\delta\vb{\alpha} + \delta\vb{\omega}.
+\label{eq:attitude-rate}
+\end{equation}
+
+\subsection{Error-state propagation}
+The motion model is $\dot{\delta\vb{\omega}} = \vb{w}_\omega$, $\dot{\delta\vb{r}} = \delta\vb{v}$ and $\dot{\delta\vb{v}} = \vb{w}_v$, with white noise of spectral density $q_\omega I_3$ and $q_v I_3$. For constant $\hat{\vb{\omega}}$ and a step $\Delta t$ the transition is exact, with blocks
+\begin{align}
+\Phi_{\alpha\alpha} &= \exp\!\big(-[\tilde{\hat{\vb{\omega}}}]\Delta t\big), \nonumber\\
+\Phi_{\alpha\omega} &= \int_0^{\Delta t}\exp\!\big(-[\tilde{\hat{\vb{\omega}}}]s\big)\,ds, \nonumber\\
+\Phi_{rv} &= \Delta t\, I_3,
+\end{align}
+and identity on the diagonal. With $G(s) = \int_0^s\exp(-[\tilde{\hat{\vb{\omega}}}]u)\,du$, the process noise is
+\begin{align}
+Q_{\alpha\alpha} &= q_\omega\!\int_0^{\Delta t}\! G(s)G(s)^T ds, & Q_{\alpha\omega} &= q_\omega\!\int_0^{\Delta t}\! G(s)\,ds, & Q_{\omega\omega} &= q_\omega\Delta t\, I_3, \nonumber\\
+Q_{rr} &= \tfrac13 q_v\Delta t^3 I_3, & Q_{rv} &= \tfrac12 q_v\Delta t^2 I_3, & Q_{vv} &= q_v\Delta t\, I_3.
+\end{align}
+The integrals over $G$ use Simpson's rule, and the update uses the Joseph form.
+
+\subsection{Gauss--Markov augmentation}
+The measurement is the pose plus a correlated error and white noise, in the tradition of coloured-noise filtering~\cite{bryson1968}:
+\begin{equation}
+\vb{z} = \begin{bmatrix}\delta\vb{\alpha}\\ \delta\vb{r}\end{bmatrix} + \vb{c} + \vb{n}, \qquad \dot{\vb{c}} = -\frac{1}{\tau}\vb{c} + \vb{w}_c, \qquad \mathrm{cov}(\vb{c}) = fR,\quad \mathrm{cov}(\vb{n}) = (1-f)R.
+\label{eq:gm-model}
+\end{equation}
+The total covariance stays $R$. In discrete time, with $\phi = \exp(-\Delta t/\tau)$,
+\begin{equation}
+\vb{c}_{k+1} = \phi\,\vb{c}_k + \vb{w}_k, \qquad \mathrm{cov}(\vb{w}_k) = (1-\phi^2)\,fR_k,
+\label{eq:gm-discrete}
+\end{equation}
+which keeps the stationary covariance $fR$. The innovation and its covariance are
+\begin{equation}
+\vb{y} = \vb{z} - \hat{\vb{c}}, \qquad H = \begin{bmatrix}H_{\mathrm{pose}} & I_6\end{bmatrix}, \qquad S = HPH^T + (1-f)R.
+\label{eq:gm-innovation}
+\end{equation}
+The first pose comes from a measurement that contains $\vb{c}$, so the initial covariance has a cross block between pose and error:
+\begin{equation}
+P_0 = \begin{bmatrix}R & -fR\\ -fR & fR\end{bmatrix}\ \text{on } (\delta\vb{\alpha},\delta\vb{r},\vb{c}),
+\label{eq:gm-initial}
+\end{equation}
+with $\sigma_\omega = 20$\,deg/s and $\sigma_v = 1$\,m/s on the rates. NEES is taken over the 12 shared states. A measurement is rejected when $\vb{y}^TS^{-1}\vb{y}$ exceeds 16.8119, the 99\% point of $\chi^2(6)$. NEES and NIS are the standard consistency statistics~\cite{barshalom2001}.
+
+\subsection{PnP covariance}
+With the state $\vb{x} = (\delta\vb{\theta},\delta\vb{r})$, each keypoint's projection $\vb{u} = \pi(\vb{p}_C)$ has the Jacobian
+\begin{equation}
+\frac{\partial\vb{u}}{\partial\vb{x}} = \frac{\partial\pi}{\partial\vb{p}_C}\begin{bmatrix}-[CB][\tilde{\vb{p}}_B] & I_3\end{bmatrix}, \qquad \frac{\partial\pi}{\partial\vb{p}_C} = \begin{bmatrix}f_x/z & 0 & -f_x x/z^2\\ 0 & f_y/z & -f_y y/z^2\end{bmatrix}.
+\label{eq:pnp-jacobian}
+\end{equation}
+Stacking over the inliers gives $J$. For independent pixel noise of variance $\sigma_{px}^2$ the least-squares solution has covariance $\sigma_{px}^2(J^TJ)^{-1}$, with the same $\delta\vb{\theta}$ as $\delta\vb{\alpha}$ in \cref{eq:attitude-error}. Real keypoint errors break the independence, which is why $\sigma_{px}$ and the block scales in \cref{eq:r-calibrated} are fitted. NEES falls as $1/a^2$, so the fit for mean NEES 6 has the closed form $a^2 = \overline{\mathrm{NEES}}_{a=1}/6$.
+
+\subsection{Abort drift from a V-bar point}
+\label{app:abort-drift}
+From a V-bar point ($x_0 = 0$), the exact CW solution for the along-track position after a velocity $(v_x, v_y)$ is
+\begin{equation}
+y(t) = y_0 + \frac{2}{n}\big(\cos nt - 1\big)v_x + \frac{1}{n}\big(4\sin nt - 3nt\big)v_y,
+\label{eq:abort-drift}
+\end{equation}
+and the radial excursion is $x(t) = \frac{\sin nt}{n}v_x + \frac{2}{n}(1-\cos nt)v_y$. Over one orbital period $T = 2\pi/n = 5933$\,s the periodic terms vanish and the along-track position changes by $-3v_yT$. An along-track velocity of 0.02\,m/s therefore drifts the chaser by 356\,m per orbit, and its sign decides whether the chaser moves away from the target (posigrade, $v_y > 0$) or through it (retrograde). For the adopted $\vb{v}_{\mathrm{post}} = (0.060, 0.025)$\,m/s the radial excursion reaches $2v_y/n + \sqrt{(v_x/n)^2 + (2v_y/n)^2} = 121$\,m, the extent of the free-drift paths in \cref{fig:abort-cases}. This is why $v_{\mathrm{post},y}$ must exceed twice the total velocity-knowledge error (\cref{sec:abort}). The exact state transition matrix is used in every numerical result.
+\FloatBarrier

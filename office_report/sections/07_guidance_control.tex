@@ -1,0 +1,92 @@
+%% =================================================================
+%% 7 GUIDANCE, CONTROL, ALLOCATION
+%% =================================================================
+\section{Guidance, attitude control and thruster allocation}
+\label{sec:guidance}
+
+\subsection{Relative dynamics}
+Relative translation follows the CW equations~\cite{cw1960} in the Hill frame, with $\vb{u}_H$ the thruster acceleration:
+\begin{align}
+\ddot{x} - 2n\dot{y} - 3n^2 x &= u_x, \nonumber\\
+\ddot{y} + 2n\dot{x} &= u_y, \label{eq:cw}\\
+\ddot{z} + n^2 z &= u_z. \nonumber
+\end{align}
+The truth propagation uses the closed-form state transition matrix $\Phi(\Delta t)$ and input matrix $\Gamma(\Delta t)$, with a zero-order hold on $\vb{u}_H$ over each 10\,ms truth step. Two analytic tests guard it: $\Phi$ against an RK4 integration of \cref{eq:cw}, and, over one orbital period, $\Phi(T)$ must return every state except the along-track position, which drifts by $-(6nx_0 + 3\dot{y}_0)T$. Both bodies rotate by Euler's equations, $I\dot{\vb{\omega}} = -\vb{\omega}\times I\vb{\omega} + \vb{\tau}$, with Euler-parameter kinematics. The target is torque-free, and kinetic energy and angular momentum are conserved to $10^{-9}$ over 1000\,s in the unit tests.
+
+\subsection{Reference trajectory}
+The reference is a glide slope along the V-bar. The commanded range rate toward the hold point is
+\begin{equation}
+\dot{\rho}_{\mathrm{ref}} = -\min\!\big(v_{\max},\ (\rho - \rho_{\mathrm{hold}})/\tau_g\big), \qquad v_{\max} = 0.1\ \mathrm{m/s},\ \tau_g = 200\ \mathrm{s},
+\label{eq:glideslope}
+\end{equation}
+which gives a constant-speed leg followed by an exponential arrival.
+
+\subsection{Model-predictive guidance}
+\label{sec:mpc}
+At 1\,Hz, with the estimate $\vb{\xi}_0 = (\vb{\rho}_H, \vb{v}_H)$, the guidance solves over $N = 60$ steps of $T_g = 1$\,s a quadratic program on the discrete CW model $\vb{\xi}_{k+1} = \Phi\vb{\xi}_k + \Gamma\vb{u}_k$:
+\begin{equation}
+\min \sum_{k}\Big(\|\vb{\xi}_k - \vb{\xi}_{\mathrm{ref},k}\|_Q^2 + \|\vb{u}_k\|_R^2\Big) + \|\vb{\xi}_N - \vb{\xi}_{\mathrm{ref},N}\|_P^2 + c_s\|\vb{s}\|_1,
+\label{eq:mpc}
+\end{equation}
+subject to
+\begin{align}
+\|\vb{u}_k\|_\infty &\le u_{\max}, & \|\vb{v}_k\|_\infty &\le v_{\lim}, \nonumber\\
+|x_k|,\ |z_k| &\le -y_k\tan\theta_c + s_k, & \hat{\vb{n}}_k^{T}\vb{\rho}_k &\ge r_{ko} + m_{ko} - s_k, \qquad s_k \ge 0. \label{eq:mpc-constraints}
+\end{align}
+The corridor is a square pyramid of half-angle $\theta_c = 10$\degC{} with its apex at the target; it is convex because the chaser stays at $y < 0$. The slack $\vb{s}$ keeps the problem feasible. \Cref{tab:mpc} gives the settings. The problem is built in sparse form and solved with OSQP~\cite{stellato2020}, warm-started from the previous solution shifted by one step. The first input is held for $T_g$ and converted at 10\,Hz to a force in the chaser frame with the current attitude, $\vb{F}_A = m[AN][NH]\vb{u}_0$.
+
+\begin{table}[htbp]
+\centering
+\caption{MPC settings.}
+\label{tab:mpc}
+\small
+\begin{tabularx}{\linewidth}{@{}L r L@{}}
+\toprule
+\hd{Parameter} & \hd{Value} & \hd{Note} \\
+\midrule
+Horizon, step & 60 steps, 1\,s & CW time constant $1/n = 944$\,s, so 1\,Hz is ample \\
+Position, velocity, input weights & 1, 400, 2000 & Per m$^2$, per (m/s)$^2$, per (m/s$^2$)$^2$ \\
+Terminal scale & 10 & Multiplies the state weights at the last step \\
+Slack cost $c_s$ & $10^4$ per m, L1 & Violations are logged and are an FDIR event \\
+Thrust limit $u_{\max}$ & 0.01\,m/s$^2$ per axis & \\
+Speed limit $v_{\lim}$ & 0.15\,m/s & \\
+Keep-out radius $r_{ko}$, margin $m_{ko}$ & 7\,m, 0.5\,m & \\
+OSQP tolerances & $10^{-6}$ absolute and relative & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Linearising the keep-out sphere.} The constraint $\|\vb{\rho}_k\| \ge r_{ko}$ is non-convex, and OSQP takes constraints only with a fixed matrix per solve. At each predicted step the sphere is therefore replaced by the half-plane tangent to it on the side of the chaser, with normal $\hat{\vb{n}}_k = \vb{\rho}_k^{\mathrm{lin}}/\|\vb{\rho}_k^{\mathrm{lin}}\|$, where $\vb{\rho}^{\mathrm{lin}}_k$ is the previous solution's prediction shifted by one step. The half-plane lies entirely outside the sphere, so the constraint is conservative: any point that satisfies it also satisfies the sphere. The cost is that it forbids paths that curve around the sphere, which the corridor forbids anyway. A second solve refreshes the normals (a two-pass sequential convex approximation), skipped when no normal changes by more than 1\degC. The mode manager checks the true distance against $r_{ko}$ on every truth step, independently of this approximation, so that \req{GUI-01} is measured on the truth and not on the QP.
+
+The QP solves in 2 to 14\,ms with two linearisation passes, and the slack stays at the solver's zero on the nominal scenario.
+
+\subsection{Pointing and attitude control}
+\label{sec:pointing}
+The desired attitude points the camera boresight ($+z_A$) along the target direction $-\vb{\rho}_H$ and keeps $+x_A$ as close as possible to the orbit normal, so that the image does not roll. With the error Euler parameters $\vb{\beta}_e = \vb{\beta}_{AN} \otimes \vb{\beta}^{-1}_{A_dN}$ and the rate error $\delta\vb{\omega}$, the control torque is the quaternion feedback law of Schaub and Junkins~\cite{schaub2018}:
+\begin{equation}
+\vb{\tau} = -K\big(2\,\mathrm{sgn}(\beta_{e,0})\,\vb{\epsilon}_e\big) - P\,\delta\vb{\omega} + \vb{\omega}\times I\vb{\omega},
+\label{eq:att-control}
+\end{equation}
+with $K = I\omega_n^2$, $P = 2\zeta\omega_n I$, $\omega_n = 0.1$\,rad/s and $\zeta = 0.7$, giving a 2\% settling time of about 57\,s. The sign term avoids the long way round. The unit tests require a 20\degC{} step to settle to 2\% in 57\,s with no overshoot above 5\%.
+
+\textbf{Attitude acquisition gate.} APPROACH starts only once the estimated pointing error has been below 1\degC{} for 10\,s. Without this gate, 18 of 20 dispersed seeds exceeded 2\degC{} of pointing error for up to 18\,s from a 5\degC{} initial error. With the gate, the worst pointing in APPROACH and HOLD is 0.39\degC{} and the approach begins 23 to 33\,s later.
+
+\subsection{Thruster configuration and allocation}
+\label{sec:allocation}
+The chaser has twelve 1\,N thrusters, two on each face pushing along the face normal at $\pm0.5$\,m offsets along a perpendicular axis. Each pair gives a pure force when fired together and a pure torque when fired one at a time. The configuration matrix
+\begin{equation}
+B = \begin{bmatrix}\vb{d}_1 & \cdots & \vb{d}_{12}\\ \vb{p}_1\times\vb{d}_1 & \cdots & \vb{p}_{12}\times\vb{d}_{12}\end{bmatrix} \in \mathbb{R}^{6\times12}
+\label{eq:thruster-matrix}
+\end{equation}
+maps the thrust vector $\vb{f}$ to the wrench $\vb{w} = B\vb{f}$ and has rank 6. The allocator solves the bounded least-squares problem
+\begin{equation}
+\min_{\vb{f}}\ \|W(B\vb{f} - \vb{w}_{\mathrm{cmd}})\|^2 + \lambda(\vb{1}^T\vb{f})^2 + \mu\|\vb{f}\|^2, \qquad 0 \le \vb{f} \le f_{\max},
+\label{eq:allocation}
+\end{equation}
+with SciPy's BVLS. $W$ weights torque (10) above force (1), so that pointing is kept when a wrench is not achievable. Since $\vb{f}\ge0$, the total thrust $\vb{1}^T\vb{f}$ is the propellant rate, and penalising its square picks the minimum-fuel solution among those that reproduce the wrench. The value $\lambda = 10^{-7}$ moves the wrench by under $10^{-6}$\,N (the first try, $10^{-4}$, moved it by $1.5\times10^{-4}$\,N), and $\mu = 10^{-9}$ makes the problem strictly convex.
+
+Verification against the exact minimum-fuel linear program (HiGHS) over 2000 admissible wrenches gives a wrench error of $2.5\times10^{-7}$\,N and a total thrust within 0.001\,mN of the minimum. A pulse accumulator applies the 20\,ms minimum on-time, so the smallest pulse delivers 20\,mN\,s of impulse, which matters for milli-newton-metre attitude torques.
+
+\subsection{Thruster-only attitude control: the consequence}
+No reaction wheels are modelled, by decision of the project owner. This is the largest single compromise in the design, and \cref{sec:results-cl} shows its cost: with a 2\degC{} thruster misalignment and attitude-knowledge error, the pointing exceeds 2\degC{} in about half of the Monte Carlo runs. The cause recorded in the review is the combination of the 2\degC{} thruster misalignment with attitude control by thrusters alone: a thruster-only loop cannot correct the misalignment without disturbing the translation.
+\FloatBarrier

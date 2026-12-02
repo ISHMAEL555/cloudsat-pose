@@ -1,0 +1,179 @@
+%% =================================================================
+%% 4 SYSTEM ARCHITECTURE
+%% =================================================================
+\section{Mission scenario and system architecture}
+\label{sec:architecture}
+
+\subsection{Mission scenario}
+The chaser starts at $\vb{\rho}_H = (0, -100, 0)$\,m in the target's Hill frame, which is 100\,m behind the target on the V-bar, with a 5\degC{} initial attitude error. It first acquires the target attitude (INIT), then flies a glide slope along the V-bar to a hold point at $(0,-13,0)$\,m (APPROACH), and then holds (HOLD). A V-bar hold is passively stable, whereas an R-bar hold needs continuous thrust, which is why the V-bar was chosen. The chaser must stay inside a square-pyramid corridor of 10\degC{} half-angle with its apex at the target, and outside a 7\,m keep-out sphere. \Cref{fig:trajectory} shows the nominal path and \cref{tab:scenario} the scenario parameters.
+
+\fullfig{gnc_trajectory.pdf}{Nominal approach in the target's Hill frame, with ideal navigation: the chaser track, the 10\degC{} corridor, the 7\,m keep-out sphere and the 13\,m hold point.}{fig:trajectory}
+
+\begin{table}[htbp]
+\centering
+\caption{Scenario parameters.}
+\label{tab:scenario}
+\small
+\begin{tabularx}{\linewidth}{@{}L L@{}}
+\toprule
+\hd{Parameter} & \hd{Value} \\
+\midrule
+Start state & $\vb{\rho}_H = (0,-100,0)$\,m, at rest relative to the target, 5\degC{} pointing error \\
+Hold point & $(0,-13,0)$\,m \\
+Corridor & Square pyramid, 10\degC{} half-angle, apex at the target \\
+Keep-out sphere & 7\,m radius about the target body origin (MPC margin 0.5\,m) \\
+Reference speed on the glide slope & Up to 0.1\,m/s, then exponential arrival with $\tau_g = 200$\,s \\
+Hold entry & Inside a 0.5\,m box with speed below 2\,cm/s for 30\,s \\
+Nominal duration to HOLD & About 1464\,s from the start in the ideal-navigation run \\
+Target tumble & Torque-free; the rendered runs use 0 or 2\degC/s, the test sequences 6 and 9\degC/s \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Choice of hold range}
+\label{sec:hold-range}
+Requirement \req{GUI-04} asks that all 11 keypoints stay in the image in the worst combination of target orientation, hold-position error (0.5\,m, the \req{GUI-02} limit) and pointing error (2\degC, the \req{CTL-01} limit). The keypoints reach 2.99\,m from the body origin at the worst corner. \Cref{tab:hold-range} gives the exact bound, computed over 20\,000 random orientations against the binding vertical half-field of 19.09\degC. The hold range of 13\,m leaves 1.51\degC{} (20\,px) of margin with all three worst cases stacked. A hold at 12\,m would pass on paper with only 2.3\,px of margin, which leaves no room for the detector; a hold at 14\,m gains margin but gives up resolution on the target.
+
+\begin{table}[htbp]
+\centering
+\caption{Choice of hold range: worst keypoint angle with all worst cases stacked, against the 19.09\degC{} vertical half-field.}
+\label{tab:hold-range}
+\small
+\begin{tabularx}{\linewidth}{@{}c C C C C@{}}
+\toprule
+\hd{Hold range} & \h{Worst angle incl.\\0.5\,m error} & \h{Plus 2\degC{}\\pointing} & \h{Margin\\(\degC)} & \h{Margin\\(px)} \\
+\midrule
+10\,m & 20.43\degC & 22.43\degC & $-3.33$ & $-46$ \\
+12\,m & 16.92\degC & 18.92\degC & 0.17 & 2.3 \\
+\textbf{13\,m} & \textbf{15.58\degC} & \textbf{17.58\degC} & \textbf{1.51} & \textbf{20} \\
+14\,m & 14.45\degC & 16.45\degC & 2.65 & 35 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Frames and conventions}
+\label{sec:frames}
+\Cref{tab:frames} defines the frames. Attitudes are scalar-first Euler parameters (quaternions) $\vb{\beta}$ and direction cosine matrices (DCMs) $[XY]$ with $\vb{v}_X = [XY]\vb{v}_Y$, following Schaub and Junkins~\cite{schaub2018}. The pose pipeline works in the camera frame, with the target pose $(\vb{\beta}_{BC}, \vb{r}_C)$, and the closed loop works in the Hill frame. They are related by
+\begin{equation}
+\vb{r}_C = [CA][AN][NH](-\vb{\rho}_H), \qquad [BC] = [BN][NA][AC].
+\label{eq:frames}
+\end{equation}
+A point in the body frame projects into the camera frame as $\vb{p}_C = [CB]\vb{p}_B + \vb{r}_C$.
+
+\begin{table}[htbp]
+\centering
+\caption{Reference frames.}
+\label{tab:frames}
+\small
+\begin{tabularx}{\linewidth}{@{}c L@{}}
+\toprule
+\hd{Frame} & \hd{Definition} \\
+\midrule
+$\mathcal{N}$ & Inertial. \\
+$\mathcal{H}$ & Target-centred Hill frame: $x$ radial outward, $y$ along-track, $z$ orbit normal. $\vb{\rho}_H$ and $\vb{v}_H$ are the chaser's position and velocity relative to the target, in $\mathcal{H}$. \\
+$\mathcal{B}$ & CloudSat body frame: origin at the bus box centre (not the centre of mass), $+\hat{b}_z$ along the radar boresight, $+\hat{b}_y$ along the solar-array axis. \\
+$\mathcal{A}$ & Chaser body frame. In this work the camera frame equals $\mathcal{A}$ ($[CA] = I$), kept as a configurable DCM. \\
+$\mathcal{C}$ & Camera frame, OpenCV convention: $+\hat{c}_z$ boresight, $+\hat{c}_x$ right, $+\hat{c}_y$ down. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Functional architecture}
+\label{sec:functional}
+\Cref{fig:arch} shows the closed loop. Each block is one module with one public call, and the signals that cross a boundary are the frozen data classes of the software. Only the simulation module sees all of them. It schedules three rates: truth dynamics at 100\,Hz; navigation, pointing, control and allocation at 10\,Hz; and the MPC at 1\,Hz. \Cref{tab:rates} lists the functions with their rates and the measured cost of each.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+\node[blk,text width=3.9cm] (plant) at (0,0) {\textbf{Truth dynamics}\\100\,Hz; CW translation, Euler's equations for both bodies};
+\node[blk,text width=3.9cm] (perc) at (5.3,0) {\textbf{Perception}\\Blender render, YOLOv8n-pose, EPnP + RANSAC + LM, calibrated $R$};
+\node[blk,text width=3.9cm] (nav) at (10.6,0) {\textbf{Navigation}\\10\,Hz; MEKF (pose, spin), CW EKF ($\vb{\rho},\vb{v}$), guard, rule-based FDIR};
+\node[blk,text width=3.9cm] (alloc) at (0,-3.1) {\textbf{Allocation and pulses}\\BVLS over 12 thrusters, 20\,ms minimum on-time};
+\node[blk,text width=3.9cm] (ctl) at (5.3,-3.1) {\textbf{Attitude control}\\PD on Euler parameters, plus the guidance force, as a wrench};
+\node[blk,text width=3.9cm] (gui) at (10.6,-3.1) {\textbf{Guidance, pointing, abort}\\MPC (OSQP, 1\,Hz); boresight pointing; accelerometer-closed burn};
+\node[blk,text width=3.9cm] (fdir) at (0,-6.2) {\textbf{Thruster FDIR}\\Wrench residual from the accelerometer; isolation by valve-off};
+\node[blk,text width=3.9cm] (mm) at (10.6,-6.2) {\textbf{Mode manager}\\INIT, APPROACH, HOLD, ABORT};
+\draw[arr] (plant) -- node[lab,above] {pose} (perc);
+\draw[arr] (perc) -- node[lab,above] {pose, $R$} (nav);
+\draw[arr] (nav) -- node[lab,right] {estimate} (gui);
+\draw[arr] (gui) -- node[lab,above] {force} (ctl);
+\draw[arr] (ctl) -- node[lab,above] {wrench} (alloc);
+\draw[arr] (alloc) -- node[lab,left] {thrust} (plant);
+\draw[arr] (alloc) -- node[lab,left] {on-times} (fdir);
+\draw[arr] (fdir) -- node[lab,above] {isolation} (mm);
+\draw[arr] (mm) -- node[lab,right] {mode} (gui);
+\end{tikzpicture}
+\caption{Closed-loop architecture. The accelerometer measures the chaser's specific force and feeds the abort burn and the thruster monitor. With ideal navigation the perception and navigation blocks are replaced by the truth.}
+\label{fig:arch}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Functions, rates and cost. Cost is the mean time per call on the development laptop; PERF limits are in \cref{tab:req-gnc}.}
+\label{tab:rates}
+\small
+\begin{tabularx}{\linewidth}{@{}L r L@{}}
+\toprule
+\hd{Function} & \hd{Rate} & \hd{Cost and remark} \\
+\midrule
+Truth dynamics (CW, Euler, thrusters) & 100\,Hz & Exact CW state transition with zero-order hold \\
+Perception (render excepted), YOLO on GPU, PnP & 10\,Hz & 13.6\,ms and 2.6\,ms median (\cref{tab:timing}) \\
+Navigation (MEKF, CW EKF, rules) & 10\,Hz & C++ filters: 11\,$\mu$s per update against 1.4\,ms in Python \\
+Pointing, control, allocation & 10\,Hz & 0.58\,ms mean with the MPC step included \\
+MPC guidance & 1\,Hz & 2 to 14\,ms per solve, 19\,ms worst on the 20 dispersed ideal runs \\
+Abort burn and thruster monitor & 10\,Hz & Negligible \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Vision and navigation chain}
+\label{sec:chain}
+\Cref{fig:chain} shows the signal chain from an image to a navigation state, and \cref{tab:interfaces} gives the interfaces and the measured stage latencies. A frame passes through the detector, the pose solver and the covariance calibration, and then through the 99\% gate of the MEKF. A start-up guard decides whether the filter starts or restarts. Without a valid measurement the filter propagates only (coasts).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\node[blk,text width=2.35cm] (img) at (0,0) {\textbf{Camera}\\640 $\times$ 480\\10\,Hz};
+\node[blk,text width=2.35cm] (yolo) at (3.3,0) {\textbf{YOLOv8n-pose}\\11 keypoints, confidences, box};
+\node[blk,text width=2.35cm] (pnp) at (6.6,0) {\textbf{EPnP, RANSAC, LM}\\confidence $>0.5$, at least 6 inliers};
+\node[blk,text width=2.35cm] (cov) at (9.9,0) {\textbf{Calibrated $R$}\\$\sigma_{px} = a\, d_{box}$, block scales};
+\node[blk,text width=2.35cm] (gate) at (13.2,0) {\textbf{99\% gate}\\NIS $\le 16.81$};
+\node[blk,text width=2.35cm,minimum height=17mm] (filt) at (13.2,-2.6) {\textbf{Pose filter}\\GM-MEKF, 18 states, start-up and restart guard};
+\draw[arr] (img) -- (yolo);
+\draw[arr] (yolo) -- (pnp);
+\draw[arr] (pnp) -- (cov);
+\draw[arr] (cov) -- (gate);
+\draw[arr] (gate) -- node[lab,right] {accepted} (filt);
+\end{tikzpicture}
+\caption{Vision and pose-filter chain.}
+\label{fig:chain}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Interfaces of the vision chain. Latency is the median per stage, with YOLO on the GPU and the PNG read included.}
+\label{tab:interfaces}
+\small
+\begin{tabularx}{\linewidth}{@{}L L c r@{}}
+\toprule
+\hd{Signal} & \hd{Frame and units} & \hd{Rate} & \h{Stage\\latency (ms)} \\
+\midrule
+Image, 640 $\times$ 480 RGB & Pixels & 10\,Hz & \NA \\
+Keypoints, confidences, box & Image, OpenCV pixels & 10\,Hz & 13.61 \\
+Pose $\vb{\beta}_{BC}$, $\vb{r}_C$, covariance $R$ ($6\times6$) & $\mathcal{B}$ from $\mathcal{C}$; rad, m & 10\,Hz & 2.63 \\
+State $\vb{\beta}_{BC}$, $\vb{\omega}$, $\vb{r}$, $\vb{v}$ and $P$ & rad/s in $\mathcal{B}$; m and m/s in $\mathcal{C}$ & 10\,Hz & 0.25 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Software architecture}
+The software is organised so that each element of \cref{fig:arch} can be verified alone.
+\begin{itemize}
+\item \texttt{blender/}: model preparation, keypoint labels, dataset and sequence rendering.
+\item \texttt{pose/}: keypoint evaluation, EPnP--RANSAC--LM solver, covariance calibration. Numpy only.
+\item \texttt{filter/}: the Gauss--Markov MEKF, the start-up guard and the stress tests. Numpy only.
+\item \texttt{gnc/}: dynamics, guidance, control, allocation, mode manager, abort, FDIR, sensors, navigation and the Monte Carlo driver. Every run directory stores its configuration, seed, configuration hash and a software-version stamp with a modified-since-freeze flag.
+\item \texttt{cpp/nav/}: C++ ports of the MEKF and CW EKF, called from the loop, and checked against the Python filters.
+\item \texttt{tests/}: 660 automated tests (\cref{sec:test-levels}).
+\end{itemize}
+\FloatBarrier

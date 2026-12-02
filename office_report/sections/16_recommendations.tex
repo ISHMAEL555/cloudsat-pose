@@ -1,0 +1,22 @@
+%% =================================================================
+%% 16 RECOMMENDATIONS
+%% =================================================================
+\section{Recommendations and future work}
+\label{sec:recommendations}
+
+In order of priority. The first reduces the largest uncertainty; the next three each address a failed or partial requirement, ordered by their effect on safety.
+
+\begin{enumerate}
+\item \textbf{Hardware-in-the-loop imagery with independent ground truth.} A 3D-printed model with ArUco ground truth is the cheapest route to TRL 4. It would measure the sim-to-real gap, and whether real errors share the observed correlation structure, which is what decided the closed-loop result (R-01, R-02).
+\item \textbf{Recovery after a stuck-off thruster} (OI-1: \req{FDIR-04}, \req{GUI-01} corridor). It is the only open item that touches safety: 2 of 50 runs end in APPROACH and 5 overrun the corridor. A diagnosis on the existing logs comes first, followed by a variant that switches to the accelerometer only on a mismatch between the commanded and the measured wrench, since feeding the accelerometer always costs \req{GUI-02} at spin 0.
+\item \textbf{Reaction wheels} (OI-2: \req{CTL-01}). The only structural fix for pointing, since a thruster-only loop cannot correct a 2\degC{} misalignment without disturbing the translation. It is outside the current design by the owner's decision and would need a new one.
+\item \textbf{Measured acceleration into the CW EKF on a disagreement} (OI-3: \req{NAV-06}, \req{NAV-07}). Velocity misses by millimetres; a design variant exists in the design notes and was not adopted.
+\item \textbf{An abort-attitude check that includes the attitude torque} (OI-4: \req{FDIR-05}). 10 of 93 burns after an isolation end on the stall rule.
+\item \textbf{Spin-rate convergence after an MEKF restart} (OI-5: \req{NAV-03}). One run per Monte Carlo set keeps a 4.5 to 7.1\degC/s error at the hold.
+\item \textbf{A tightly coupled filter} that updates on keypoints directly rather than on a PnP pose. It could weight individual keypoints and model their errors, which targets \req{PE-04}a and OI-6 at the source. Not prototyped.
+\item \textbf{Perception beyond the nominal case:} the far leg, Earth in the frame, eclipse, and domain randomisation of materials and sensor effects (R-09, R-11).
+\item \textbf{Embedded timing on a flight-representative processor} (R-10).
+\item \textbf{An independent review} of the design and the verification, and recording of requirements before any verification run.
+\end{enumerate}
+Each of the closed-loop items needs its own tuning seeds, or a diagnosis on read seeds, and a new held-out campaign.
+\FloatBarrier

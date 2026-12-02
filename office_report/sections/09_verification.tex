@@ -1,0 +1,71 @@
+%% =================================================================
+%% 9 VERIFICATION AND VALIDATION APPROACH
+%% =================================================================
+\section{Verification and validation approach}
+\label{sec:vv}
+
+\subsection{Test levels}
+\label{sec:test-levels}
+Verification terms follow ECSS-E-ST-10-02C~\cite{ecss1002} as a guide. This report does not claim conformance with the standard, and everything is verified in simulation.
+\begin{itemize}
+\item \textbf{Unit.} A suite of 660 automated tests covers the mathematics of every module: DCM round-trips, numerical Jacobians, the transition matrix against nonlinear propagation, chi-square constants against SciPy, CW against RK4, allocation against a linear program, and the C++ filters against Python.
+\item \textbf{Component.} The detector and pose solver are tested against rendered labels. The filters are tested on simulated noise of the kind they assume, where the mean NEES must be within 1.5 of 12 and the mean NIS within 0.3 of 6, which separates filter defects from data effects.
+\item \textbf{End-to-end.} The frozen pose pipeline on one test sequence, and the closed loop on held-out Monte Carlo and rendered runs.
+\item \textbf{Fault injection.} Gross measurements, gaps, bursts, stuck-on and stuck-off thrusters.
+\end{itemize}
+
+\subsection{Data separation and configuration freeze}
+\label{sec:freeze}
+Each stage used separate data for choosing and for testing.
+\begin{itemize}
+\item \emph{Pose pipeline.} The validation set chose the PnP settings, calibrated $R$ and selected the checkpoint, so its results are slightly optimistic. The tuning sequence chose the filter's settings and the guard's $N$ and was then reused for the stress tests. The test sequence was not used for tuning, but it was not entirely unseen: an earlier stage ran PnP on it to validate $R$, without fitting to it. Before the final run, \repofile{configs/final.yaml} (weights hash, PnP settings, $R$ constants, filter, gate and guard) was recorded, and \repofile{run_sequence.py} stops if the code or weights differ from it.
+\item \emph{Closed loop.} Every campaign froze its tuning and its software version before any held-out seed ran, and ran from an unmodified copy of that version. Tuning seeds and held-out seeds are disjoint ranges. Each run directory holds its configurations, seed, configuration hash and a software-version stamp with a modified-since-freeze flag. Failure rates are reported with one-sided 95\% Clopper--Pearson upper bounds~\cite{clopper1934}. Fixed-seed regression tests re-run saved scenarios from their stored configurations and compare row for row, with BLAS pinned to one thread so that summation order is reproducible.
+\end{itemize}
+
+\subsection{Monte Carlo campaign design}
+\label{sec:mc-design}
+\Cref{tab:mc} gives the layout of a held-out campaign: 850 Monte Carlo runs and 24 rendered runs. The Monte Carlo draws pose errors from a measured error model, the view field of \cref{sec:view-field}, at about 2 minutes per run, so a full campaign takes about 4 hours on 8 processes. Rendering a 200-run set would take about 100 hours, which is why the rendered set is limited to 24 runs. The Monte Carlo therefore gives the rates; the rendered runs check that the error model has not hidden a failure.
+
+\begin{table}[htbp]
+\centering
+\caption{Held-out campaign layout.}
+\label{tab:mc}
+\small
+\begin{tabularx}{\linewidth}{@{}L r L@{}}
+\toprule
+\hd{Set} & \hd{Runs} & \hd{Dispersed} \\
+\midrule
+Approach, spin 0 & 200 & Initial state, Sun (beta angle, phase in the sunlit window), target inertia $\pm10\%$ per axis, thruster misalignment 2\degC, attitude knowledge \\
+Approach, spin 2\degC/s & 200 & The same, with the spin axis drawn on the sphere \\
+Back-lit & 100 & The back-lit geometry, the rest as above \\
+Faults & 3 $\times$ 50 & One stuck-off thruster, one stuck-on thruster, or one burst fault per run \\
+Abort sweep & 200 & Scripted aborts uniform over APPROACH and HOLD \\
+\midrule
+Rendered (separate) & 24 & 10 at spin 0, 10 at spin 2\degC/s, 4 back-lit; every frame rendered in Blender \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Measured error model: the view field}
+\label{sec:view-field}
+The first closed-loop error model was synthetic: a PnP error that was 40\% correlated with a 1.3\,s time constant, the structure found in the pose-pipeline tests. It was replaced after rendered frames showed it to be wrong in structure (\cref{sec:finding-structure}). The replacement is a model measured from a rendering sweep. The pose error is drawn as
+\begin{equation}
+\vb{e}(t) = F_{\mathrm{mean}}(g) + F_{\mathrm{scatter}}(g)\big(\sqrt{1-a}\,\vb{c}(t) + \sqrt{a}\,\vb{w}(t)\big), \qquad g = (\mathrm{view}_B,\ \mathrm{roll},\ \mathrm{range}),
+\label{eq:view-field}
+\end{equation}
+where $F$ is a measured field, $\vb{c}$ a unit Gauss--Markov process and $\vb{w}$ white noise. $F$ holds, per cell of a grid over the camera direction in the body frame (a Fibonacci sphere of 2000 directions, about 4.5\degC{} apart), 8 roll bins and 3 ranges (13, 20, 30\,m), the mean pose error, the residual scatter, the share of frames without a solution, and the share and mean of gross solutions.
+
+A frame fails when the interpolated no-solution share exceeds a threshold drawn once per run, so that a static view fails for as long as it holds, which reproduces the dropouts seen on rendered runs with a static view, and a marginal region fails in a share of runs equal to its no-solution share. The sweep renders $2000 \times 8 \times 3 = 48\,000$ frames through the frozen pipeline. The field was validated out of sample, against the recorded views of rendered held-out runs, against acceptance rules fixed beforehand: correlation time within a factor 2, correlated fraction within 0.1, dropout-length P90 within a factor 2.
+
+\subsection{Statistical treatment}
+\begin{itemize}
+\item \emph{Rates} of rare events (false aborts, keep-out entries) are reported as counts with one-sided 95\% upper bounds. With $N = 200$, zero events give a bound of 1.5\%; with $N = 100$, one event gives 4.7\%, which is the most that can pass a 5\% requirement at that sample size.
+\item \emph{Continuous measures} are reported by median, 95th percentile and maximum per run, and requirement exceedances are counted per run.
+\item \emph{Correlated samples.} Frames within a run are strongly correlated (\cref{sec:mekf}), so per-frame percentiles of a single sequence describe that run, not a population. Where a band is quoted for such a run, the effective number of independent samples is estimated from the correlation time.
+\item \emph{Verdicts} are made on the requirement's own row and statistic, not on an average across sets.
+\end{itemize}
+
+\subsection{Independence of the reviews}
+\label{sec:independence}
+Design notes, requirements and expected results were written before the code and before each held-out run, and each development stage closed with a review recorded in its results note. Those reviews were performed within the project, with AI-assisted tooling used for the closed-loop stages, and the project owner retained the decisions that set the verification bar: no requirement is relaxed after a miss, and no reaction wheels are added. The reviews were therefore internal, not performed by a separate engineering authority. A formal independent design review is recommended before any use of this design beyond simulation.
+\FloatBarrier

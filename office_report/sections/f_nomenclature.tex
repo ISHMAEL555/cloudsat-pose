@@ -1,0 +1,65 @@
+%% =================================================================
+%% APPENDIX F NOMENCLATURE
+%% =================================================================
+\section{Acronyms and notation}
+\label{app:acronyms}
+
+\subsection{Acronyms}
+{\small
+\begin{longtable}{@{}P{0.14\linewidth} P{0.76\linewidth}@{}}
+\toprule
+\hd{Acronym} & \hd{Meaning} \\
+\midrule
+\endhead
+BVLS & Bounded-variable least squares \\
+CW & Clohessy--Wiltshire \\
+DCM & Direction cosine matrix \\
+EKF & Extended Kalman filter \\
+EPnP & Efficient Perspective-n-Point~\cite{lepetit2009} \\
+FDIR & Fault detection, isolation and recovery \\
+GM & Gauss--Markov \\
+GNC & Guidance, navigation and control \\
+HIL & Hardware in the loop \\
+LM & Levenberg--Marquardt \\
+LP & Linear program \\
+mAP & Mean average precision \\
+MEKF & Multiplicative extended Kalman filter \\
+MPC & Model-predictive control \\
+NEES & Normalised estimation error squared \\
+NIS & Normalised innovation squared \\
+OSQP & Operator Splitting Quadratic Program solver \\
+PCK & Percentage of correct keypoints; PCK@5\,px counts errors of at most 5\,px \\
+PnP & Perspective-n-Point \\
+QP & Quadratic program \\
+RANSAC & Random sample consensus \\
+RMS, P95 & Root mean square; 95th percentile \\
+TRL & Technology readiness level \\
+YOLO & You Only Look Once detector family \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Symbols}
+{\small
+\begin{longtable}{@{}P{0.14\linewidth} P{0.76\linewidth}@{}}
+\toprule
+\hd{Symbol} & \hd{Meaning} \\
+\midrule
+\endhead
+$\vb{\beta}_{BC}$ & Euler parameters of $\mathcal{B}$ relative to $\mathcal{C}$, scalar first \\
+$[BC]$ & DCM with $\vb{v}_B = [BC]\vb{v}_C$ \\
+$\vb{r}$, $\vb{v}$ & Position and velocity of the target in the camera frame \\
+$\vb{\rho}_H$, $\vb{v}_H$ & Chaser position and velocity relative to the target, in the Hill frame \\
+$\vb{\omega}$ & Angular velocity of $\mathcal{B}$ relative to $\mathcal{C}$, in $\mathcal{B}$ \\
+$\delta\vb{\alpha}$ & Attitude error \\
+$\vb{c}$, $\tau$, $f$ & Time-correlated measurement error, its correlation time and its share of $R$ \\
+$R$, $P$, $S$ & Measurement, state and innovation covariance \\
+$q_\omega$, $q_v$ & Spectral densities of the random walks on $\vb{\omega}$ and $\vb{v}$ \\
+$n$ & Orbital mean motion \\
+$\epsilon_v$ & Velocity-knowledge bound at an abort \\
+$e_{\mathrm{acc}}$, $e_{\mathrm{total}}$ & Accelerometer error budget; total velocity error at the end of an abort burn, $\epsilon_v + e_{\mathrm{acc}}$ \\
+$\vb{v}_{\mathrm{post}}$ & Commanded post-burn velocity of the abort, in $\mathcal{H}$ \\
+$d_{\mathrm{box}}$ & Diagonal of the predicted bounding box in the image, in pixels \\
+\bottomrule
+\end{longtable}
+}

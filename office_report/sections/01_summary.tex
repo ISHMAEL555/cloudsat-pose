@@ -1,0 +1,59 @@
+%% =================================================================
+%% 1 EXECUTIVE SUMMARY
+%% =================================================================
+\section{Executive summary}
+\label{sec:summary}
+
+\textbf{Purpose.} Proximity operations around a tumbling, non-cooperative spacecraft must work without fiducials, without a cooperative target and, in this study, with one monocular camera. This report describes a complete chain for that problem and measures it: perception, pose filtering, relative-motion filtering, guidance, attitude control, thruster allocation, mode management, abort and fault management. The question it answers is not only how accurate the pose is, but whether a chaser that depends on that pose can approach safely, abort safely, and survive faults in its own sensor, filter and thrusters.
+
+\textbf{What was built.}
+\begin{itemize}
+\item \emph{A vision pipeline} that finds 11 keypoints on CloudSat with YOLOv8n-pose, solves the pose with EPnP, RANSAC and Levenberg--Marquardt refinement, and attaches a covariance calibrated against truth.
+\item \emph{A pose filter,} an 18-state Gauss--Markov MEKF that models the strong frame-to-frame correlation of the PnP error, and a \emph{CW EKF} for the chaser's relative position and velocity.
+\item \emph{A closed loop:} 12-thruster chaser, model-predictive guidance (OSQP) along a V-bar glide slope to a 13\,m hold, thruster-only pointing, minimum-fuel allocation, a mode manager, an accelerometer-closed abort burn, and an FDIR layer.
+\item \emph{A verification campaign:} one frozen end-to-end run, and 850 Monte Carlo plus 24 rendered held-out closed-loop runs on an error model measured from 48\,000 rendered frames.
+\end{itemize}
+
+\textbf{Headline results.} \Cref{tab:exec-results} gives the figures. All come from simulation with synthetic imagery.
+
+\begin{table}[htbp]
+\centering
+\caption{Headline results.}
+\label{tab:exec-results}
+\small
+\begin{tabularx}{\linewidth}{@{}L L@{}}
+\toprule
+\hd{Measure} & \hd{Result} \\
+\midrule
+Keypoint error (1000 validation images) & Mean 2.52\,px, median 1.95\,px, P95 6.51\,px; PCK@5\,px 91.1\% \\
+Pose filter on the frozen test sequence (60\,s, 6\degC/s, about 20\,m) & Attitude 1.84\degC{} RMS, position 0.153\,m RMS (0.73\% of range), rate 0.50\degC/s RMS, velocity 0.0130\,m/s RMS \\
+Pipeline timing & 16.5\,ms per frame with YOLO on the GPU (61 frames/s) and 40.4\,ms on the CPU, against a 100\,ms frame period \\
+Rendered closed-loop approach, 24 held-out runs & 23 reach the 13\,m hold; one aborts on vision loss; all 23 meet the hold-accuracy requirement \\
+7\,m keep-out sphere, 850 Monte Carlo and 24 rendered runs & No entry in 874 runs; closest approach 8.99\,m \\
+False aborts in the nominal Monte Carlo sets (200, 200, 100 runs) & 0, 0 and 1; one-sided 95\% upper bounds 1.5\%, 1.5\% and 4.7\%, against a 5\% requirement \\
+Closed-loop requirements (25) & 13 met, 6 met in part, 6 not met \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Compliance.} \Cref{sec:compliance-pe} assesses the 9 pose-estimation requirements (10 lines: 6 compliant, 3 partial, 1 non-compliant) and \cref{sec:compliance-gnc} the 25 closed-loop requirements. The main shortfalls are these.
+\begin{itemize}
+\item \emph{Thruster-only pointing} exceeds the 2\degC{} requirement in about half of the runs (236 of 499), because a 2\degC{} thruster misalignment and the attitude-knowledge error cannot be corrected without reaction wheels (\req{CTL-01}).
+\item \emph{Navigation accuracy sits at the margin.} Attitude knowledge is 1 to 2\% over the 3\degC{} requirement in Monte Carlo (\req{NAV-02}), and velocity misses the 5\,mm/s requirement by millimetres in 47 of 499 runs (\req{NAV-06}).
+\item \emph{An undetected stuck-off thruster} that the commands seldom use leaves 2 of 50 runs in APPROACH and 5 overrunning the corridor (\req{FDIR-04}, \req{GUI-01}).
+\item \emph{The filter gains less over raw PnP than targeted.} Position RMS improves by 41\%, but attitude RMS by only 19.3\% against a 30\% target (\req{PE-04}), because the dominant error is time-correlated and cannot be averaged out.
+\end{itemize}
+
+\textbf{Principal findings.}
+\begin{enumerate}
+\item \textbf{The structure of the measurement error decides the closed-loop result, more than its size.} PnP errors on rendered images are 87 to 98\% correlated over 11 to 30\,s. An error model with the right per-frame size and the wrong time structure was optimistic about every failure that later cost runs: dropouts, bursts of the same gross error and slow bias. The campaign therefore uses an error model measured from rendered frames (\cref{sec:view-field}).
+\item \textbf{Consistency statistics found defects that accuracy metrics hid.} A plain filter looked acceptable in RMS while its NEES was 36.6 against an expected 12; a filter whose NIS looked healthy still had a pose error above its band (\cref{sec:findings}).
+\item \textbf{One mechanism, the CW EKF lock-out, caused every remaining false abort and the one keep-out entry of the earlier campaign.} It was removed by a change of design, not by a parameter change. After that, no keep-out entry occurred in 850 runs (\cref{sec:finding-lockout}).
+\item \textbf{A detector tuned to its own false alarms has no margin.} The NIS-divergence abort fired only as a false alarm in all 17 observed cases; the cure was to change what its window counts, not to raise its bound (\cref{sec:finding-nis}).
+\item \textbf{The abort is designed around navigation knowledge, not around the burn.} No single-burn abort is passively safe unless the velocity at the trigger is known to a few mm/s, and that bound became a navigation requirement (\cref{sec:abort}).
+\end{enumerate}
+
+\textbf{Maturity.} Technology readiness level 3 is assessed (\cref{sec:trl}). All images are rendered, the target dynamics use an assumed inertia, and no hardware, real imagery or flight processor has been used. No independent review of the design has taken place (\cref{sec:independence}).
+
+\textbf{Recommendations} (\cref{sec:recommendations}), in order: hardware-in-the-loop imagery with independent ground truth; a recovery strategy for the stuck-off thruster, the only open item that touches safety; reaction wheels for pointing; a measured-acceleration input to the CW EKF; and an abort-attitude check that includes the attitude torque.
+\FloatBarrier

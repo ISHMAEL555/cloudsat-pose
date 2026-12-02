@@ -1,0 +1,96 @@
+%% =================================================================
+%% 12 DEVELOPMENT FINDINGS
+%% =================================================================
+\section{Development findings}
+\label{sec:findings}
+
+The closed loop was developed by repeated cycles of one pattern: measure on held-out seeds, find the mechanism behind a failure, change the design so that the mechanism disappears, and measure again on new seeds. This section records the findings that changed the design. Each is stated as symptom, cause, remedy and evidence, so that a reader can see why a rule or a parameter of \cref{sec:fdir,sec:nav} exists. \Cref{tab:campaigns} summarises how the held-out Monte Carlo campaigns evolved.
+
+\begin{table}[htbp]
+\centering
+\caption{Held-out Monte Carlo campaigns of the finished design's development. False-abort figures are for the three nominal sets (spin 0, spin 2, back-lit; 200, 200, 100 runs).}
+\label{tab:campaigns}
+\small
+\begin{tabularx}{\linewidth}{@{}c L L L@{}}
+\toprule
+\hd{Campaign} & \hd{Design state} & \hd{Nominal false aborts} & \hd{Keep-out entries} \\
+\midrule
+1 & FDIR layer and measured error model first in the loop & Bounds 13.1, 6.5, 11.5\%: requirement not met & 2 in 850 (6.75\,m, back-lit, lock-out chain; 6.96\,m, stuck-off, abort-attitude flaw) \\
+2 & Degraded-frame defect fixed; abort attitude checked for feasibility after a thruster isolation & 5, 11, 3 (bounds 5.2, 8.9, 7.6\%): requirement not met & 1 in 850 (6.86\,m; lock-out chain) \\
+3 & CW EKF keeps its estimate through a disagreement; streak restart; abort stall rule; C++ filters in the loop & 1, 1, 1 (bounds 2.3, 2.3, 4.7\%): met & 0 in 850 \\
+4 (final) & NIS window counts full six-row updates only & 0, 0, 1 (bounds 1.5, 1.5, 4.7\%): met & 0 in 874 (incl.\ 24 rendered) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{F-01: The error model had the right size and the wrong structure}
+\label{sec:finding-structure}
+\textbf{Symptom.} With the filters in the loop on a synthetic error model, the loop looked healthy. With rendered frames, three of 24 runs failed to reach the hold, and the filter's consistency statistics were wrong (\cref{sec:finding-structure-results}).\\
+\textbf{Cause.} Rendered PnP errors are 87 to 98\% correlated over 11 to 30\,s, not 40\% over 1.3\,s. A static view keeps its bias, dropouts are set by the view and last up to 38\,s, and gross frames come in bursts at particular views. The synthetic model matched the per-frame size and none of this structure.\\
+\textbf{Remedy.} The view-field error model of \cref{sec:view-field}, measured from 48\,000 rendered frames and validated out of sample.\\
+\textbf{Evidence.} \Cref{fig:paired-errors}; \cref{sec:cl-errors}. Every failure that cost runs in the rendered loop came from something that the synthetic model left out.
+
+\subsection{F-02: No short vision-loss limit is safe}
+\label{sec:finding-vision}
+\textbf{Symptom.} A rule that declared vision loss after 15 consecutive frames (1.5\,s) without an accepted PnP aborted on frames that were merely hard.\\
+\textbf{Cause.} A static view can keep a bad geometry, and so lose the PnP solution, for as long as the geometry holds. Any fixed short limit is therefore either unsafe or a source of false aborts.\\
+\textbf{Remedy.} Frames without a PnP solution are coasted for up to 30\,s (300 frames) before a vision-loss abort. Solved frames that the gates reject are handled by the disagreement logic of F-04 and not by this timer.\\
+\textbf{Evidence.} The three vision-loss aborts of the final campaign are all the 30\,s rule (\cref{sec:cl-final}).
+
+\subsection{F-03: Degraded frames did not reset the vision-loss count}
+\label{sec:finding-degraded}
+\textbf{Symptom.} In the first campaign 18 of the 200 spin-0 runs ended in a vision-loss abort.\\
+\textbf{Cause.} A defect: 14 of the 18 aborts came from degraded frames, accepted by the CW EKF, that did not reset the vision-loss count.\\
+\textbf{Remedy.} A degraded frame that the CW EKF accepts now resets the count, as designed. At spin 0 the number of such aborts fell from 18 to 5 on new seeds, and no abort remained that had degraded frames accepted by the CW EKF.\\
+\textbf{Evidence.} Second campaign, \cref{tab:campaigns}. This defect was found only on held-out seeds and not in tuning, which supports the discipline of \cref{sec:freeze}.
+
+\subsection{F-04: The CW EKF lock-out}
+\label{sec:finding-lockout}
+\textbf{Symptom.} After the earlier fixes, every remaining false abort and the one keep-out entry of the second campaign had the same chain (\cref{fig:keepout-chain}, seed 11003, closest approach 6.86\,m).
+\begin{enumerate}
+\item In HOLD at 1197\,s the CW EKF accepts one bad frame that moves its estimate by 0.94\,m along-track and leaves a velocity error of 0.07 to 0.10\,m/s.
+\item The MPC brakes and then pushes at its 0.01\,m/s$^2$ limit; the true along-track velocity reaches $+0.117$\,m/s, toward the target.
+\item From 1212\,s the filter rejects every correct frame. Its estimate stays 0.09\,m/s off and its position error grows to 3.3\,m.
+\item The vision-loss rule aborts at 1241\,s. The abort burn, computed from the wrong velocity, finishes as designed (residual 0.9\,mm/s) but leaves the 0.09\,m/s error in the true velocity, and the chaser enters the keep-out sphere 30\,s later.
+\end{enumerate}
+\textbf{Cause.} A single accepted bad update, a gate that then locks onto the wrong estimate, and a controller that acts on it at full thrust. A first remedy, a restart of the CW EKF from the MEKF position, reopened the gate: the restart kept the velocity estimate but reset its covariance to 0.1\,m/s, so it accepted the burst that caused the lock-out.\\
+\textbf{Remedy.} Fix the mechanism and not a parameter. The CW EKF keeps its estimate, including its velocity covariance, through a disagreement with the MEKF; it restarts position-only, with the velocity kept, only after 150 solved frames in a row that it did not accept; and more than 3 such restarts within 300\,s abort as a navigation inconsistency.\\
+\textbf{Evidence.} Nominal false aborts fell from 19 to 3 in 500 runs, with the keep-out entry removed (\cref{tab:campaigns}); no keep-out entry occurred in the 850 runs of the next campaign nor in the 874 of the final one. The restart adds at most 6.8\,mm/s of velocity error at the 99th percentile, against 229\,mm/s for the restart it replaced.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/gnc_keepout_chain.pdf}
+\caption{The keep-out entry of the second campaign (Monte Carlo seed 11003, closest approach 6.86\,m). (a) Range. (b) Along-track velocity, truth against the CW EKF estimate. (c) Frames with a PnP solution, and frames the CW EKF accepted. One accepted bad frame at about 1197\,s pulls the velocity estimate; the controller acts on it, and the filter then rejects the correct frames. The vertical line marks the abort.}
+\label{fig:keepout-chain}
+\end{figure}
+
+\subsection{F-05: A detector tuned to its own false alarms has no margin}
+\label{sec:finding-nis}
+\textbf{Symptom.} After F-04, the nominal sets still showed false aborts on NIS divergence. All 17 NIS aborts on the diagnosis runs were false alarms, at 13.70 to 13.94 against a bound of 13.7.\\
+\textbf{Cause.} The bound had been set as the smallest value with no trigger on the tuning runs, so it had no margin. And the window also counted frames in which the MEKF used its attitude rows only; every disagreement episode pushed the window up.\\
+\textbf{Remedy.} The window counts only frames in which all six measurement rows updated the MEKF (\req{FDIR-06}). The bound is unchanged: raising it would treat the symptom.\\
+\textbf{Evidence.} Replayed on the 850 held-out logs the new window gives no trigger, with the largest value 10.33 against 13.7; the old rule would have fired three times, at 13.82 to 13.92. In the final campaign no run aborts on NIS.
+
+\subsection{F-06: Losing one thruster}
+\label{sec:finding-thruster}
+\textbf{Symptom.} In the first campaign a stuck-off run (seed 10510, closest approach 6.96\,m) entered the keep-out sphere after its abort.\\
+\textbf{Cause.} A design flaw: the abort burn was flown in the pointing attitude on eleven thrusters that could not deliver its radial component.\\
+\textbf{Remedy.} The abort attitude after an isolation is chosen by a linear program among pointing, rolled, turned away, and turned away and rolled, as the first in which the burn force is feasible; the burn waits until the attitude is reached. A stall rule ends a burn that gets less than 10\% of its commanded force.\\
+\textbf{Evidence.} Of 35 isolations in the second campaign, 20 kept the pointing attitude, 9 rolled and 6 turned away; every reoriented burn in HOLD waited 36 to 38\,s, ended with a residual below 1\,mm/s and kept at least 11.6\,m; no thruster-fault abort entered the keep-out sphere. In the final campaign 83 of 93 burns after an isolation deliver to 5\,mm/s and the other 10 end on the stall rule, all clear (\req{FDIR-05}). The feasibility check includes the force but not the attitude torque, and this is the open item behind \req{FDIR-05}.\\
+\textbf{Not solved.} A thruster that the commands rarely use is not detected, because isolation waits for the commanded mean thrust to cross the detection level (\req{FDIR-04}, \cref{sec:cl-shortfalls}).
+
+\subsection{F-07: The abort is limited by velocity knowledge, not by the burn}
+\label{sec:finding-abort}
+\textbf{Symptom.} In the first abort analysis, every post-burn velocity re-entered the 7\,m sphere within one orbit when the velocity at the trigger was known only to 0.02\,m/s.\\
+\textbf{Cause.} An along-track velocity error drifts the chaser by 356\,m per orbit, of unknown sign (\cref{sec:abort}). Closing the burn on the vision filter does not help, because over a burn of about 10\,s the filter cannot observe velocity at the mm/s level.\\
+\textbf{Remedy.} The burn is closed on the accelerometer, and the velocity-knowledge bound (5\,mm/s per axis) was made a requirement on navigation (\req{NAV-06}).\\
+\textbf{Evidence.} The worst-case minimum distance is 10.75\,m with the accelerometer and 0.30\,m without it under $\pm20\%$ thrust error (\cref{tab:sweep}); 200 scripted aborts in the loop stay at least 11.77\,m from the target.
+
+\subsection{F-08: Assumptions that the loop did not honour}
+\label{sec:finding-assumptions}
+Two assumptions were found false only when the loop ran.
+\begin{itemize}
+\item \emph{Accelerometer calibration window.} The design assumed a zero-specific-force calibration whenever the thrusters had been off for 10\,s. In the loop they never are, so the burn used the uncalibrated in-run bias. A scheduled quiet window in HOLD (10.5\,s with every thruster off) restored the credit (\cref{sec:cl-baseline}).
+\item \emph{Start-up at long range.} In the second campaign 7 of 850 Monte Carlo runs never left INIT, because the start-up check did not pass in 2000\,s at 28 to 45\,m, where only 6 to 45\% of frames give a measurement. This did not recur in the final campaign, whose runs all leave INIT, but the far leg (100 to 30\,m) is not exercised by the rendered runs (\cref{sec:limitations}).
+\end{itemize}
+\FloatBarrier

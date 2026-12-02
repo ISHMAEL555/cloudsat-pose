@@ -1,0 +1,180 @@
+%% =================================================================
+%% 10 RESULTS: POSE PIPELINE
+%% =================================================================
+\section{Results: pose-estimation pipeline}
+\label{sec:results-pose}
+
+\subsection{Frozen test sequence}
+\label{sec:end-to-end}
+The frozen pipeline ran once on the test sequence: 60\,s at 10\,Hz, range 20.00 to 21.49\,m, tumble rate 5.96 to 6.00\degC/s, normal lighting. PnP solved 596 of 600 frames with no gross frame. The filter started at 0.2\,s, never restarted and never rejected a measurement, and it provided an estimate on 598 of 600 frames. Statistics cover 536 frames, from 6\,s, where PnP solved. \Cref{tab:end-to-end} gives the results with the tuning sequence for comparison. \Cref{fig:final-errors} shows the errors against the filter's $3\sigma$ bounds and \cref{fig:raw-filter} the comparison with raw PnP.
+
+\begin{table}[htbp]
+\centering
+\caption{End-to-end results, raw PnP against the filter. Gain is one minus the filter RMS over the raw RMS.}
+\label{tab:end-to-end}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r r r r@{}}
+\toprule
+& \multicolumn{3}{c}{\hd{Test sequence (6\degC/s)}} & \multicolumn{3}{c}{\hd{Tuning sequence (9\degC/s)}} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+\hd{Measure} & \hd{Raw} & \hd{Filter} & \hd{Gain (\%)} & \hd{Raw} & \hd{Filter} & \hd{Gain (\%)} \\
+\midrule
+Attitude RMS (\degC) & 2.27 & 1.84 & 19.3 & 3.18 & 3.34 & $-5.0$ \\
+Position RMS (m) & 0.259 & 0.153 & 41.2 & 0.173 & 0.116 & 32.9 \\
+Omega RMS (\degC/s) & \NA & 0.50 & \NA & \NA & 1.00 & \NA \\
+Velocity RMS (m/s) & \NA & 0.0130 & \NA & \NA & 0.0177 & \NA \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\fullfig{final_errors.pdf}{Test sequence: error per axis (blue) with the filter's $3\sigma$ bounds (shaded), for attitude, $\vb{\omega}$, $\vb{r}$ and $\vb{v}$.}{fig:final-errors}
+
+\fullfig{raw_vs_filter.pdf}{Test sequence: attitude and position error of raw PnP and of the filter.}{fig:raw-filter}
+
+\Cref{tab:percentiles} gives the error distribution. The $3\sigma$ column is the empirical 99.73rd percentile. With 536 correlated frames it rests on very few independent samples, and it describes this run rather than estimating a population value. The filter reduces the tails more than the centre: for position, the gain is 22.7\% at the median and 54.1\% at P95.
+
+\begin{table}[htbp]
+\centering
+\caption{Error statistics on the test sequence, over 536 frames.}
+\label{tab:percentiles}
+\small
+\begin{tabularx}{\linewidth}{@{}L l r r r r r r@{}}
+\toprule
+\hd{Quantity} & \hd{Unit} & \hd{RMS} & \hd{Median} & \hd{P95} & \hd{P99} & \hd{$3\sigma$} & \hd{Largest} \\
+\midrule
+Attitude, raw PnP & \degC & 2.27 & 1.89 & 3.99 & 4.97 & 5.11 & 5.31 \\
+Attitude, filter & \degC & 1.84 & 1.54 & 3.22 & 3.44 & 3.50 & 3.52 \\
+Position, raw PnP & m & 0.259 & 0.150 & 0.582 & 0.718 & 0.735 & 0.746 \\
+Position, filter & m & 0.153 & 0.116 & 0.267 & 0.346 & 0.353 & 0.355 \\
+Position / range, raw PnP & \% & 1.24 & 0.72 & 2.78 & 3.40 & 3.48 & 3.54 \\
+Position / range, filter & \% & 0.73 & 0.57 & 1.32 & 1.71 & 1.74 & 1.75 \\
+$\omega$ error, filter & \degC/s & 0.50 & 0.49 & 0.74 & 0.79 & 0.80 & 0.81 \\
+$v$ error, filter & m/s & 0.0130 & 0.0040 & 0.0342 & 0.0495 & 0.0515 & 0.0559 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Walk-through.} \Cref{fig:walkthrough} follows frame 539, the only one of the 600 with a keypoint rejected by RANSAC (a miss of 6.2\,px against the 5\,px limit), through the pipeline. At that frame the filter is further from the true attitude than PnP (2.15 against 1.97\degC) and closer on position (0.188 against 0.250\,m), so the frame illustrates the mechanism and is not a typical result.
+
+\fullfig{pipeline_walkthrough.png}{Pipeline walk-through for frame 539 of the test sequence: input, keypoints by confidence, RANSAC inliers and outliers, the PnP pose and the filter pose against the truth.}{fig:walkthrough}
+
+\subsection{Error budget}
+\label{sec:budget}
+The attitude accuracy is limited mainly by temporally correlated keypoint errors. \Cref{tab:budget} estimates the contributions to the attitude RMS on the tuning sequence, from noise tests in which synthetic noise of the real size (0.4\,$R$) is added to the true trajectory, over 20 runs. With white noise of the same size the plain filter would reach 0.86\degC; with synthetic noise correlated at $\rho = 0.92$ it reaches 2.67\degC, against 3.29\degC{} on the real errors. All entries other than those marked measured are estimates that assume independent contributions adding in quadrature. The remainder (``model and other'') has not been investigated and may include correlation that a single time constant does not capture, such as steps when the set of keypoints changes. No budget exists for the test sequence, because the noise tests were not run on it, in order to keep its single run.
+
+\begin{table}[htbp]
+\centering
+\caption{Estimated attitude error budget on the tuning sequence. Shares are of the variance.}
+\label{tab:budget}
+\small
+\begin{tabularx}{\linewidth}{@{}L l r r r r@{}}
+\toprule
+& & \multicolumn{2}{c}{\hd{Plain filter}} & \multicolumn{2}{c}{\hd{Gauss--Markov}} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+\hd{Contribution} & \hd{Basis} & \hd{RMS (\degC)} & \hd{Share (\%)} & \hd{RMS (\degC)} & \hd{Share (\%)} \\
+\midrule
+Keypoint noise (white) & Measured, synthetic & 0.86 & 7 & 1.28 & 15 \\
+Temporal correlation & Estimated & 2.53 & 59 & 1.86 & 31 \\
+Model and other & Estimated, remainder & 1.92 & 34 & 2.46 & 54 \\
+\midrule
+Correlated synthetic noise, total & Measured, synthetic & 2.67 & \NA & 2.26 & \NA \\
+Real errors, total & Measured & 3.29 & 100 & 3.34 & 100 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Consistency}
+\label{sec:consistency}
+\Cref{tab:consistency} and \cref{fig:nees-nis} give the consistency measures. The $\chi^2$ 95\% bounds are 4.40 to 23.34 for NEES at 12 degrees of freedom and 1.24 to 14.45 for NIS at 6.
+\begin{itemize}
+\item \textbf{Mean NEES is 8.15, on the conservative side.} It is below the acceptance band. 93.8\% of frames lie within the 95\% bounds, and with about 2\,s between independent stretches the rough band for this run is $12 \pm 1.85$, so the conservative bias is probably real.
+\item \textbf{Consistency varies with the tumble.} The attitude block is 1.94 on the test sequence and 5.56 on the tuning sequence: the same settings are conservative at 6\degC/s and overconfident at 9\degC/s.
+\item \textbf{NIS is uninformative.} The mean NIS is 0.54 and only 8.4\% of frames are within its bounds, because the white 0.6\,$R$ is larger than the real white noise. The innovations remain correlated (lag-1 of 0.62).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Consistency measures of the chosen filter, with the guard.}
+\label{tab:consistency}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r@{}}
+\toprule
+\hd{Measure} & \hd{Test sequence} & \hd{Tuning sequence} & \hd{Consistent value} \\
+\midrule
+Mean NEES, 12 dof & 8.15 & 10.61 & 12 \\
+Median NEES & 7.03 & 8.51 & 11.34 \\
+NEES within 95\% bounds (\%) & 93.8 & 88.3 & 95 \\
+Attitude-block NEES, 3 dof & 1.94 & 5.56 & 3 \\
+Omega-block NEES, 3 dof & 0.90 & 3.16 & 3 \\
+Position-block NEES, 3 dof & 3.52 & 2.70 & 3 \\
+Velocity-block NEES, 3 dof & 2.74 & 1.87 & 3 \\
+Mean NIS, 6 dof & 0.54 & 0.65 & 6 \\
+NIS within 95\% bounds (\%) & 8.4 & 9.6 & 95 \\
+Whitened innovation lag-1 & 0.62 & 0.60 & about 0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\fullfig{nees_nis.pdf}{Test sequence: NEES and NIS with their $\chi^2$ 95\% bounds. No measurement crossed the gate.}{fig:nees-nis}
+
+\subsection{Weak cases on the test sequence}
+\Cref{fig:confidence} shows the keypoint confidence over the test sequence. The weak case is the 44 to 47\,s stretch. Mean visible confidence falls to 0.74, the lowest keypoint to 0.086, and only 6 keypoints remain above the gate; the only 4 PnP failures (frames 464, 466, 467, 468) occur here. The raw position RMS over this stretch is 0.644\,m (peak 0.746\,m), while the filter holds 0.158\,m. The image is bright at this time, so the cause appears to be the pose and the visible keypoints and not the light.
+
+The dim stretch (10.3 to 30.7\,s, grey level about 15 against about 50 elsewhere) is not a weak case: confidence is higher (0.978 against 0.912) and the filter attitude RMS is lower (1.63 against 1.95\degC). After 47\,s the range error stays near 0.2\,m to the end of the run, matching raw PnP, which fits the low $q_v = 10^{-8}$ that trusts the constant velocity.
+
+\fullfig{confidence_sequence.pdf}{Keypoint confidence, keypoint count and box grey level over the test sequence. Grey shading: the dim stretch. Red shading: the 44 to 47\,s stretch.}{fig:confidence}
+
+\subsection{Robustness and fault tolerance}
+All faults are injected on the tuning sequence. No sequence contains real gross PnP frames, and the test sequence exercised neither the gate nor the restart. \Cref{tab:guard-trade} gave the guard scenarios and \cref{tab:robustness} gives the gate and coasting results.
+\begin{itemize}
+\item \textbf{Gate.} With about 3\% gross measurements, half 180\degC{} flips and half 30\degC{} plus 1\,m, all 448 offered to the gate were rejected, with no false alarm in 14\,347 clean measurements. Attitude RMS stays at 3.34\degC{} against 7.74\degC{} with the gate off (worst set 12.15\degC).
+\item \textbf{Size of detectable error.} For attitude-only errors, detection is 100\% at 15\degC, 95.6\% at 10\degC, 23.3\% at 5\degC{} and 0\% at 2\degC. The undetected 5\degC{} errors hardly change the attitude RMS (3.36\degC).
+\item \textbf{Persistent faults.} One repeated error lasting more than 2\,s passes the agreement check and the restart adopts it: attitude RMS 11.42\degC, with recovery 2.2\,s after the fault ends. Here the gate alone is better (3.54\degC). This is a known weakness (\cref{tab:risks}, R-07).
+\item \textbf{Coasting.} All components stay within their $3\sigma$ bounds at the end of gaps of up to 5\,s, and no measurement is rejected on return, but the attitude error grows from 4.25\degC{} after 1\,s to 9.16\degC{} after 5\,s.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Gate and coasting results for the chosen filter on the tuning sequence.}
+\label{tab:robustness}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r r@{}}
+\toprule
+\hd{Case} & \h{Attitude\\RMS (\degC)} & \h{Omega\\RMS (\degC/s)} & \h{Position\\RMS (m)} & \h{Within $3\sigma$\\(\%)} \\
+\midrule
+No outliers & 3.34 & 1.00 & 0.115 & \NA \\
+3\% gross, gate on & 3.34 & 1.01 & 0.115 & \NA \\
+3\% gross, gate off & 7.74 & 2.57 & 0.135 & \NA \\
+Gap of 1\,s, at its end & 4.25 & 1.20 & 0.127 & 100 \\
+Gap of 2\,s, at its end & 5.21 & 1.39 & 0.144 & 100 \\
+Gap of 5\,s, at its end & 9.16 & 1.99 & 0.196 & 100 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Computational performance}
+\label{sec:timing}
+\Cref{tab:timing} gives the time per frame over 600 frames, excluding the first 10 for YOLO, under WSL on an NVIDIA GeForce RTX 4060 Laptop GPU and an AMD Ryzen 9 8945HS. YOLO used 8 PyTorch threads on the CPU, and PnP and the filter one thread. The sum of the largest stage times (31.95\,ms with the GPU, 66.17\,ms with the CPU) is below the 100\,ms frame period (\cref{fig:timing}). These figures come from one pass on a development laptop; no embedded processor has been measured.
+
+\begin{table}[htbp]
+\centering
+\caption{Timing per frame.}
+\label{tab:timing}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r@{}}
+\toprule
+\hd{Stage} & \hd{Median (ms)} & \hd{P95 (ms)} & \hd{Largest (ms)} \\
+\midrule
+YOLO, GPU & 13.61 & 15.16 & 17.94 \\
+YOLO, CPU & 37.48 & 42.46 & 52.16 \\
+PnP, CPU & 2.63 & 4.73 & 9.68 \\
+Filter, CPU & 0.25 & 0.37 & 4.33 \\
+\midrule
+Total, YOLO on the GPU (61 frames/s) & 16.49 & \NA & \NA \\
+Total, YOLO on the CPU (25 frames/s) & 40.36 & \NA & \NA \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\fullfig{timing_budget.pdf}{Median time per frame by stage, against the 100\,ms frame period.}{fig:timing}
+\FloatBarrier
