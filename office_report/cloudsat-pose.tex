@@ -1,0 +1,169 @@
+%% ------------------------------------------------------------------
+%% Vision-based relative navigation and proximity-operations GNC for a
+%% tumbling non-cooperative target (CloudSat). Engineering report.
+%% Build:  latexmk -pdf cloudsat-pose.tex
+%% Figures: make_pose_figures.py and make_gnc_figures.py (project root: python office_report/<script>)
+%% ------------------------------------------------------------------
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}
+\usepackage[scaled=0.9]{helvet}
+\usepackage{courier}
+\usepackage[a4paper,margin=25mm,headheight=15pt,footskip=14mm]{geometry}
+\usepackage{microtype}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage[small,bf]{titlesec}
+\usepackage{amsmath,amssymb}
+\usepackage{bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{placeins}
+\usepackage{enumitem}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{tikz}
+\usepackage{siunitx}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,shapes.geometric}
+
+% ---- numbering: floats and equations restart per section ------------
+\counterwithin{figure}{section}
+\counterwithin{table}{section}
+\counterwithin{equation}{section}
+
+% ---- page and paragraph layout -------------------------------------
+\sisetup{group-digits=false,detect-weight=true}
+\captionsetup{font=small,labelfont=bf,skip=6pt,labelsep=period}
+\captionsetup[table]{position=top,skip=5pt}
+\captionsetup[figure]{position=bottom}
+\captionsetup[subfigure]{font=small,labelfont=bf,skip=3pt}
+\setlist{nosep,leftmargin=*}
+\setlist[enumerate,1]{label=\arabic*.}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4.5pt plus 1pt}
+\setlength{\tabcolsep}{5pt}
+\setlength{\emergencystretch}{3em}
+\setcounter{tocdepth}{2}
+\setcounter{secnumdepth}{3}
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\itshape}{\thesubsubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{16pt plus 3pt minus 2pt}{6pt}
+\titlespacing*{\subsection}{0pt}{11pt plus 2pt minus 2pt}{4pt}
+\titlespacing*{\subsubsection}{0pt}{8pt plus 2pt}{2pt}
+\renewcommand{\arraystretch}{1.12}
+\renewcommand{\floatpagefraction}{0.8}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{5}
+
+% ---- column types and helpers ---------------------------------------
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\hd}[1]{\textbf{#1}}                                    % table header cell
+\newcommand{\h}[1]{\begin{tabular}[b]{@{}c@{}}\bfseries #1\end{tabular}} % two-line header
+\newcommand{\NA}{--}
+\newcommand{\vb}[1]{\bm{#1}}
+\newcommand{\repofile}[1]{{\small\path{#1}}}
+\newcommand{\req}[1]{\textsf{#1}}                                   % requirement identifier
+\newcommand{\degC}{\ensuremath{^{\circ}}}
+\urlstyle{tt}
+
+% ---- colours --------------------------------------------------------
+\definecolor{gncblue}{HTML}{1F5FBF}
+\definecolor{gncband}{HTML}{EEF3FB}
+\definecolor{okgreen}{HTML}{1B7F3B}
+\definecolor{warnamber}{HTML}{A15C00}
+\definecolor{badred}{HTML}{B3261E}
+\newcommand{\pass}{\textcolor{okgreen}{\textbf{Pass}}}
+\newcommand{\partialc}{\textcolor{warnamber}{\textbf{Partial}}}
+\newcommand{\fail}{\textcolor{badred}{\textbf{Fail}}}
+\newcommand{\compliant}{\textcolor{okgreen}{\textbf{Compliant}}}
+\newcommand{\partialcomp}{\textcolor{warnamber}{\textbf{Partial}}}
+\newcommand{\noncomp}{\textcolor{badred}{\textbf{Non-compliant}}}
+
+% ---- figure helpers: figures are generated at their printed width ---
+\newcommand{\fullfig}[3]{% file, caption, label
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{figures/#1}
+\caption{#2}\label{#3}
+\end{figure}}
+
+% ---- TikZ styles shared by every diagram ----------------------------
+\tikzset{
+  blk/.style={draw=gncblue,fill=gncband,rounded corners=1.5pt,align=center,minimum height=12mm,font=\footnotesize,inner sep=3pt},
+  ext/.style={draw=black!55,fill=white,rounded corners=1.5pt,align=center,minimum height=12mm,font=\footnotesize,inner sep=3pt,dashed},
+  arr/.style={-{Latex[length=2mm]},thick,draw=black!70},
+  lab/.style={font=\scriptsize,align=center,inner sep=1.5pt},
+}
+
+% ---- headers and footers --------------------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Vision-Based Relative Navigation and Proximity-Operations GNC}
+\fancyhead[R]{\small Engineering report}
+\fancyfoot[L]{\small K.\ Ishmael, Associate GNC Engineer}
+\fancyfoot[R]{\small Page \thepage\ of \pageref*{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[L]{\small K.\ Ishmael, Associate GNC Engineer}\fancyfoot[R]{\small Page \thepage\ of \pageref*{LastPage}}\renewcommand{\headrulewidth}{0pt}\renewcommand{\footrulewidth}{0.4pt}}
+
+\hypersetup{pdftitle={Vision-Based Relative Navigation and Proximity-Operations GNC for a Tumbling Non-Cooperative Spacecraft},pdfauthor={Kowluri Ishmael}}
+
+\begin{document}
+
+\input{sections/00_front}
+
+\input{sections/01_summary}
+\input{sections/02_introduction}
+\input{sections/03_requirements}
+\input{sections/04_architecture}
+\input{sections/05_perception}
+\input{sections/06_navigation}
+\input{sections/07_guidance_control}
+\input{sections/08_modes_fdir}
+\input{sections/09_verification}
+\input{sections/10_results_pose}
+\input{sections/11_results_closed_loop}
+\input{sections/12_findings}
+\input{sections/13_compliance}
+\input{sections/14_discussion}
+\input{sections/15_risks}
+\input{sections/16_recommendations}
+\input{sections/17_conclusion}
+
+\FloatBarrier
+\phantomsection
+\addcontentsline{toc}{section}{References}
+{\small\raggedright
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+}
+
+\appendix
+\input{sections/a_keypoints_data}
+\input{sections/b_derivations}
+\input{sections/c_configuration}
+\input{sections/d_decisions}
+\input{sections/e_traceability}
+\input{sections/f_nomenclature}
+\input{sections/g_reproducibility}
+
+\end{document}

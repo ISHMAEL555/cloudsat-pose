@@ -1,0 +1,99 @@
+%% =================================================================
+%% 3 REQUIREMENTS AND ASSUMPTIONS
+%% =================================================================
+\section{Requirements and assumptions}
+\label{sec:requirements}
+
+\subsection{Pose-estimation requirements}
+\label{sec:req-pe}
+\Cref{tab:req-pe} lists the pose-estimation requirements. \req{PE-01} to \req{PE-05} carry the project targets that were set at the start. \req{PE-06} to \req{PE-09} were derived from the frame rate and the test definitions.
+
+\textbf{Provenance.} The numeric targets (5\,px, 5\degC, 2\%, 30\% and the NEES band) were set at project start but were not recorded in the project files before the final run. The statistics attached to each target, and the thresholds of \req{PE-06} to \req{PE-09}, were fixed when the pose-estimation results were written up, after the results were known. Compliance with these lines is therefore a retrospective assessment and not a pre-registered test. The closed-loop requirements (\cref{sec:req-gnc}) were recorded in the design notes before the code was written and before each held-out campaign. This difference in standing is carried through to the compliance matrices in \cref{sec:compliance}.
+
+\begin{table}[htbp]
+\centering
+\caption{Pose-estimation requirements. Verification method: T, test; A, analysis.}
+\label{tab:req-pe}
+\small
+\begin{tabularx}{\linewidth}{@{}l L c@{}}
+\toprule
+\hd{ID} & \hd{Requirement} & \hd{Method} \\
+\midrule
+\req{PE-01} & Mean error of visible keypoints below 5\,px at 640 $\times$ 480. & T \\
+\req{PE-02} & Filter attitude error below 5\degC{} RMS. & T \\
+\req{PE-03} & Filter position error below 2\% of range, RMS. & T \\
+\req{PE-04} & Filter RMS error at least 30\% below raw PnP: (a) attitude, (b) position. & T \\
+\req{PE-05} & Consistent covariance: mean NEES within $12 \pm 3$, and NEES inside its $\chi^2$ 95\% bounds on about 95\% of frames. & T, A \\
+\req{PE-06} & A state estimate on every frame at 10\,Hz after start-up, including through PnP dropouts of up to 5\,s, with errors inside the $3\sigma$ bounds. & T \\
+\req{PE-07} & Reject isolated gross measurements of 30\degC{} plus 1\,m or more, at a rate of about 3\%, without false alarms. & T \\
+\req{PE-08} & Recover from a gross first measurement and from runs of gross measurements. & T \\
+\req{PE-09} & Processing per frame below the 100\,ms frame period. & T \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Closed-loop GNC requirements}
+\label{sec:req-gnc}
+\Cref{tab:req-gnc} lists the closed-loop requirements. They fall in six groups: navigation (NAV), guidance (GUI), control (CTL), fault management (FDIR), performance (PERF) and software (SW). Each row states its own limit and its own statistic; the verdicts in \cref{sec:compliance-gnc} are made row by row.
+
+\begin{table}[htbp]
+\centering
+\caption{Closed-loop requirements.}
+\label{tab:req-gnc}
+\small
+\begin{tabularx}{\linewidth}{@{}l L@{}}
+\toprule
+\hd{ID} & \hd{Requirement} \\
+\midrule
+\req{NAV-01} & Relative position error at the hold at most 2\% of range. \\
+\req{NAV-02} & Target attitude error at most 3\degC. \\
+\req{NAV-03} & Target spin-rate error at most 0.1\degC/s. \\
+\req{NAV-04} & Consistent covariances: NEES and NIS within their $\chi^2$ bands. \\
+\req{NAV-05} & At least 99\% of gross frames kept out of the filters. \\
+\req{NAV-06} & Relative velocity error at most 5\,mm/s per axis (99.7th percentile) at the abort trigger. \\
+\req{NAV-07} & A CW EKF restart adds at most 5\,mm/s of velocity error in 99\% of restarts. \\
+\midrule
+\req{GUI-01} & No corridor or keep-out violation. \\
+\req{GUI-02} & Hold error at most 0.5\,m and 2\,cm/s. \\
+\req{GUI-03} & $\Delta v$ budget: translation $\le 1.5$, attitude $\le 0.1$, abort $\le 0.15$, total $\le 3$\,m/s. \\
+\req{GUI-04} & All 11 keypoints inside the image at the hold, in the worst combination of orientation, position error and pointing error. \\
+\midrule
+\req{CTL-01} & Camera pointing error at most 2\degC. \\
+\req{CTL-02} & Thruster allocation exact where achievable, and minimum-fuel. \\
+\midrule
+\req{FDIR-01} & Abort burn starts within 2\,s of the trigger. \\
+\req{FDIR-02} & After the abort the chaser stays outside the keep-out sphere for two orbits. \\
+\req{FDIR-03} & False aborts at most 5\% (one-sided 95\% bound) in nominal runs. \\
+\req{FDIR-04} & A stuck thruster is isolated within 5\,s and the chaser ends in a safe state. \\
+\req{FDIR-05} & An abort burn after a thruster isolation delivers its velocity to 5\,mm/s. \\
+\req{FDIR-06} & The NIS-divergence window counts only updates in which all six measurement rows were used. \\
+\midrule
+\req{PERF-01} & YOLO, PnP and navigation within 100\,ms per frame. \\
+\req{PERF-02} & Guidance and control within 50\,ms per step. \\
+\midrule
+\req{SW-01} & The C++ filters match the Python filters to $10^{-9}$. \\
+\req{SW-02} & Fixed-seed regression runs reproduce. \\
+\req{SW-03} & The rendering used in the loop matches the training data. \\
+\req{SW-04} & The loop produces the same run with either filter implementation, to $10^{-9}$. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Assumptions and constraints}
+\label{sec:assumptions}
+\begin{enumerate}[label=A-\arabic*]
+\item The target's geometry is known and rigid: the NASA 3D Resources CloudSat model~\cite{nasa3d}.
+\item The camera is a calibrated pinhole without distortion: 640 $\times$ 480, focal length 693.33\,px (39\,mm lens on a 36\,mm sensor), 10\,Hz. The half field of view is 24.78\degC{} horizontally and 19.09\degC{} vertically.
+\item The target orbit is circular at $a = 7083$\,km (705\,km altitude), $n = 1.059\times10^{-3}$\,rad/s. Relative translation follows the CW equations, with no J2, drag or differential gravity, over an approach of 100\,m that lasts under one hour.
+\item The target is a torque-free rigid body with an assumed inertia: boxes for an assumed mass of about 850\,kg, with principal moments of about 544, 610 and 775\,kg\,m$^2$. The sequences are plausible tumbles, not CloudSat's real dynamics.
+\item The chaser is a 150\,kg, $1.0\times1.0\times1.2$\,m body with $I = \mathrm{diag}(30.5, 30.5, 25.0)$\,kg\,m$^2$, twelve 1\,N thrusters with a 20\,ms minimum on-time, and an accelerometer in the tactical-grade MEMS class. These values are stated placeholders, not datasheet values.
+\item Space-only backgrounds; one target, wholly inside the image.
+\end{enumerate}
+
+\begin{enumerate}[label=C-\arabic*]
+\item Open-source tools only, on one development laptop.
+\item Numpy-only mathematics in the pose and filter modules, with a unit test for every function. The \texttt{gnc} package may also use SciPy and OSQP.
+\item The pose filter used for the frozen test run does not use the target inertia, because the test sequences are generated with it. (The closed-loop MEKF uses an inertia scaled by an assumed CAD error, \cref{sec:cl-mekf}.)
+\item No reaction wheels: attitude control is by thrusters only, by decision of the project owner.
+\end{enumerate}
+\FloatBarrier

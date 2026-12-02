@@ -1,0 +1,50 @@
+%% =================================================================
+%% APPENDIX A KEYPOINTS AND DATA
+%% =================================================================
+\section{Keypoints and data}
+\label{app:keypoints}
+
+\subsection{Keypoint coordinates}
+\Cref{tab:keypoints} gives the keypoint coordinates in the body frame $\mathcal{B}$.
+
+\begin{table}[htbp]
+\centering
+\caption{Keypoint coordinates in $\mathcal{B}$.}
+\label{tab:keypoints}
+\small
+\begin{tabularx}{\linewidth}{@{}c L r r r@{}}
+\toprule
+\hd{ID} & \hd{Name} & \hd{$x$ (m)} & \hd{$y$ (m)} & \hd{$z$ (m)} \\
+\midrule
+1 & Bus corner $-x,+y,-z$ & $-0.694$ & 0.492 & $-0.816$ \\
+2 & Bus corner $+x,+y,-z$ & 0.693 & 0.492 & $-0.816$ \\
+3 & Bus corner $+x,-y,-z$ & 0.693 & $-0.492$ & $-0.816$ \\
+4 & Bus corner $-x,-y,+z$ & $-0.776$ & $-0.489$ & 0.900 \\
+5 & Panel tip $+y,+x$ & 1.158 & 2.517 & $-0.069$ \\
+6 & Panel tip $+y,-x$ & $-1.145$ & 2.517 & $-1.144$ \\
+7 & Panel tip $-y,+x$ & 1.158 & $-2.517$ & $-0.069$ \\
+8 & Panel tip $-y,-x$ & $-1.145$ & $-2.517$ & $-1.144$ \\
+9 & Dish rim & $-0.898$ & 0.604 & 1.424 \\
+10 & Horn mouth centre & 1.165 & 0.111 & 0.365 \\
+11 & Antenna tip & 0.521 & 0.032 & 2.061 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Dataset distributions}
+\Cref{fig:dataset} shows the range distribution and the keypoint visibility of the training data.
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/range_hist.pdf}
+\caption{Range of the training images.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/visibility.pdf}
+\caption{Keypoint visibility labels.}
+\end{subfigure}
+\caption{Distributions of the training set.}
+\label{fig:dataset}
+\end{figure}
+\FloatBarrier

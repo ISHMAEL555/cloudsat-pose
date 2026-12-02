@@ -1,0 +1,131 @@
+%% =================================================================
+%% 8 MODE MANAGEMENT, ABORT AND FDIR
+%% =================================================================
+\section{Mode management, abort and FDIR}
+\label{sec:fdir}
+
+\subsection{Mode manager}
+\Cref{fig:modes} shows the modes. INIT is the attitude acquisition: pointing control runs and nothing translates. APPROACH starts when the estimated pointing error has been below 1\degC{} for 10\,s and the CW EKF's velocity sigma is below 5/3\,mm/s on every axis, so that the $3\sigma$ value meets \req{NAV-06}. HOLD is entered when the chaser has been inside a 0.5\,m box with a speed under 2\,cm/s for 30\,s. ABORT is terminal.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\node[blk,rounded corners=4pt,text width=2.8cm,minimum height=14mm] (init) at (0,0) {\textbf{INIT}\\attitude acquisition};
+\node[blk,rounded corners=4pt,text width=2.8cm,minimum height=14mm] (app) at (6.2,0) {\textbf{APPROACH}\\MPC on the glide slope};
+\node[blk,rounded corners=4pt,text width=2.8cm,minimum height=14mm] (hold) at (12.4,0) {\textbf{HOLD}\\MPC on the hold point};
+\node[blk,rounded corners=4pt,text width=3.6cm,minimum height=14mm,fill=red!8,draw=badred] (abort) at (6.2,-3.4) {\textbf{ABORT}\\accelerometer-closed burn, then free drift};
+\draw[arr] (init) -- node[lab,above,text width=2.4cm] {pointing $<1$\degC{} for 10\,s, $\sigma_v$ small} (app);
+\draw[arr] (app) -- node[lab,above,text width=2.4cm] {in 0.5\,m box for 30\,s} (hold);
+\draw[arr] (init.south) |- (abort.west);
+\draw[arr] (app) -- (abort);
+\draw[arr] (hold.south) |- (abort.east);
+\node[lab,anchor=east] at (2.6,-1.9) {any trigger};
+\end{tikzpicture}
+\caption{Mode transitions. Abort triggers: keep-out breach, vision loss, NIS divergence, navigation inconsistency, thruster isolation, and a scripted trigger for tests.}
+\label{fig:modes}
+\end{figure}
+
+\subsection{Abort design}
+\label{sec:abort}
+The abort is a commanded post-burn velocity, not a fixed impulse. A fixed impulse from rest fails in HOLD, where a 2\,cm/s velocity error is as large as the impulse, and in the approach, where the chaser closes at up to 0.1\,m/s. The burn is
+\begin{equation}
+\Delta\vb{v}_{\mathrm{cmd}} = \vb{v}_{\mathrm{post}} - \hat{\vb{v}}, \qquad \vb{v}_{\mathrm{post}} = (+0.060,\ +0.025,\ 0)\ \mathrm{m/s}\ \mathrm{in}\ \mathcal{H}.
+\label{eq:abort}
+\end{equation}
+
+\subsubsection{Why the burn is closed on an accelerometer}
+An early design closed the burn on the vision filter's velocity. That was wrong: over a burn of about 10\,s the filter cannot observe velocity at the mm/s level, so its estimate follows the commanded acceleration, and a 20\% thrust-magnitude error on a 0.1\,m/s burn (21\,mm/s) would pass straight into the post-burn velocity. The burn is therefore closed on the measured $\Delta v$ from the chaser accelerometer: at 10\,Hz the thrusters command $a_{\mathrm{abort}} = 0.01$\,m/s$^2$ along the remaining direction, the last step at partial throttle, until every axis of $\Delta\vb{v}_{\mathrm{cmd}} - \Delta\vb{v}_{\mathrm{meas}}$ is below 1\,mm/s. Thrust magnitude and direction errors are then measured and removed. \Cref{tab:accel} gives the accelerometer error budget at the largest burn.
+
+\begin{table}[htbp]
+\centering
+\caption{Accelerometer error budget at the largest burn of the sweep ($|\Delta v| = 0.11$\,m/s over 11\,s): worst-case linear sum.}
+\label{tab:accel}
+\small
+\begin{tabularx}{\linewidth}{@{}L L r@{}}
+\toprule
+\hd{Term} & \hd{Model} & \hd{Value (mm/s)} \\
+\midrule
+Residual bias & $b\,T_b$, $b = 10^{-4}$\,m/s$^2$ & 1.1 \\
+Scale factor & $s|\Delta v|$, 300\,ppm & 0.03 \\
+Velocity random walk, $3\sigma$ & $3\,\mathrm{VRW}\sqrt{T_b}$, 0.02\,m/s/$\sqrt{\mathrm{h}}$ & 3.3 \\
+Axis misalignment & 1\,mrad $\times |\Delta v|$ & 0.1 \\
+Lever-arm residual & $2\times10^{-5}$\,m/s$^2 \times T_b$ & 0.2 \\
+Termination granularity & $\epsilon_{\mathrm{term}}$ & 1.0 \\
+\midrule
+\textbf{Total $e_{\mathrm{acc}}$} & & \textbf{5.7} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{The velocity-knowledge bound is the design driver}
+From a V-bar point, an along-track velocity component $v_y$ drifts the chaser by $-3v_yt$: a posigrade component drifts it away, and a retrograde one drifts it through the target within an orbit. An along-track error of 0.02\,m/s is 356\,m per orbit of drift, of unknown sign. The early sweep showed that with $\epsilon_v = 0.02$\,m/s every post-burn velocity re-enters the 7\,m sphere within one orbit. No single-burn abort is passively safe unless the velocity is known to a few mm/s, so the bound became a navigation requirement, \req{NAV-06}: $\epsilon_v = 5$\,mm/s per axis (99.7\%) at the abort trigger.
+
+With $e_{\mathrm{total}} = \epsilon_v + e_{\mathrm{acc}} = 10.7$\,mm/s, the drift must be away in every error corner, so $v_{\mathrm{post},y} \ge 2e_{\mathrm{total}} = 0.021$\,m/s, rounded up to 0.025\,m/s. The radial component dominates the early along-track motion, so that the 6\,m between the hold and the sphere is never used up.
+
+\subsubsection{Worst-case sweep}
+Triggers cover the approach at $y = -100$ to $-13.5$\,m at the glide-slope closing speed, at the corridor centre and edges, and HOLD at $13 \pm 0.5$\,m with 0.02\,m/s in seven directions. Each trigger is advanced by the 2\,s detection delay, the burn is a finite constant acceleration with exact CW propagation, the post-burn error takes all 27 corners of the $\pm e_{\mathrm{total}}$ cube, and the result is free drift for two orbits. \Cref{tab:sweep} gives the outcome and \cref{fig:envelope} the sensitivity to $\epsilon_v$.
+
+\begin{table}[htbp]
+\centering
+\caption{Abort post-burn velocity candidates: worst-case minimum distance over two orbits (keep-out radius 7\,m).}
+\label{tab:sweep}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r r@{}}
+\toprule
+\hd{$\vb{v}_{\mathrm{post}}$ ($x$, $y$), m/s} & \h{Min.\ distance\\(m)} & \h{Smallest drift\\away (m/orbit)} & \h{Max burn\\$\Delta v$ (m/s)} & \h{Max burn\\time (s)} \\
+\midrule
+(0.040, 0.015), early candidate & 10.58 & 158 & 0.109 & 10.9 \\
+(0.050, 0.025) & 10.25 & about 260 & 0.105 & 10.5 \\
+\textbf{(0.060, 0.025), adopted} & \textbf{10.75} & \textbf{255} & \textbf{0.111} & \textbf{11.1} \\
+(0.080, 0.025) & 11.33 & about 250 & 0.126 & 12.6 \\
+(0.060, 0.025), no accelerometer, $\pm20\%$ thrust error & 0.30 (violates) & $-71$ (toward) & 0.126 & \NA \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The early candidate (0.040, 0.015) fails when $e_{\mathrm{total}}$ is taken at 10.5\,mm/s, which is why the final value was chosen. The last row shows what the accelerometer buys: without the measured $\Delta v$, thrust errors alone make the abort unsafe. The margin of the adopted design is $10.75 - 7 = 3.75$\,m against the keep-out sphere.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\linewidth]{figures/gnc_abort_envelope.pdf}
+\caption{Abort envelope against the velocity-knowledge bound $\epsilon_v$, for the adopted fixed $\vb{v}_{post}$ and for a fallback in which $\vb{v}_{post}$ scales with $\epsilon_v$. The fixed design holds to about 15\,mm/s (9.2\,m) and then falls below the 7\,m keep-out; the scaled design stays above 11\,m to 30\,mm/s, at the cost of a longer burn and more drift.}
+\label{fig:envelope}
+\end{figure}
+
+\textbf{Fallback.} If \req{NAV-06} cannot be met, the design degrades rather than breaks: scaling $\vb{v}_{\mathrm{post}}$ with $\epsilon_v$ ($v_{\mathrm{post},y} = 2.2e_{\mathrm{total}}$ and $v_{\mathrm{post},x} = 4v_{\mathrm{post},y}$) keeps the worst-case distance above 11\,m up to $\epsilon_v = 30$\,mm/s, at the cost of burns of up to 0.49\,m/s and a drift of about a kilometre per orbit, which is a recovery cost and not a safety one.
+
+\subsubsection{Burn acceleration against the thruster layout}
+A bounded least-squares check over the 26 axis and diagonal directions gives the largest acceleration that leaves a torque reserve on all three axes: 0.0133\,m/s$^2$ with no reserve and 0.0107\,m/s$^2$ with 0.2\,N\,m. The torque demand during a burn is the thrust through a 2\,cm centre-of-mass offset (0.03\,N\,m) plus pointing tracking (under 0.01\,N\,m), so $a_{\mathrm{abort}} = 0.01$\,m/s$^2$ is attainable in every direction with more than six times the torque demand in reserve.
+
+\subsubsection{Timeline against \req{FDIR-01}}
+A keep-out breach is detected on the truth check at the next 10\,Hz step. For keep-out and scripted triggers the first thruster command follows in the same control step, so the trigger-to-thrust delay is 0\,s in the scripted aborts (\cref{tab:abort-cases}), against the 2\,s requirement. The 2\,s detection delay applied in the sweep is therefore conservative for these triggers.
+
+\subsection{FDIR layer}
+\label{sec:fdir-layer}
+\Cref{tab:fdir-rules} lists the rules of the finished design. Each rule exists because a measured failure of an earlier campaign required it; the corresponding finding is cited in the last column.
+
+{\small
+\begin{longtable}{@{}P{0.17\linewidth} P{0.67\linewidth} P{0.1\linewidth}@{}}
+\caption{FDIR rules.\label{tab:fdir-rules}}\\
+\toprule
+\hd{Rule} & \hd{Behaviour} & \hd{Finding} \\
+\midrule
+\endfirsthead
+\toprule
+\hd{Rule} & \hd{Behaviour} & \hd{Finding} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+Vision loss & No accepted frame for 300 frames (30\,s) aborts. Frames without a PnP solution are coasted, because a static view keeps a bad geometry for as long as the geometry holds, so no shorter fixed limit is safe. & F-02 \\
+Disagreement flag & Set when the CW gate rejects a frame that the MEKF accepted; cleared after 10 frames accepted by both. While flagged, the MEKF position update is skipped (its attitude update stays) and the CW EKF coasts. The CW EKF keeps its estimate, including its velocity covariance, through the disagreement. & F-04 \\
+Streak restart & After 150 solved frames in a row that the CW EKF did not accept, it restarts position-only on the median of the last 20 frames, with the velocity kept. More than 3 such restarts within 300\,s is a navigation-inconsistency abort. & F-04 \\
+Degraded measurement & With only 4 or 5 confident keypoints, where the frozen PnP needs 6, a position-only update is solved by least squares from the keypoint rays with the attitude taken from the MEKF. It feeds the CW EKF only, so the MEKF is not made overconfident by a correlated measurement. & F-03 \\
+PnP flip handling & A rejected frame may be replaced by a prediction-seeded PnP hypothesis if its reprojection RMS is within a factor 1.5 of the original. & F-03 \\
+NIS divergence & Aborts when the mean MEKF NIS over the last 50 frames exceeds 13.7. The window counts only frames whose six rows all updated the MEKF (\req{FDIR-06}). & F-05 \\
+Thruster monitor & A 1\,s window of the wrench residual between the commanded and the accelerometer-measured wrench. Detection at $6\sigma$ ($\sigma_F = 0.06$\,N, $\sigma_\tau = 0.005$\,N\,m) isolates the thruster by valving it off, and then aborts, because eleven thrusters cannot hold attitude and position. & F-06 \\
+Abort attitude after isolation & Chosen by a linear program: the first of pointing, rolled, turned away, or turned away and rolled in which the burn force is feasible. The burn waits until the attitude is within 5\degC{} or 120\,s have elapsed. & F-06 \\
+Abort stall rule & A burn that gets less than 10\% of its commanded force for a set time ends, so that it does not hold the chaser in the corridor indefinitely. & F-06 \\
+\end{longtable}
+}
+\FloatBarrier

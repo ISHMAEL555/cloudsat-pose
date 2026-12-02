@@ -1,0 +1,39 @@
+%% =================================================================
+%% APPENDIX C FROZEN CONFIGURATION
+%% =================================================================
+\section{Frozen configuration}
+\label{app:config}
+\Cref{tab:config} lists the settings that define the pose pipeline and the closed loop. Their sources are \repofile{configs/final.yaml} and \repofile{configs/gnc/}.
+
+\begin{table}[htbp]
+\centering
+\caption{Principal settings.}
+\label{tab:config}
+\small
+\begin{tabularx}{\linewidth}{@{}L L@{}}
+\toprule
+\hd{Item} & \hd{Value} \\
+\midrule
+Keypoint confidence gate; RANSAC & 0.5; sample 5, threshold $\max(5\,\mathrm{px},\,0.02\,d_{\mathrm{box}})$, at least 6 inliers \\
+Calibrated $R$ & $a = 0.01660$, $s_q = 1.087$, $s_r = 0.804$ \\
+Pose filter (frozen) & Gauss--Markov, 10\,Hz, $\tau = 1.3$\,s, correlated fraction 0.4, $q_\omega = 3\times10^{-5}$, $q_v = 10^{-8}$ \\
+Gate and guard & 99\% $\chi^2(6)$ = 16.81; 3 agreeing solutions (10\degC, 0.3\,m); restart after 20 rejections \\
+Closed-loop MEKF & Euler propagation, $q_\omega = 6\times10^{-7}$\,rad$^2$/s$^3$; model inertia scaled by $(1.08, 0.93, 1.05)$ \\
+CW EKF & $q_v = 10^{-9}$\,m$^2$/s$^3$; $\tau = 10$\,s; correlated fraction 0.6; gate 99\% $\chi^2(3)$ = 11.34 \\
+Rates & Truth 100\,Hz, control 10\,Hz, guidance 1\,Hz \\
+Chaser & 150\,kg; $I = \mathrm{diag}(30.5, 30.5, 25.0)$\,kg\,m$^2$; 12 thrusters, 1\,N, 20\,ms minimum on-time \\
+Attitude control & $\omega_n = 0.1$\,rad/s, $\zeta = 0.7$ \\
+MPC & 60 steps, 1\,s; weights 1, 400, $2\times10^3$; $u_{\max} = 0.01$\,m/s$^2$; $v_{\lim} = 0.15$\,m/s; slack $10^4$ \\
+Glide slope & $v_{\max} = 0.1$\,m/s, $\tau_g = 200$\,s \\
+Corridor, keep-out, hold & 10\degC{} half-angle; 7\,m; 13\,m behind the target \\
+Hold entry & 0.5\,m box, 0.02\,m/s, 30\,s dwell \\
+Abort & $\vb{v}_{\mathrm{post}} = (0.060, 0.025, 0)$\,m/s; $a_{\mathrm{abort}} = 0.01$\,m/s$^2$; termination 1\,mm/s \\
+Vision-loss rule & 300 frames (30\,s) without an accepted frame \\
+Streak restart & 150 solved frames not accepted by the CW EKF; more than 3 restarts in 300\,s aborts \\
+NIS window & 50 frames, bound 13.7, full-update input \\
+Thruster monitor & 1\,s window, $6\sigma$; $\sigma_F = 0.06$\,N, $\sigma_\tau = 0.005$\,N\,m \\
+Star tracker model & $\sigma = (10, 10, 60)$\,arcsec; gyro ARW $0.005$\degC/$\sqrt{\mathrm{h}}$, bias $0.01$\degC/h \\
+Accelerometer model & Bias $10^{-4}$\,m/s$^2$, scale factor 300\,ppm, VRW 0.02\,m/s/$\sqrt{\mathrm{h}}$, misalignment 1\,mrad \\
+\bottomrule
+\end{tabularx}
+\end{table}

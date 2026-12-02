@@ -1,0 +1,45 @@
+%% =================================================================
+%% APPENDIX D DESIGN DECISIONS
+%% =================================================================
+\section{Design decisions and trade studies}
+\label{app:decisions}
+\Cref{tab:decisions} records the main design decisions, the alternatives that were considered and the evidence for each choice.
+
+{\small
+\begin{longtable}{@{}l P{0.19\linewidth} P{0.2\linewidth} P{0.3\linewidth} P{0.09\linewidth}@{}}
+\caption{Design decision log.\label{tab:decisions}}\\
+\toprule
+\hd{ID} & \hd{Decision} & \hd{Alternatives} & \hd{Rationale and evidence} & \hd{Where} \\
+\midrule
+\endfirsthead
+\toprule
+\hd{ID} & \hd{Decision} & \hd{Alternatives} & \hd{Rationale and evidence} & \hd{Where} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+D-01 & V-bar approach and hold & R-bar hold & A V-bar hold is passively stable; an R-bar hold needs continuous thrust. & \cref{sec:architecture} \\
+D-02 & Hold range 13\,m & 10, 12, 14\,m & 20\,px of field-of-view margin with all worst cases stacked; 12\,m leaves 2.3\,px. & \cref{sec:hold-range} \\
+D-03 & Asymmetric 11-keypoint set; horn-mouth centre & Dish centre, horn rim vertex & Best symmetric rotation leaves 0.89\,m residual; the horn centre does not depend on mesh vertices. & \cref{sec:pose} \\
+D-04 & Hidden keypoints labelled with flag 0 & Flag 1 & Flag 1 counts as labelled in the loss, confidence target and OKS and would teach confident hidden points. Decided from the source; not trained. & \cref{sec:pose} \\
+D-05 & 100 training epochs & 50 epochs & Better on every validation measure at twice the training time. & \cref{tab:epochs} \\
+D-06 & Adaptive RANSAC threshold, at least 6 inliers & Fixed 5\,px; at least 5 inliers & Failures at 10 to 15\,m fall from 14.4\% to 5.4\%; a minimum of 5 admits gross poses at four times the base rate. & \cref{tab:ransac} \\
+D-07 & Calibrated $R$ with block scales & Residual-based $R$ & The residual form gives mean NEES 43.5 against 6; the calibrated form gives 6.00. & \cref{sec:cov} \\
+D-08 & Gauss--Markov filter at 10\,Hz & Plain; $R\times24$; 1\,Hz decimation & Passes the acceptance test fixed beforehand, with the lowest position and rate RMS; the alternatives disable the gate or discard 90\% of the data. & \cref{tab:variants} \\
+D-09 & Restart guard $N = 20$ & $N = 10$ & $N = 10$ adopts a wrong pose in a 15-frame fault (8.46\degC{} against 3.37\degC); cost of $N = 20$ is a slower escape (2.7\,s against 1.9\,s). & \cref{tab:guard-trade} \\
+D-10 & Euler-propagated MEKF operational; frozen filter as a shadow & Frozen filter operational & Spin-rate error 4 to 15 times lower, attitude 1.33 to 1.67\degC{} against 1.82 to 1.92\degC. & \cref{sec:cl-mekf} \\
+D-11 & Measured view-field error model & Synthetic 40\% correlated model & The synthetic model had the right size and the wrong structure. & \cref{sec:view-field} \\
+D-12 & MPC on CW with a tangent half-plane keep-out & The non-convex sphere constraint & Convex and conservative, with a fixed constraint matrix per solve; solves in 2 to 14\,ms with OSQP. & \cref{sec:mpc} \\
+D-13 & BVLS allocator with a squared-thrust penalty & Exact linear program (kept as the reference) & Exact where achievable, minimum-fuel; within 0.001\,mN of the LP. & \cref{sec:allocation} \\
+D-14 & Attitude acquisition gate before APPROACH & Start at once & Without it 18 of 20 seeds exceeded 2\degC{} for up to 18\,s. & \cref{sec:pointing} \\
+D-15 & Abort to a commanded post-burn velocity & Fixed impulse & A fixed impulse fails in HOLD and in the approach. & \cref{sec:abort} \\
+D-16 & Abort burn closed on the accelerometer & Closed on the vision filter & Vision cannot observe velocity at mm/s during a 10\,s burn; 10.75\,m against 0.30\,m worst case. & \cref{sec:abort} \\
+D-17 & $\vb{v}_{\mathrm{post}} = (0.060, 0.025)$\,m/s & (0.040, 0.015), (0.050, 0.025), (0.080, 0.025) & (0.040, 0.015) fails at $e_{\mathrm{total}} = 10.5$\,mm/s; 0.060 gives a 10.75\,m worst case for a 0.111\,m/s burn, while 0.080 adds distance (11.33\,m) at 0.126\,m/s of burn. & \cref{tab:sweep} \\
+D-18 & Vision loss declared after 30\,s & 15 frames & A static view loses PnP for as long as the geometry holds. & F-02 \\
+D-19 & CW EKF keeps its estimate through a disagreement & Restart from the MEKF position & The restart reopened the gate; the new rule cut false aborts from 19 to 3 in 500 runs. & F-04 \\
+D-20 & NIS window counts full six-row updates & Raise the bound & Treats the cause; the largest window fell to 10.33. & F-05 \\
+D-21 & Abort attitude chosen by a linear program & Pointing attitude always & Every thruster-fault abort stayed clear in the campaign that followed. & F-06 \\
+D-22 & Cycles renderer & Eevee & Eevee did not finish a batch on the available driver. & \cref{sec:pose} \\
+D-23 & C++ filters in the loop & Python filters & 11\,$\mu$s against 1.4\,ms per update; brings the worst frame inside 100\,ms. & \cref{sec:cl-timing} \\
+\end{longtable}
+}

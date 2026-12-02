@@ -1,0 +1,210 @@
+%% =================================================================
+%% 5 PERCEPTION
+%% =================================================================
+\section{Vision-based pose estimation}
+\label{sec:pose}
+
+\subsection{Target model and keypoints}
+Eleven keypoints are defined on the model (\cref{fig:keypoints}; coordinates in \cref{tab:keypoints}): four bus corners, four solar-panel tips, a dish rim point, the centre of a horn mouth and an antenna tip. The set is deliberately asymmetric: the minimum pairwise distance is 0.9845\,m, and the best symmetric rotation leaves a residual of 0.8903\,m, so the pose is not ambiguous under a symmetry of the model. The original set used a dish centre and then a horn rim vertex; both were replaced because the final point, the centre of the horn mouth, is defined independently of the mesh vertices.
+
+\fullfig{keypoints_overview.png}{The 11 keypoints, numbered, on orthographic views of the target model.}{fig:keypoints}
+
+\subsection{Synthetic data}
+Blender~\cite{blender} renders the model at a uniform random attitude and 10 to 40\,m range, composited in numpy onto a procedural space background (30\% black, 70\% star field) with mild blur and noise. \Cref{tab:dataset} gives the splits and \cref{fig:train-grid} shows samples. About 10\% of the images are back-lit, with the Sun behind the target, which is the hardest lighting case for the detector.
+
+\begin{table}[htbp]
+\centering
+\caption{Dataset splits.}
+\label{tab:dataset}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r L@{}}
+\toprule
+\hd{Split} & \hd{Images} & \hd{Range (m)} & \hd{Back-lit (\%)} & \hd{Use} \\
+\midrule
+Train & 5000 & 10.00--39.99 & 10.08 & Training \\
+Validation & 1000 & 10.07--39.99 & 9.70 & Selecting settings, calibrating $R$ \\
+Tuning sequence & 300 & 18.27--20.01 & 0.00 & Tuning the filter and the guard (9\degC/s) \\
+Test sequence & 600 & 20.00--21.49 & 0.00 & The frozen run (6\degC/s) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\fullfig{train_grid.png}{Sample training images over the range, with one back-lit case (bottom right).}{fig:train-grid}
+
+\textbf{Label accuracy.} Projected mesh bounds match the rendered silhouette to a median of 0.52\,px, with a largest error of 3.7\,px in train and 2.4\,px in validation at an alpha cutoff of 0.5. Re-rendering the validation poses at a cutoff of 0.02 lowers the validation maximum to 1.95\,px, so the tail is an alpha-cutoff effect.
+
+\textbf{Renderer.} Cycles was chosen over Eevee. Eevee was about twice as fast (0.47 against 0.93\,s per image) but did not finish a batch on the available graphics driver, and a 6000-image batch has to run unattended.
+
+\subsection{Keypoint detector}
+YOLOv8n-pose~\cite{ultralytics} is trained at an input size of 640 with batch 32, seed 0, no flips or mosaic, and patience 10, on an RTX 4060 laptop GPU.
+
+\textbf{Visibility labelling.} Occluded keypoints are labelled with visibility flag 0, not the common flag 1. Inspection of the Ultralytics source showed that any non-zero flag counts as labelled in the location loss, the confidence target and OKS, which would teach the network to place hidden points and report them as confident. No model was trained with flag 1, so this decision rests on the source and not on a measured comparison. With the chosen labelling, 95.7\% of visible points and 8.7\% of hidden points pass the 0.5 confidence gate.
+
+\textbf{Training length.} 100 epochs was chosen over 50 (\cref{tab:epochs}, \cref{fig:training}). The 50-epoch run was still improving when it stopped. The 100-epoch run reached its best pose mAP at epoch 89 and stopped by patience at epoch 100. It is better on every validation measure shown, at twice the training time (58 against 29 minutes).
+
+\begin{table}[htbp]
+\centering
+\caption{Detector trained for 50 and for 100 epochs, on the validation set.}
+\label{tab:epochs}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r@{}}
+\toprule
+\hd{Measure} & \hd{50 epochs} & \hd{100 epochs} \\
+\midrule
+Best pose mAP50--95 & 0.985 & 0.992 \\
+Keypoint median error (px) & 2.40 & 1.95 \\
+Keypoint mean error (px) & 3.09 & 2.52 \\
+Keypoint P95 error (px) & 7.93 & 6.51 \\
+PCK@5\,px, all images (\%) & 84.6 & 91.1 \\
+PCK@5\,px, 10 to 15\,m (\%) & 47.7 & 66.6 \\
+PCK@5\,px, back-lit (\%) & 77.0 & 84.4 \\
+PnP failed / gross (\%) & 3.7 / 4.4 & 2.7 / 1.9 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\fullfig{training_curves.pdf}{Training curves of the 50- and 100-epoch runs.}{fig:training}
+
+\textbf{Per-keypoint behaviour.} \Cref{tab:per-keypoint} gives the errors. Panel tips are the least accurate (PCK@5\,px 85.6 to 89.5\%), since they are thin and far from the body. Close range is the weakest bin, at 66.6\% at 10 to 15\,m, because the target fills more of the image and the pixel errors are correspondingly larger. \Cref{fig:pck-conf} shows the range dependence and the separation of visible and hidden keypoints by confidence.
+
+\begin{table}[htbp]
+\centering
+\caption{Per-keypoint error on the validation set, 100-epoch weights.}
+\label{tab:per-keypoint}
+\small
+\begin{tabularx}{\linewidth}{@{}c L r r r r r r@{}}
+\toprule
+\hd{ID} & \hd{Keypoint} & \h{Median\\(px)} & \h{Mean\\(px)} & \h{P95\\(px)} & \h{PCK@5\\(\%)} & \h{Vis.\\$>$0.5 (\%)} & \h{Hid.\\$>$0.5 (\%)} \\
+\midrule
+1 & Bus corner $-x,+y,-z$ & 1.48 & 1.89 & 4.74 & 95.4 & 95.4 & 14.0 \\
+2 & Bus corner $+x,+y,-z$ & 1.58 & 1.94 & 4.53 & 96.6 & 92.5 & 12.0 \\
+3 & Bus corner $+x,-y,-z$ & 1.56 & 1.95 & 4.82 & 95.6 & 92.1 & 12.4 \\
+4 & Bus corner $-x,-y,+z$ & 1.70 & 2.09 & 5.37 & 94.5 & 91.8 & 5.9 \\
+5 & Panel tip $+y,+x$ & 2.37 & 3.10 & 7.72 & 85.6 & 97.3 & 7.5 \\
+6 & Panel tip $+y,-x$ & 2.36 & 3.06 & 8.12 & 86.4 & 97.8 & 13.2 \\
+7 & Panel tip $-y,+x$ & 2.29 & 2.85 & 6.81 & 89.5 & 97.2 & 7.9 \\
+8 & Panel tip $-y,-x$ & 2.34 & 3.03 & 7.43 & 86.2 & 97.5 & 15.5 \\
+9 & Dish rim & 2.07 & 2.62 & 6.42 & 90.2 & 95.4 & 9.9 \\
+10 & Horn mouth centre & 1.50 & 1.97 & 4.45 & 95.6 & 95.8 & 3.3 \\
+11 & Antenna tip & 1.99 & 2.53 & 6.34 & 92.0 & 97.2 & 3.2 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/pck_by_range.pdf}
+\caption{PCK@5\,px by range.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/confidence_hist.pdf}
+\caption{Confidence, visible against hidden.}
+\end{subfigure}
+\caption{Keypoint accuracy by range, and separation of visible and hidden keypoints by confidence, on the validation set.}
+\label{fig:pck-conf}
+\end{figure}
+
+\subsection{Pose solver}
+Keypoints above a confidence of 0.5 enter EPnP~\cite{lepetit2009} inside RANSAC~\cite{fischler1981} with a sample size of 5, followed by Levenberg--Marquardt refinement on the inliers. The solver is numpy only and seeded per frame. As an oracle check, with true pixel coordinates in place of the network's, the median attitude error is 0.0003\degC.
+
+\textbf{Threshold and inlier count.} \Cref{tab:ransac} compares a fixed 5\,px threshold with an adaptive one, $\max(5\,\mathrm{px},\,0.02\,d_{\mathrm{box}})$, at a minimum of 5 and of 6 inliers. The adaptive threshold is the clear choice: at a minimum of 6 it gains 15 images and loses none, and it cuts failures at 10 to 15\,m from 14.4\% to 5.4\%. A minimum of 6 over 5 is a judgement. A minimum of 5 solves 26 more images, but 2 of them are gross, about four times the base rate. At 10\,Hz a missing image costs the filter one propagation step, whereas a wrong pose that passes the gate can corrupt the state, so the minimum of 6 takes the cheaper error.
+
+\begin{table}[htbp]
+\centering
+\caption{RANSAC settings on 1000 validation images. $E_q$ is the attitude error and $E_t/|r|$ the position error as a fraction of range.}
+\label{tab:ransac}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r r r r r@{}}
+\toprule
+\hd{Setting} & \h{Failed\\(\%)} & \h{Gross\\(\%)} & \h{Failed\\10--15\,m (\%)} & \h{$E_q$ med.\\(\degC)} & \h{$E_q$ P95\\(\degC)} & \h{$E_t/|r|$\\med. (\%)} & \h{$E_t/|r|$\\P95 (\%)} \\
+\midrule
+Fixed, min 6 & 4.2 & 1.9 & 14.4 & 2.58 & 5.95 & 1.08 & 3.50 \\
+Fixed, min 5 & 0.2 & 2.3 & 0.6 & 2.64 & 6.21 & 1.10 & 3.50 \\
+\textbf{Adaptive, min 6} & 2.7 & 1.9 & 5.4 & 2.56 & 6.04 & 1.08 & 3.49 \\
+Adaptive, min 5 & 0.1 & 2.1 & 0.0 & 2.58 & 6.19 & 1.09 & 3.50 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Measurement covariance}
+\label{sec:cov}
+The first form of the covariance takes the scale from each frame's residuals,
+\begin{equation}
+R = s^2 (J^T J)^{-1}.
+\label{eq:r-original}
+\end{equation}
+It is far too confident. Its mean NEES on validation is 43.47 against an expected 6, with only 36.6\% of frames inside the 99\% gate. Residuals cannot reveal an error that is shared across keypoints, because the pose absorbs it. The calibrated form ties the pixel noise to the size of the target in the image:
+\begin{equation}
+R = D\,\big(a\,d_{\mathrm{box}}\big)^2 (J^T J)^{-1} D, \qquad D = \mathrm{diag}(s_q I_3,\ s_r I_3),
+\label{eq:r-calibrated}
+\end{equation}
+with $d_{\mathrm{box}}$ the predicted box diagonal and $J$ the stacked projection Jacobian over the inliers (\cref{app:derivations}). Fitting on the validation set gives $a = 0.01660$, $s_q = 1.087$ and $s_r = 0.804$. The block scales $s_q$ and $s_r$ were added because, with $a$ alone, the attitude and position blocks of the mean NEES came out at 3.55 and 1.94 against 3. \Cref{fig:nees-cal} shows the result: mean NEES 6.00, with both blocks at 2.76.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\linewidth]{figures/nees_calibration.pdf}
+\caption{Validation NEES against $\chi^2(6)$, before and after the calibration of $R$.}
+\label{fig:nees-cal}
+\end{figure}
+
+\emph{Remaining weakness.} The 99\% gate still rejects 4.0\% of validation frames rather than 1\%, because the errors are heavy-tailed (median NEES 3.46 rather than 5.35). $R$ is not flat across conditions: the mean NEES is 3.96 to 8.92 across range bins and 15.46 for back-lit frames (\cref{tab:envelope}). On the test sequence, where it was not fitted, $R$ is conservative by a variance factor of about 2.8.
+
+\subsection{Component performance}
+\label{sec:component}
+\Cref{tab:component} gives the detector and solver on the validation set with the frozen settings. A gross pose is one that is more than 10\degC{} or more than 5\% of range off; these thresholds are this evaluation's own choice. Back-lit images are the weakest case, with a gross rate of 7.2\% against 1.3\% in normal lighting. \Cref{fig:pnp-range} gives the raw PnP error by range.
+
+\begin{table}[htbp]
+\centering
+\caption{Component performance on the 1000 validation images, by lighting.}
+\label{tab:component}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r r r r r r r@{}}
+\toprule
+& \multicolumn{3}{c}{\hd{Keypoints}} & \multicolumn{6}{c}{\hd{Raw PnP}} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-10}
+\hd{Images} & \h{Mean\\(px)} & \h{P95\\(px)} & \h{PCK\\(\%)} & \h{Fail\\(\%)} & \h{Gross\\(\%)} & \h{$E_q$ med.\\(\degC)} & \h{$E_q$ P95\\(\degC)} & \h{$E_t/|r|$\\med. (\%)} & \h{$E_t/|r|$\\P95 (\%)} \\
+\midrule
+All (1000) & 2.52 & 6.51 & 91.1 & 2.7 & 1.9 & 2.56 & 6.04 & 1.08 & 3.49 \\
+Normal (903) & 2.45 & 6.31 & 91.8 & 2.5 & 1.3 & 2.53 & 5.63 & 1.05 & 3.24 \\
+Back-lit (97) & 3.18 & 8.50 & 84.4 & 4.1 & 7.2 & 3.04 & 10.04 & 1.34 & 4.33 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\fullfig{pnp_by_range.pdf}{Raw PnP error by range on the validation set, with the chosen settings. Boxes span the quartiles and whiskers the 5th to 95th percentile.}{fig:pnp-range}
+
+\subsection{Operating envelope}
+\label{sec:envelope}
+\Cref{tab:envelope} and \cref{fig:range-lighting} show how the keypoint and PnP stages vary across the training envelope. The pose filter itself was run only at about 18 to 21\,m in normal lighting (\cref{sec:results-pose}), so this section describes its input and not its output.
+
+\begin{table}[htbp]
+\centering
+\caption{Sensitivity to range and lighting on the validation set.}
+\label{tab:envelope}
+\small
+\begin{tabularx}{\linewidth}{@{}L r r r r r r r r@{}}
+\toprule
+\hd{Set} & \h{Kpt mean\\(px)} & \h{PCK\\(\%)} & \h{Fail\\(\%)} & \h{Gross\\(\%)} & \h{$E_q$ med.\\(\degC)} & \h{$E_q$ P95\\(\degC)} & \h{$E_t/|r|$\\med. (\%)} & \h{Mean\\NEES (6)} \\
+\midrule
+10--15\,m & 4.56 & 66.6 & 5.4 & 1.8 & 2.62 & 6.45 & 1.16 & 5.58 \\
+15--20\,m & 2.80 & 90.3 & 2.9 & 0.6 & 2.20 & 5.17 & 0.93 & 3.96 \\
+20--25\,m & 2.19 & 96.5 & 0.6 & 0.6 & 2.41 & 4.96 & 0.96 & 4.35 \\
+25--30\,m & 2.11 & 96.9 & 1.3 & 1.3 & 2.38 & 6.02 & 1.02 & 6.91 \\
+30--35\,m & 1.87 & 97.2 & 2.9 & 4.7 & 2.95 & 5.97 & 1.04 & 6.36 \\
+35--40\,m & 1.66 & 98.2 & 2.9 & 2.4 & 3.13 & 6.18 & 1.38 & 8.92 \\
+\midrule
+Normal & 2.45 & 91.8 & 2.5 & 1.3 & 2.53 & 5.63 & 1.05 & 5.00 \\
+Back-lit & 3.18 & 84.4 & 4.1 & 7.2 & 3.04 & 10.04 & 1.34 & 15.46 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\fullfig{errors_range_lighting.pdf}{Raw PnP errors by lighting on the validation set, and the images without a pose or with a gross pose, by range.}{fig:range-lighting}
+
+\begin{itemize}
+\item \textbf{Close range (10 to 15\,m).} Keypoint error is largest (mean 4.56\,px, P95 10.82\,px). PnP stays usable because the adaptive threshold scales with the target.
+\item \textbf{Long range (30 to 40\,m).} Pixel error is small, but attitude and range sensitivity are poorer; translation error alone causes most gross images at 30 to 40\,m (8 of 12). $R$ is underestimated at 35 to 40\,m (mean NEES 8.92).
+\item \textbf{Back-lit.} The weakest condition: 7.2\% gross from only 97 images, with $R$ too small (mean NEES 15.46).
+\end{itemize}
+\FloatBarrier

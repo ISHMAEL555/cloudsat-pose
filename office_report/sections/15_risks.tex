@@ -1,0 +1,94 @@
+%% =================================================================
+%% 15 LIMITATIONS, RISKS, TRL
+%% =================================================================
+\section{Limitations, risks and maturity}
+\label{sec:risk}
+
+\subsection{Limitations}
+\label{sec:limitations}
+\begin{itemize}
+\item \textbf{Synthetic only.} Every image is rendered. The sim-to-real gap is known to be significant in this field~\cite{park2022,park2023} and has not been measured here.
+\item \textbf{Space-only backgrounds, no eclipse in the rendered runs, and no far leg.} The rendered runs do not include the 100 to 30\,m leg, and long-range start-up was marginal in an earlier campaign (\cref{sec:finding-assumptions}).
+\item \textbf{Assumed target and chaser models.} The target inertia is built from boxes for an assumed 850\,kg and is not flight data; the chaser's mass, inertia, thrusters and accelerometer are placeholders. The Monte Carlo disperses the inertia by $\pm10\%$ per axis and the thruster alignment by 2\degC, but not the mass or the thrust magnitude.
+\item \textbf{Time-correlated errors} limit attitude accuracy. Real errors do worse than the synthetic correlated noise, for reasons not investigated.
+\item \textbf{Reuse of sequences.} The tuning sequence set the pose filter and the guard and was then reused for the stress tests, so its numbers are optimistic. The test sequence is one 60\,s run, and it was not entirely unseen (\cref{sec:freeze}).
+\item \textbf{Consistency varies with the tumble}, so the covariance should be treated as approximate: the attitude NEES block is 5.56 at 9\degC/s and 1.94 at 6\degC/s.
+\item \textbf{No back-lit result for the frozen pose filter,} since neither test sequence includes back-lit frames. In closed loop, back-lit runs were measured.
+\item \textbf{Faults are injected.} No real gross pose, thruster fault or sensor fault has reached the loop.
+\item \textbf{Rendered runs are few.} Ten rendered runs per spin give coarse rates; the Monte Carlo gives the rates, on the measured error model.
+\item \textbf{Computation.} No embedded or flight-processor figure exists.
+\item \textbf{Review independence} (\cref{sec:independence}).
+\end{itemize}
+
+\subsection{Risk register}
+\label{sec:risk-register}
+\Cref{tab:risks} lists the main risks to using this design beyond simulation. Likelihood (L) and impact (I) are the author's qualitative judgements.
+
+\begin{table}[htbp]
+\centering
+\caption{Risk register.}
+\label{tab:risks}
+\small
+\begin{tabularx}{\linewidth}{@{}l L c c L@{}}
+\toprule
+\hd{ID} & \hd{Risk} & \hd{L} & \hd{I} & \hd{Mitigation} \\
+\midrule
+R-01 & Sim-to-real gap degrades the keypoints on real images. & High & High & Hardware-in-the-loop, domain randomisation, real-image fine-tuning. \\
+R-02 & Time-correlated errors differ on real imagery, invalidating $\tau$ and the correlated fraction. & High & Medium & Re-measure against independent truth; tune for margin. \\
+R-03 & An undetected stuck-off thruster leaves the chaser in the corridor or in APPROACH. & Medium & High & Recovery strategy; a measured-acceleration input to the filters on a commanded-measured mismatch. \\
+R-04 & A CW EKF lock-out recurs under a failure mode not in the Monte Carlo. & Medium & High & Independent velocity monitor; abort-attitude check; extend the error model with real data. \\
+R-05 & Thruster-only pointing loses the target from the field of view. & High & Medium & Reaction wheels; widen the hold margin (20\,px at 13\,m with a 2\degC{} error). \\
+R-06 & The covariance is overconfident at higher tumble rates (attitude NEES 5.56 at 9\degC/s). & Medium & High & Sweep the tumble rate; schedule $q_\omega$ with the estimated rate. \\
+R-07 & A persistent wrong pose, as from a symmetry ambiguity or a flip, is adopted by the guard. & Medium & High & Attitude consistency check against the coasted state; the prediction-seeded hypothesis. \\
+R-08 & NIS cannot reveal a slow divergence in operation. & Medium & Medium & Reduce the excess white part of $R$; add an independent health monitor. \\
+R-09 & The far leg (100 to 30\,m) cannot be navigated by the same perception. & Medium & High & Render and measure the far leg; add a long-range acquisition stage. \\
+R-10 & Latency exceeds the frame period on embedded hardware. & Medium & Medium & Measure on target hardware; reduce the input size or the rate. \\
+R-11 & Earth or other objects in the frame cause false detections. & Medium & High & Add such backgrounds to training and the sweep. \\
+R-12 & Target geometry differs from the model (deployed appendage, damage). & Low & Medium & Vary the geometry in training. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Open issues}
+\label{sec:open-issues}
+\Cref{tab:open-issues} lists the requirement shortfalls that remain open, with the mechanism, the effect and the proposed action. They are the closed-loop items of \cref{sec:recommendations}.
+
+\begin{table}[htbp]
+\centering
+\caption{Open issues from the final campaign.}
+\label{tab:open-issues}
+\small
+\begin{tabularx}{\linewidth}{@{}l l L L L@{}}
+\toprule
+\hd{ID} & \hd{Requirement} & \hd{Mechanism} & \hd{Effect} & \hd{Proposed action} \\
+\midrule
+OI-1 & \req{FDIR-04}, \req{GUI-01} & Isolation waits for the commanded mean thrust to cross the detection level; a rarely commanded thruster is missed. & 2 of 50 stuck-off runs end in APPROACH; 5 overrun the corridor; keep-out not entered. & Diagnose on the existing logs, then switch to the accelerometer only on a commanded-measured mismatch. \\
+OI-2 & \req{CTL-01} & Thrusters-only pointing under a 2\degC{} misalignment. & 236 of 499 runs over 2\degC. & Reaction wheels (needs an owner decision). \\
+OI-3 & \req{NAV-06}, \req{NAV-07} & The CW EKF restart and velocity observability. & Velocity misses by millimetres in 47 of 499 runs; restart adds 6.8\,mm/s (99th percentile). & Measured acceleration into the CW EKF on a disagreement. \\
+OI-4 & \req{FDIR-05} & Abort-attitude check includes the force but not the attitude torque. & 10 of 93 burns end on the stall rule with 6 to 25\,mm/s left; all clear. & Include the attitude torque in the check. \\
+OI-5 & \req{NAV-03} & Spin-rate convergence after an MEKF restart. & One run per set keeps 4.5 to 7.1\degC/s error at the hold. & Study convergence; tune the restart. \\
+OI-6 & \req{NAV-02}, \req{NAV-05} & Slow, small gross errors that the gates cannot tell from good frames. & Attitude knowledge 1 to 2\% over; gross-frame rejection 69 to 86\% (rendered 8 to 32\%). & Better keypoints, or a tightly coupled measurement model. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Technology readiness}
+\label{sec:trl}
+\Cref{tab:trl} justifies the assessment against NASA's definitions~\cite{nasatrl}. The assessed level is \textbf{TRL 3}: the critical functions are shown by analysis and simulation, and no component has been tested in a laboratory environment against real sensor data, which TRL 4 would need.
+
+\begin{table}[htbp]
+\centering
+\caption{TRL justification.}
+\label{tab:trl}
+\small
+\begin{tabularx}{\linewidth}{@{}c L L l@{}}
+\toprule
+\hd{TRL} & \hd{Criterion, in summary} & \hd{Evidence} & \hd{Met} \\
+\midrule
+2 & Concept and application formulated. & Architecture, requirements and trade studies (\cref{sec:architecture,sec:pose,sec:nav,app:decisions}). & Yes \\
+3 & Analytical and experimental proof of concept of critical functions. & Frozen end-to-end run, closed-loop Monte Carlo and rendered runs, fault tests (\cref{sec:results-pose,sec:results-cl}). & Yes, in simulation \\
+4 & Component validation in a laboratory environment. & None: no real images, camera, thrusters or physical target. & No \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\FloatBarrier

@@ -1,0 +1,88 @@
+%% =================================================================
+%% TITLE PAGE, DOCUMENT CONTROL, ABSTRACT, CONTENTS
+%% =================================================================
+\begin{titlepage}
+\thispagestyle{plain}
+\centering
+\vspace*{8mm}
+{\large\bfseries\color{gncblue}Engineering report\par}
+\vspace{2mm}
+{\small Guidance, Navigation and Control\par}
+\vspace{3mm}
+{\color{gncblue}\rule{\linewidth}{1.2pt}\par}
+\vspace{16mm}
+{\large\bfseries ENGINEERING REPORT\par}
+\vspace{10mm}
+{\fontsize{22}{27}\selectfont\bfseries Vision-Based Relative Navigation\\[3pt] and Proximity-Operations GNC\par}
+\vspace{7mm}
+{\Large Monocular pose estimation, filtering, guidance, control\\[2pt] and fault management for the final approach to a\\[2pt] tumbling, non-cooperative spacecraft (CloudSat)\par}
+\vspace{14mm}
+{\color{gncblue}\rule{0.5\linewidth}{0.6pt}\par}
+\vspace{9mm}
+{\Large\bfseries Kowluri Ishmael\par}
+\vspace{1.5mm}
+{\large Associate GNC Engineer\par}
+{\large Engineering report\par}
+\vspace{12mm}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Document type & Engineering design, verification and results report \\
+Issue & 1.0 \\
+Date & 2 December 2026 \\
+Status & Complete for the simulation scope defined in \cref{sec:scope} \\
+Evidence basis & Simulation with synthetic imagery only; assessed TRL 3 \\
+\bottomrule
+\end{tabular}
+\vfill
+{\color{gncblue}\rule{\linewidth}{1.2pt}\par}
+\end{titlepage}
+\setcounter{page}{2}
+
+%% -----------------------------------------------------------------
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+This report documents the design, verification and results of a vision-based relative navigation and closed-loop guidance, navigation and control (GNC) system for the final approach of a chaser spacecraft to a tumbling, non-cooperative target. The target is CloudSat and the only relative-navigation sensor is one monocular camera. A YOLOv8n-pose network detects 11 keypoints, EPnP inside RANSAC with Levenberg--Marquardt refinement turns them into a pose with a calibrated covariance, and an 18-state Gauss--Markov multiplicative extended Kalman filter (MEKF) estimates attitude, angular rate, position and velocity. A Clohessy--Wiltshire (CW) extended Kalman filter and a model-predictive guidance law fly a V-bar approach from 100\,m to a 13\,m hold under thruster-only attitude control, with an accelerometer-closed abort burn, a fault detection, isolation and recovery (FDIR) layer and a Monte Carlo verification campaign on an error model measured from rendered imagery.
+
+On a frozen 60\,s test sequence at about 20\,m the pose filter tracks attitude to 1.84\degC{} RMS and position to 0.153\,m RMS, at 61 frames per second on a laptop GPU. In closed loop, 23 of 24 rendered held-out runs reach the hold, and no run among 874 enters the 7\,m keep-out sphere. Of the 25 closed-loop requirements, 13 are met, 6 are met in part and 6 are not met; every shortfall has a diagnosed mechanism. The principal open items are thruster-only pointing, recovery after an undetected stuck-off thruster, and millimetre-per-second velocity accuracy. All evidence is synthetic, so the assessed technology readiness level (TRL) is 3.
+
+%% -----------------------------------------------------------------
+\subsection*{Document control}
+\begin{tabularx}{\linewidth}{@{}l l l L@{}}
+\toprule
+\hd{Issue} & \hd{Date} & \hd{Author} & \hd{Description} \\
+\midrule
+1.0 & 2 December 2026 & K.\ Ishmael & First controlled issue. Consolidates the pose-estimation work and the closed-loop GNC work into one report. \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\begin{tabularx}{\linewidth}{@{}l L@{}}
+\toprule
+\hd{Role} & \hd{Name and status} \\
+\midrule
+Author & Kowluri Ishmael, Associate GNC Engineer \\
+Independent technical review & None yet. See \cref{sec:independence}. \\
+Approval & Not requested \\
+Distribution & the project team \\
+\bottomrule
+\end{tabularx}
+
+\subsection*{Reference documents}
+\begin{enumerate}[label={[RD\arabic*]}]
+\item Project design notes and results notes, \repofile{docs/}: the pose-estimation evaluations and the closed-loop design notes with their end-of-stage reviews.
+\item Project software, \repofile{pose/}, \repofile{filter/}, \repofile{gnc/}, \repofile{cpp/nav/}, \repofile{blender/}, and the frozen configurations \repofile{configs/final.yaml} and \repofile{configs/gnc/}.
+\item H.\ Schaub and J.\ L.\ Junkins, \emph{Analytical Mechanics of Space Systems}~\cite{schaub2018}: attitude and frame conventions used throughout.
+\end{enumerate}
+
+\clearpage
+{\small
+\tableofcontents
+}
+\clearpage
+{\small
+\listoffigures
+\clearpage
+\listoftables
+}
+\clearpage
