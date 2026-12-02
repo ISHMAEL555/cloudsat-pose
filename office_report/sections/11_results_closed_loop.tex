@@ -48,7 +48,7 @@ With the filters in the loop on the synthetic PnP error model (40\% correlated, 
 
 \subsubsection{Rendered frames in the loop}
 \label{sec:finding-structure-results}
-Replacing the synthetic generator by rendered frames through the frozen YOLO and PnP, 21 of 24 rendered held-out runs reached the hold, with no constraint violation in any of 56 runs. The comparison with the synthetic twins of the same runs showed that the synthetic model was wrong in structure. \Cref{fig:paired-errors} shows it: the rendered boresight range error is slow and self-correlated, where the synthetic one is fast noise of the same size.
+Replacing the synthetic generator by rendered frames through the frozen YOLO and PnP, 21 of 24 rendered held-out runs reached the hold in the earlier rendered campaign (23 of 24 in the final campaign, \cref{tab:mc-results}), with no constraint violation in any of 56 runs. The comparison with the synthetic twins of the same runs showed that the synthetic model was wrong in structure. \Cref{fig:paired-errors} shows it: the rendered boresight range error is slow and self-correlated, where the synthetic one is fast noise of the same size.
 
 \fullfig{gnc_paired_errors.pdf}{A rendered run (blue) against its synthetic twin (grey), spin 2\degC/s. (a) Boresight and (b) lateral PnP error, as a percentage of range. (c) Filter attitude error. The synthetic model has the right size per frame and the wrong structure.}{fig:paired-errors}
 
