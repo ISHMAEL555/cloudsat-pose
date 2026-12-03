@@ -39,8 +39,8 @@ def test_without_the_rejection_abort_rejected_frames_run_into_vision_loss() -> N
     assert m.vision_reject_frames is None
     acquire(m)
     for k in range(m.vision_loss_frames - 1):
-        assert mode_manager.update(m, nav_frame(100.0 + 0.1 * (k + 1), False, True), 50.0, False, 0.0).mode == Mode.APPROACH
-    state = mode_manager.update(m, nav_frame(100.0 + 0.1 * m.vision_loss_frames, False, True), 50.0, False, 0.0)
+        assert mode_manager.update(m, nav_frame(100.0 + 0.1 * (k + 1), False, True), False, 0.0).mode == Mode.APPROACH
+    state = mode_manager.update(m, nav_frame(100.0 + 0.1 * m.vision_loss_frames, False, True), False, 0.0)
     assert state.mode == Mode.ABORT and state.abort_reason == "vision loss"
     assert manager().vision_reject_frames == 15  # the default keeps the 7a rule
 

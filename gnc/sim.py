@@ -87,6 +87,8 @@ class Simulation:
     bodies: dynamics.Bodies
     dcm_CA: FloatArray
     allocator: allocation.Allocator
+    mass_kg: float  # the vehicle as configured: what onboard logic knows; `bodies` is the truth's
+    inertia_A: FloatArray
     gains: control.AttitudeGains
     mpc: guidance.MpcProblem
     modes: mode_manager.ModeManager
@@ -102,6 +104,7 @@ class Simulation:
     pulser: pulses.PulseAccumulator | None = None  # None: continuous thrust (7a)
     last_command: ThrusterCommand | None = None  # what the thrusters achieved over the step just finished
     accel_dv_prev: FloatArray = field(default_factory=lambda: np.zeros(3))
+    omega_prev: FloatArray | None = None  # the estimate's body rate at the start of the step just finished
     nav_diag: navigation.NavDiagnostics | None = None
     abort_info: dict[str, Any] = field(default_factory=dict)  # velocity errors at the trigger and after the burn
     thruster_fault: dict[str, Any] | None = None  # 7d: the scenario's injected fault {index, kind, start_s}
@@ -134,6 +137,8 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
         bodies=bodies,
         dcm_CA=np.asarray(vehicle["dcm_CA"], dtype=float),
         allocator=allocation.from_config(vehicle, configs.gnc["allocation"]),
+        mass_kg=float(vehicle["mass_kg"]),
+        inertia_A=inertia_a,
         gains=control.gains(inertia_a, control_cfg["omega_n_rad_s"], control_cfg["zeta"]),
         mpc=guidance.from_config(configs.gnc, configs.scenario, n),
         modes=mode_manager.from_config(configs.gnc, {**configs.scenario, "abort_trigger": drawn_abort(configs.scenario.get("abort_trigger"), seed)},
@@ -215,13 +220,14 @@ def delivered(sim: Simulation, command: ThrusterCommand, dt: float) -> ThrusterC
     return ThrusterCommand(command.t, thrust, thrust / sim.allocator.f_max * dt, Wrench(command.t, achieved[:3], achieved[3:]), command.residual)
 
 
-def monitor_thrusters(sim: Simulation, command: ThrusterCommand, omega_start: FloatArray, dt: float) -> None:
-    """Run the 7d thruster monitor on the step just finished; on isolation close the thruster's valve and reconfigure."""
-    if sim.thruster_monitor is None:
+def monitor_thrusters(sim: Simulation, omega_now: FloatArray, dt: float) -> None:
+    """Run the 7d thruster monitor on the step just finished, from the accelerometer and the gyro's rate at its
+    two ends; on isolation close the thruster's valve and reconfigure."""
+    command = sim.last_command
+    if sim.thruster_monitor is None or command is None:
         return
     specific_force = (sim.accel.delta_v - sim.accel_dv_prev) / dt
-    inertia = sim.bodies.chaser_inertia
-    measured = fdir.measured_wrench(sim.bodies.chaser_mass, inertia, specific_force, omega_start, sim.truth.omega_AN, dt)
+    measured = fdir.measured_wrench(sim.mass_kg, sim.inertia_A, specific_force, sim.omega_prev, omega_now, dt)
     commanded = np.r_[command.achieved.force_A, command.achieved.torque_A]
     fault = fdir.monitor_step(sim.thruster_monitor, sim.truth.t, measured, commanded, command.thrust_n)
     if fault is None:
@@ -282,10 +288,11 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
         mean_specific_force = (sim.accel.delta_v - sim.accel_dv_prev) / dt_control
         nav, sim.nav_diag = navigation.step(sim.navigator, sim.truth, last.force_A, last.torque_A, mean_specific_force, sim.burn.active)
     timed(sim, "navigation", t0)
-    truth_distance = float(np.linalg.norm(sim.truth.rho_H))
+    monitor_thrusters(sim, nav.omega_AN, dt_control)  # before the mode manager: an isolation aborts on this step
+    sim.omega_prev = nav.omega_AN.copy()
     thrusting = sim.impulse["last_thrust"] > 0.0 if "last_thrust" in sim.impulse else False
     estimated_pointing = pointing.pointing_error_rad(nav.beta_AN, nav.rho_H, hill_dcm(sim.n, nav.t), sim.dcm_CA)
-    mode = mode_manager.update(sim.modes, nav, truth_distance, thrusting, estimated_pointing)
+    mode = mode_manager.update(sim.modes, nav, thrusting, estimated_pointing)
     for event in mode.events:
         if event.startswith("abort"):
             start_estimate = burn_estimate(sim, nav, mode)
@@ -311,13 +318,13 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
     timed(sim, "pointing", t0)
 
     t0 = time.perf_counter()
-    wrench = control.wrench(nav, sim.guidance_cmd, attitude_cmd, sim.gains, sim.n, sim.bodies.chaser_mass)
+    wrench = control.wrench(nav, sim.guidance_cmd, attitude_cmd, sim.gains, sim.n, sim.mass_kg)
     timed(sim, "control", t0)
 
     t0 = time.perf_counter()
     if mode.mode == Mode.ABORT:
         abort.update_alignment(sim.burn, nav, attitude_cmd.beta_AdN)
-        force_A = abort.force(sim.burn, nav, sim.accel, sim.bodies.chaser_mass)
+        force_A = abort.force(sim.burn, nav, sim.accel, sim.mass_kg)
         wrench = Wrench(nav.t, force_A, wrench.torque_A)
     timed(sim, "abort", t0)
 
@@ -428,13 +435,11 @@ def run(configs: Configs, seed: int | None = None, run_dir: Path | None = None) 
         t0 = time.perf_counter()
         sim.accel_dv_prev = sim.accel.delta_v.copy()
         actual = delivered(sim, command, dt_control)
-        omega_start = sim.truth.omega_AN.copy()
         for _ in range(truth_per_control):
             specific_force = actual.achieved.force_A / sim.bodies.chaser_mass
             sensors.measure(sim.accel, specific_force, dt_truth, sim.rng)
             sim.truth = dynamics.step(sim.truth, actual, sim.bodies, dt_truth)
         timed(sim, "truth", t0)
-        monitor_thrusters(sim, command, omega_start, dt_control)
         if hold_entered is not None and abort_entered is None and sim.truth.t - hold_entered >= hold_duration:
             break  # 7e note 15: an abort in HOLD runs to its own end (burn + post_burn_log_s), not to the HOLD timer
         if abort_entered is not None and not sim.burn.active and sim.truth.t - abort_entered >= configs.gnc["abort"]["post_burn_log_s"]:
