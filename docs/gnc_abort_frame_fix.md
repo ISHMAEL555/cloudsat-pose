@@ -58,3 +58,33 @@ reorientation collect accelerometer noise and bias over that time; the fix does 
 - Truth, guidance and filters share the CW model.
 - The accelerometer model is the one in `configs/gnc/vehicle.yaml`.
 - Synthetic (view-field) measurements only.
+
+## 6. Results (2026-12-03, 14:36-15:56 IST)
+
+base fd77775, fix 6a4af57 (tag `abort-fix-r1`); 300 runs per arm, every run's provenance clean.
+`gnc.report_abort_delivery`; copies of both arms and the report in `results/gnc/abort_fix/` (not in git).
+
+| ID | Result | Verdict |
+|---|---|---|
+| ABF-01 | no pair differs before the burn | **pass** |
+| ABF-02 | stalled fault burns: base 9, fix 1 (expected 0) | **pass** |
+| ABF-03 | unstalled burns over 5 mm/s onboard: 0 | **pass** |
+| ABF-04 | fault aborts over 5 mm/s against truth: base 26 of 91 (28.6%), fix 10 of 91 (11.0%) | **pass** |
+| ABF-05 | scripted aborts over 5 mm/s against truth: 0 of 200 (worst 4.26) | **pass** |
+| ABF-06 | keep-out entries: 0 in both arms | **pass** |
+
+All six hold, so by section 4 the fix is adopted.
+
+| Fault aborts against truth (91) | base | fix |
+|---|---|---|
+| median / p95 / worst, mm/s | 1.99 / 43.8 / 47.5 | 1.47 / 5.75 / 7.27 |
+| waited about 37 s (35): over 5 mm/s / median / worst | 26 / 6.89 / 47.5 | 10 / 3.79 / 7.27 |
+| no wait (56): over 5 mm/s / median / worst | 0 / 1.38 / 2.64 | 0 / 1.11 / 2.64 |
+
+- Paired: 17 burns go from over 5 mm/s to within it, and one goes the other way (15536, 4.65 to 6.65).
+- The stalled fix burn is 15587 (stuck on, turned away): onboard residual 3.8 mm/s, truth 5.8. In base it
+  stalls with 14.1 and 10.4.
+- Burn onboard, as the burn estimates it: all 91 end within 5 mm/s.
+- **GNC-FDIR-05 against truth fails:** 81 of 91, as expected (section 4). All 10 misses waited.
+- Final modes, abort reasons and corridor figures (3 runs, at most 0.22 m) are the same in both arms.
+  Closest approach in the fault aborts: base 9.74 m, fix 9.78 m.
