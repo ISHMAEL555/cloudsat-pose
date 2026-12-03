@@ -3,7 +3,8 @@
     Delta v_cmd = v_post - v_est  (in H, at the trigger)
 
 Each control step commands a = min(|remaining| / dt, a_abort) along the remaining delta-v, where
-remaining = Delta v_cmd - [HA] Delta v_meas, until every axis is within eps_term. The last step is
+remaining = Delta v_cmd - sum([HA_k] Delta v_meas_k), until every axis is within eps_term. Each step's
+measured delta-v is turned into H with that step's attitude, so the chaser may rotate. The last step is
 at partial throttle. Thruster magnitude and direction errors are measured and removed; the
 velocity knowledge error at the trigger and the accelerometer error remain.
 """
@@ -41,7 +42,10 @@ class AbortBurn:
     first_force_t: float = float("nan")
     end_t: float = float("nan")
     delta_v_spent: float = 0.0  # commanded: the acceleration asked for, times dt
-    delta_v_delivered: float = 0.0  # 7e 4.2: |[HA] delta_v_meas| over the burn
+    delta_v_delivered: float = 0.0  # 7e 4.2: |dv_meas_H| over the burn
+    dv_meas_H: FloatArray = field(default_factory=lambda: np.zeros(3))  # measured delta-v since the trigger
+    accel_dv_seen: FloatArray = field(default_factory=lambda: np.zeros(3))  # the accelerometer's integral, in A, at the last step
+    dcm_HA_seen: FloatArray = field(default_factory=lambda: np.eye(3))  # [HA] at the last step
     away: bool = False  # 7d note 20: the burn's attitude after a thruster was valved off
     roll_sign: float = 1.0
     aligned: bool = True  # the burn waits for the attitude while False
@@ -82,6 +86,7 @@ def start(burn: AbortBurn, nav: NavEstimate, accel: sensors.Accelerometer, calib
     if calibrated:
         sensors.calibrate(accel)
     sensors.reset(accel)
+    burn.dv_meas_H, burn.accel_dv_seen, burn.dcm_HA_seen = np.zeros(3), np.zeros(3), dcm_HA(burn, nav)
 
 
 def dcm_HA(burn: AbortBurn, nav: NavEstimate) -> FloatArray:
@@ -91,11 +96,16 @@ def dcm_HA(burn: AbortBurn, nav: NavEstimate) -> FloatArray:
 
 def force(burn: AbortBurn, nav: NavEstimate, accel: sensors.Accelerometer, mass: float) -> FloatArray:
     """Return the force in A for this control step, zero once the burn is complete."""
-    if not burn.active or not burn.aligned:
+    if not burn.active:
         return np.zeros(3)
     dcm_ha = dcm_HA(burn, nav)
-    burn.remaining = burn.dv_cmd_H - dcm_ha @ accel.delta_v
-    burn.delta_v_delivered = float(np.linalg.norm(dcm_ha @ accel.delta_v))  # 7e 4.2: as the accelerometer measured it
+    # The increment since the last step was measured in the attitude held then; also counted while waiting.
+    burn.dv_meas_H = burn.dv_meas_H + burn.dcm_HA_seen @ (accel.delta_v - burn.accel_dv_seen)
+    burn.accel_dv_seen, burn.dcm_HA_seen = accel.delta_v.copy(), dcm_ha
+    if not burn.aligned:
+        return np.zeros(3)
+    burn.remaining = burn.dv_cmd_H - burn.dv_meas_H
+    burn.delta_v_delivered = float(np.linalg.norm(burn.dv_meas_H))  # 7e 4.2: as the accelerometer measured it
     if np.abs(burn.remaining).max() < burn.eps_term:
         burn.active = False
         burn.end_t = nav.t

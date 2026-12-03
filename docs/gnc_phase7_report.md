@@ -56,7 +56,7 @@ back-lit, 200 / 200 / 100 runs); rendered figures are 24 held-out runs.
 | GNC-FDIR-02 | abort envelope with navigation in the loop | **pass** (200 scripted aborts, closest 11.77 m) | 7f |
 | GNC-FDIR-03 | false aborts <= 5% (95% bound) | **pass**: 0 / 0 / 1, upper bounds 1.5 / 1.5 / 4.7% | 7f |
 | GNC-FDIR-04 | thruster isolated <= 5 s, safe end | stuck on **passes** (50 of 50); **stuck off fails in 2 of 50** (the run ends in APPROACH) | 7f |
-| GNC-FDIR-05 | an abort burn after an isolation delivers to 5 mm/s | **fails as written**: 83 of 93 deliver, 10 end on the stall rule | 7f |
+| GNC-FDIR-05 | an abort burn after an isolation delivers to 5 mm/s | **fails**: against truth 81 of 91 deliver, worst 7.3 mm/s (burn's own estimate 91 of 91); corrected burn, see the correction below | abort frame fix |
 | GNC-FDIR-06 | the NIS window counts only full six-row updates | **pass** (no trigger in 850 held-out runs; largest window 10.33 against 13.7) | 7f |
 | GNC-PERF-01 | YOLO + PnP + navigation <= 100 ms | **pass** with the C++ filters: worst frame 91.2 ms (CPU), 94.1 ms (GPU) | 7e |
 | GNC-PERF-02 | guidance + control <= 50 ms | **pass** (0.6 ms mean) | 7a |
@@ -64,6 +64,12 @@ back-lit, 200 / 200 / 100 runs); rendered figures are 24 held-out runs.
 | GNC-SW-02 | fixed-seed regressions | **pass** (7f: 50 read runs equal row for row) | 7a-7f |
 | GNC-SW-03 | renderer matches the training data | **pass** | 7c |
 | GNC-SW-04 | the loop runs with either backend, the same run to 1e-9 | **pass** | 7e |
+
+**Correction, 2026-12-03** (`docs/gnc_abort_frame_fix.md`). The abort burn summed the accelerometer's delta-v
+in the rotating body frame. In the 7f held-out set, judged against truth, 26 of the 93 burns after an
+isolation missed 5 mm/s, and the defect caused the 10 stalls (on the same seeds the corrected burn has none).
+The GNC-FDIR-05 row is from a paired held-out campaign on new seeds: old burn 26 of 91 over 5 mm/s and 9
+stalls, corrected burn 10 of 91 and 1. All other figures on this page are from before the correction.
 
 Thirteen requirements pass, and twelve fail or pass only in part. Of those twelve, four fail only in a
 small share of runs: GUI-02 in 0.4%, GUI-03's attitude line in 0.2%, FDIR-04 in 2 of 50 stuck-off runs and
@@ -102,7 +108,8 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
    - With eleven thrusters, one pure force direction and one torque sign are lost.
    - Choosing the abort attitude by a linear program (roll about the boresight, or turn away) made
      every thruster-fault abort safe.
-   - The burn can stall in APPROACH, though: the check does not include the attitude torque.
+   - The burn does not always deliver to 5 mm/s: one that first waits to reorient collects accelerometer
+     error over the wait. (The stalls first put down to attitude torque came from the integration defect above.)
 7. **A detector tuned to its own false alarms has no margin.**
    - The NIS-divergence bound was set as the smallest with no trigger on the tuning runs. Its window
      also counted frames the MEKF used for attitude only, so every disagreement episode pushed it up.
@@ -117,8 +124,8 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
    comes first.
 2. **Measured acceleration into the CW EKF on a disagreement (GNC-NAV-06, NAV-07).** Velocity misses by
    millimetres; the 7e note has the design (variant A, not adopted).
-3. **An abort-attitude check that includes the attitude torque (GNC-FDIR-05).** 10 of 93 burns after an
-   isolation end on the stall rule.
+3. **A shorter reorientation before an abort burn (GNC-FDIR-05).** 10 of 91 burns after an isolation miss
+   5 mm/s against truth, all after a wait of about 37 s.
 4. **Spin-rate convergence after an MEKF restart (GNC-NAV-03).** One run per Monte Carlo set keeps a
    4.5-7.1 deg/s error at the hold.
 5. **Reaction wheels (GNC-CTL-01).** The only fix for pointing. Not added, by the owner's rule.

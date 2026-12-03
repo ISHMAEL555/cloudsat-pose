@@ -104,7 +104,7 @@ Rendered: spin 0 / spin 2 / back-lit & 10 / 10 / 4 & 9 / 10 / 4 reach HOLD; 1 vi
 \item \textbf{Spin rate} (\req{NAV-03}). Run medians are 0.13 to 0.18\degC/s against 0.1; one run per set keeps 4.5 to 7.1\degC/s after MEKF restarts.
 \item \textbf{Gross-frame rejection} (\req{NAV-05}). 69 to 86\% in Monte Carlo and 8 to 32\% on rendered frames, against 99\%. Rendered gross frames are mostly small, slow errors that the gates cannot tell from good frames.
 \item \textbf{Stuck-off thruster} (\req{FDIR-04}, \req{GUI-01}). 2 of 50 runs end in APPROACH and 5 overrun the corridor. A thruster that the commands rarely use is not detected, because isolation waits for the commanded mean thrust to cross the detection level; 14 of 50 such faults were never isolated in the preceding campaign.
-\item \textbf{Abort after an isolation} (\req{FDIR-05}). 83 of 93 burns deliver to 5\,mm/s; 10 end on the stall rule with 6 to 25\,mm/s left, but every one stays clear (closest 12.3\,m, range opening). The capability check includes the force but not the attitude torque.
+\item \textbf{Abort after an isolation} (\req{FDIR-05}). With the corrected burn (\cref{sec:finding-frame}), 81 of 91 burns deliver to 5\,mm/s against truth (worst 7.3\,mm/s); by the burn's own estimate all 91 do. All 10 misses are among the 35 burns that first waited about 37\,s to reorient. One burn ends on the stall rule. No run enters the keep-out sphere.
 \end{itemize}
 
 \subsection{Execution time}

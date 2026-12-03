@@ -76,7 +76,7 @@ The closed loop was developed by repeated cycles of one pattern: measure on held
 \textbf{Symptom.} In the first campaign a stuck-off run (seed 10510, closest approach 6.96\,m) entered the keep-out sphere after its abort.\\
 \textbf{Cause.} A design flaw: the abort burn was flown in the pointing attitude on eleven thrusters that could not deliver its radial component.\\
 \textbf{Remedy.} The abort attitude after an isolation is chosen by a linear program among pointing, rolled, turned away, and turned away and rolled, as the first in which the burn force is feasible; the burn waits until the attitude is reached. A stall rule ends a burn that gets less than 10\% of its commanded force.\\
-\textbf{Evidence.} Of 35 isolations in the second campaign, 20 kept the pointing attitude, 9 rolled and 6 turned away; every reoriented burn in HOLD waited 36 to 38\,s, ended with a residual below 1\,mm/s and kept at least 11.6\,m; no thruster-fault abort entered the keep-out sphere. In the final campaign 83 of 93 burns after an isolation deliver to 5\,mm/s and the other 10 end on the stall rule, all clear (\req{FDIR-05}). The feasibility check includes the force but not the attitude torque, and this is the open item behind \req{FDIR-05}.\\
+\textbf{Evidence.} Of 35 isolations in the second campaign, 20 kept the pointing attitude, 9 rolled and 6 turned away; every reoriented burn in HOLD waited 36 to 38\,s, ended with a residual below 1\,mm/s and kept at least 11.6\,m; no thruster-fault abort entered the keep-out sphere. In the final campaign 10 of 93 burns after an isolation ended on the stall rule, all clear. They were first put down to the attitude torque, which the feasibility check leaves out; \cref{sec:finding-frame} shows that a defect in the burn's integration caused them. The burn residuals quoted here are the burn's own estimates, made before that correction.\\
 \textbf{Not solved.} A thruster that the commands rarely use is not detected, because isolation waits for the commanded mean thrust to cross the detection level (\req{FDIR-04}, \cref{sec:cl-shortfalls}).
 
 \subsection{F-07: The abort is limited by velocity knowledge, not by the burn}
@@ -93,4 +93,32 @@ Two assumptions were found false only when the loop ran.
 \item \emph{Accelerometer calibration window.} The design assumed a zero-specific-force calibration whenever the thrusters had been off for 10\,s. In the loop they never are, so the burn used the uncalibrated in-run bias. A scheduled quiet window in HOLD (10.5\,s with every thruster off) restored the credit (\cref{sec:cl-baseline}).
 \item \emph{Start-up at long range.} In the second campaign 7 of 850 Monte Carlo runs never left INIT, because the start-up check did not pass in 2000\,s at 28 to 45\,m, where only 6 to 45\% of frames give a measurement. This did not recur in the final campaign, whose runs all leave INIT, but the far leg (100 to 30\,m) is not exercised by the rendered runs (\cref{sec:limitations}).
 \end{itemize}
+
+\subsection{F-09: The abort burn assumed a chaser that does not rotate}
+\label{sec:finding-frame}
+\textbf{Symptom.} A review after the final campaign judged each abort burn against truth instead of against its own estimate. Of the 93 burns after an isolation in the final campaign, 26 missed 5\,mm/s (worst 49\,mm/s); 16 of them had ended normally by their own estimate.\\
+\textbf{Cause.} A defect: the accelerometer's $\Delta v$ was summed in the rotating body frame, and the sum was turned into $\mathcal{H}$ with the latest attitude only. A burn that reorients before or during thrusting was therefore integrated wrongly. On the same seeds the corrected burn has no stall, and 10 of the 93 miss against truth.\\
+\textbf{Remedy.} Each step's measured increment is turned into $\mathcal{H}$ with the attitude of that step and summed there, also while the burn waits for the attitude.\\
+\textbf{Evidence.} A held-out campaign flew the old and the corrected burn on the same new seeds (100 thruster-fault runs, of which 91 abort, and 200 scripted aborts), against six criteria fixed beforehand, all of which are met (\cref{tab:abort-fix}). With the corrected burn all 91 end within 5\,mm/s by the burn's own estimate, no scripted abort misses against truth, and no run enters the keep-out sphere.
+
+\begin{table}[htbp]
+\centering
+\caption{Burns after a thruster isolation (91), judged against truth, on the same held-out seeds.}
+\label{tab:abort-fix}
+\small
+\begin{tabular}{@{}l r r@{}}
+\toprule
+\hd{Measure} & \hd{Old burn} & \hd{Corrected burn} \\
+\midrule
+Over 5\,mm/s & 26 & 10 \\
+Ended on the stall rule & 9 & 1 \\
+Median error, mm/s & 1.99 & 1.47 \\
+95th percentile, mm/s & 43.8 & 5.75 \\
+Worst, mm/s & 47.5 & 7.27 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Not solved.} All 10 remaining misses are among the 35 burns that waited about 37\,s to reorient; none of the 56 that burned at once misses (worst 2.6\,mm/s). A split of the error on the earlier seeds attributes the waited burns' error mainly to accelerometer noise, scale and misalignment (3.1\,mm/s RMS on the worst axis), accelerometer bias (2.4\,mm/s) and orbital motion, which an accelerometer does not sense (1.6\,mm/s). The cause of the one remaining stall (seed 15587) has not been diagnosed.\\
+\textbf{Scope.} The other closed-loop figures in this report come from campaigns flown before the correction. The change acts only inside an active abort burn, so runs without an abort are unaffected; the abort figures quoted elsewhere were not all recomputed.
 \FloatBarrier
