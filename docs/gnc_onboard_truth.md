@@ -48,3 +48,29 @@ These runs use read seeds: they are a regression. A held-out campaign is a separ
 - With the trigger on the estimate, **a wrong estimate can let a true keep-out breach pass without an abort**.
   That is what an onboard system would do; the old trigger hid it. No held-out run has fired this trigger.
 - An independent safety monitor is not part of this change.
+
+## 5. Results of the regression, 2026-12-03
+
+All 800 runs have clean provenance at 6303a15. **OBT-01 to OBT-07 pass.**
+
+| ID | Result |
+|---|---|
+| OBT-01 to OBT-03 | pass (`tests/test_onboard_truth.py`; the four tests failed before the change) |
+| OBT-04 | pass: 669 tests |
+| OBT-05 | pass: 500 nominal runs, no thruster detection or isolation, no keep-out abort |
+| OBT-06 | pass: stuck-on 50 of 50 isolated; stuck-off 41 isolated, baseline 41 |
+| OBT-07 | pass: no true keep-out entry |
+
+Compared field by field (wall-clock timings left out), 796 runs equal their baseline. The other four:
+
+- **Backlit seed 14419** aborts on vision loss and differs from the 7f log, which predates the abort frame
+  fix. Rerun at 6a4af57 (the fix, without this change) it equals the new run, so the difference is the fix's.
+- **Stuck-off seeds 15516, 15528 and 15541** isolate the same thruster 0.4 s earlier, 0.1 s earlier and 1.1 s
+  later. The abort starts with the isolation, so these runs differ from there on; the closest approach moves by
+  18 mm at most. The monitor's only changed input value is the body rate (the configured mass and inertia equal
+  the truth's). I did not diagnose why the shift reaches 1.1 s in 15541.
+
+Over the 91 fault aborts, delivery against truth is as in the baseline: 10 over 5 mm/s, worst 7.27 mm/s, 1
+stalled. The median is 1.44 mm/s (baseline 1.47). The 200 scripted aborts equal their baseline.
+
+The keep-out trigger fired in none of the 800 runs, so only the OBT-01 test exercises it.
