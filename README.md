@@ -163,6 +163,9 @@ Results after revision 9 (Phase 7f, `docs/gnc_7f_design.md`), on held-out seeds:
 - Pointing with thrusters only exceeds 2 deg in about half of the runs; a stuck-off thruster still leaves
   2 of 50 runs in APPROACH.
 
+A later correction to the abort burn's delta-v integration, with its own held-out campaign, is in
+`docs/gnc_abort_frame_fix.md`; the figures above are from before it.
+
 Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_report.md`.
 
 ### Future work
@@ -172,7 +175,7 @@ The project stops here. These items are open, in the order the Phase 7 report pr
 
 1. Recovery after a stuck-off thruster (2 of 50 runs end in APPROACH; 5 overrun the corridor).
 2. Measured acceleration into the CW EKF on a disagreement (velocity misses by millimetres).
-3. An abort-attitude check that includes the attitude torque (10 of 93 burns after an isolation stall).
+3. A shorter reorientation before an abort burn (10 of 91 burns after a thruster isolation miss 5 mm/s).
 4. Spin-rate convergence after an MEKF restart.
 5. Reaction wheels, for pointing.
 6. Real imagery: everything here is synthetic.

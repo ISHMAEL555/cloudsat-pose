@@ -41,5 +41,6 @@ D-20 & NIS window counts full six-row updates & Raise the bound & Treats the cau
 D-21 & Abort attitude chosen by a linear program & Pointing attitude always & Every thruster-fault abort stayed clear in the campaign that followed. & F-06 \\
 D-22 & Cycles renderer & Eevee & Eevee did not finish a batch on the available driver. & \cref{sec:pose} \\
 D-23 & C++ filters in the loop & Python filters & 11\,$\mu$s against 1.4\,ms per update; brings the worst frame inside 100\,ms. & \cref{sec:cl-timing} \\
+D-24 & Abort burn sums the measured $\Delta v$ in $\mathcal{H}$ step by step & Sum in the body frame, rotated at the end & The old sum is wrong for a rotating chaser: 26 against 10 misses in 91 burns. & F-09 \\
 \end{longtable}
 }
