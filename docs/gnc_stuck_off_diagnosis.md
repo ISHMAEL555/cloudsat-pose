@@ -17,7 +17,7 @@ mode as the original.
 | not isolated, ends in HOLD (onset 630-985 s; the run ends 300 s after HOLD entry) | 13 |
 | not isolated, vision loss abort (16526) | 1 |
 
-All 28 faults start before the run reaches an end state (22 in APPROACH, 6 in HOLD).
+The 28 faults start in APPROACH (22 runs) or in HOLD (6).
 
 ## 2. Why the fault is not isolated
 
@@ -79,7 +79,7 @@ Limits of this replay:
 
 | Option | Effect | Cost |
 |---|---|---|
-| **A. A second, long window beside the 1 s monitor** (recommended) | isolates most of these; stuck-on keeps its 5 s path | by today's rule an isolation aborts, so **runs that now reach HOLD with a dead thruster (12-13 of 28) would abort instead** |
+| **A. A second, long window beside the 1 s monitor** (recommended) | isolates most of these; stuck-on keeps its 5 s path | by today's rule an isolation aborts, so **12 of the 13 runs that now reach HOLD with a dead thruster would abort instead** |
 | B. Abort if APPROACH stops progressing | ends the 14 stalls safely | does not find the fault; a new timer to tune |
 | C. Disturbance state in the MPC | removes the offset | changes nominal guidance; flies on with an unknown fault |
 
