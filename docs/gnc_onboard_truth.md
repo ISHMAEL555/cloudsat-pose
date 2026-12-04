@@ -74,3 +74,32 @@ Over the 91 fault aborts, delivery against truth is as in the baseline: 10 over 
 stalled. The median is 1.44 mm/s (baseline 1.47). The 200 scripted aborts equal their baseline.
 
 The keep-out trigger fired in none of the 800 runs, so only the OBT-01 test exercises it.
+
+## 6. Held-out campaign
+
+Written 2026-12-04, before any run on these seeds. The simulated code is that of 6303a15.
+
+Two arms on the same new seeds, from two clean worktrees: **base** = `main` at 8cfe3fc, **new** = tag
+`onboard-truth-r1`. Scenarios `scenario_7f_*`, unchanged; 850 runs per arm.
+
+| Set | Seeds |
+|---|---|
+| `mc_7f_spin0` (200) | 16000-16199 |
+| `mc_7f_spin2` (200) | 16200-16399 |
+| `mc_7f_backlit` (100) | 16400-16499 |
+| `mc_7f_fault_stuck_off` (50) | 16500-16549 |
+| `mc_7f_fault_stuck_on` (50) | 16550-16599 |
+| `mc_7f_fault_long` (50) | 16600-16649 |
+| `mc_7f_abort` (200) | 16650-16849 |
+
+| ID | Criterion (new arm unless stated) | Expected |
+|---|---|---|
+| OBH-01 | 850 runs per arm, one commit per arm, every provenance clean | yes |
+| OBH-02 | the five sets without a thruster fault (750 runs): no thruster detection, no keep-out breach abort | none |
+| OBH-03 | the same sets: every pair equal on all summary fields but the wall-clock timings | all equal |
+| OBH-04 | stuck-on: isolated within 5 s in at least as many runs as base. Stuck-off: isolated count within 2 of base. Wrong-thruster isolations: no more than base | a few stuck-off runs isolate at slightly other times |
+| OBH-05 | true keep-out entries: in no set more than base | none in either arm |
+| OBH-06 | aborts over 5 mm/s against truth: fault aborts at most base + 2, scripted aborts no more than base | as base |
+
+**Adopt the change** if OBH-01 to OBH-06 hold. GNC-FDIR-05 against truth is expected to fail in both arms, as
+in `docs/gnc_abort_frame_fix.md`; this change does not address it. `gnc.report_onboard_truth` computes the table.
