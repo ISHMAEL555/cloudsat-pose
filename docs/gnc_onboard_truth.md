@@ -103,3 +103,27 @@ Two arms on the same new seeds, from two clean worktrees: **base** = `main` at 8
 
 **Adopt the change** if OBH-01 to OBH-06 hold. GNC-FDIR-05 against truth is expected to fail in both arms, as
 in `docs/gnc_abort_frame_fix.md`; this change does not address it. `gnc.report_onboard_truth` computes the table.
+
+## 7. Held-out results (2026-12-04, 11:42-16:16 IST)
+
+base 8cfe3fc, new 87c7506 (tag `onboard-truth-r1`); 850 runs per arm, every run's provenance clean. The report
+is `results/gnc/onboard_truth_heldout.json` in the new arm's worktree (not in git).
+
+| ID | Result | Verdict |
+|---|---|---|
+| OBH-01 | 850 runs per arm, one commit each, no dirty run | **pass** |
+| OBH-02 | 750 runs without a thruster fault: no detection, no keep-out breach abort | **pass** |
+| OBH-03 | the same 750 pairs equal on all summary fields but the timings | **pass** |
+| OBH-04 | stuck-on isolated within 5 s: 50 and 50; stuck-off isolated: 38 and 38; wrong thruster: none | **pass** |
+| OBH-05 | true keep-out entries: none in either arm | **pass** |
+| OBH-06 | aborts over 5 mm/s against truth: fault 6 of 89 in both; scripted 0 of 200 in both | **pass** |
+
+All six hold, so by section 6 the change is adopted.
+
+- 849 of the 850 pairs are equal. Stuck-off seed 16529 isolates 0.4 s earlier; its closest approach moves by 3 mm.
+- Delivery against truth is the same in both arms: fault aborts median 1.63, p95 5.16, worst 7.16 mm/s,
+  3 stalled; scripted aborts worst 3.07 mm/s. **GNC-FDIR-05 against truth still fails** in 6 fault aborts.
+- **Stuck-off handling is unchanged and incomplete:** of the 50 runs, 12 do not isolate the thruster; 7 end in
+  APPROACH (neither HOLD nor abort, which GNC-FDIR-04 requires), 4 in HOLD and 1 aborts on vision loss.
+  The closest approach is 8.13 m, outside the 7 m keep-out radius.
+- The keep-out trigger fired in no run, so the limit of section 4 stays untested outside OBT-01.
