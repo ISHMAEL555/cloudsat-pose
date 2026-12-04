@@ -71,6 +71,14 @@ isolation missed 5 mm/s, and the defect caused the 10 stalls (on the same seeds 
 The GNC-FDIR-05 row is from a paired held-out campaign on new seeds: old burn 26 of 91 over 5 mm/s and 9
 stalls, corrected burn 10 of 91 and 1. All other figures on this page are from before the correction.
 
+**Change, 2026-12-04** (`docs/gnc_onboard_truth.md`). Three onboard functions read the simulation's truth: the
+keep-out abort trigger (distance), the thruster monitor (body rate, mass, inertia) and the controller and abort
+burn (mass). They now use the navigation estimate, the gyro's rate and the configured vehicle. A paired
+held-out campaign on new seeds (850 runs per version) met all six criteria: 849 pairs equal, one stuck-off run
+isolating 0.4 s earlier, no keep-out entry. In that campaign, with and without the change, 38 of 50 stuck-off
+faults were isolated and 7 runs ended in APPROACH (the 7f set: 43 and 2; the abort frame fix set: 41 and 5),
+and 83 of 89 fault aborts delivered to 5 mm/s against truth (worst 7.2 mm/s). The table above is not restated.
+
 Thirteen requirements pass, and twelve fail or pass only in part. Of those twelve, four fail only in a
 small share of runs: GUI-02 in 0.4%, GUI-03's attitude line in 0.2%, FDIR-04 in 2 of 50 stuck-off runs and
 GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an average.
@@ -120,7 +128,7 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
 ## Future work (proposed, not done)
 
 1. **Stuck-off thruster recovery (GNC-FDIR-04, GUI-01 corridor).** 2 of 50 runs end in APPROACH and 5
-   overrun the corridor. It is the only open item that touches safety. A diagnosis on the 7e and 7f logs
+   overrun the corridor (later seed sets: 5 and 7 end in APPROACH). It is the only open item that touches safety. A diagnosis on the 7e and 7f logs
    comes first.
 2. **Measured acceleration into the CW EKF on a disagreement (GNC-NAV-06, NAV-07).** Velocity misses by
    millimetres; the 7e note has the design (variant A, not adopted).
@@ -129,6 +137,9 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
 4. **Spin-rate convergence after an MEKF restart (GNC-NAV-03).** One run per Monte Carlo set keeps a
    4.5-7.1 deg/s error at the hold.
 5. **Reaction wheels (GNC-CTL-01).** The only fix for pointing. Not added, by the owner's rule.
+
+6. **An independent keep-out safety monitor.** The abort trigger acts on the navigation estimate, so a wrong
+   estimate can let a true breach pass without an abort. No run has fired the trigger.
 
 Each needs its own tuning seeds (or a diagnosis on read ones) and a new held-out campaign.
 

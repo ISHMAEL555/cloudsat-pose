@@ -14,6 +14,7 @@
 \item \textbf{Reuse of sequences.} The tuning sequence set the pose filter and the guard and was then reused for the stress tests, so its numbers are optimistic. The test sequence is one 60\,s run, and it was not entirely unseen (\cref{sec:freeze}).
 \item \textbf{Consistency varies with the tumble}, so the covariance should be treated as approximate: the attitude NEES block is 5.56 at 9\degC/s and 1.94 at 6\degC/s.
 \item \textbf{No back-lit result for the frozen pose filter,} since neither test sequence includes back-lit frames. In closed loop, back-lit runs were measured.
+\item \textbf{The keep-out abort trusts the navigation estimate.} A wrong estimate can let a true breach pass without an abort, and no run has fired the trigger (\cref{sec:finding-onboard}).
 \item \textbf{Faults are injected.} No real gross pose, thruster fault or sensor fault has reached the loop.
 \item \textbf{Rendered runs are few.} Ten rendered runs per spin give coarse rates; the Monte Carlo gives the rates, on the measured error model.
 \item \textbf{Computation.} No embedded or flight-processor figure exists.
@@ -45,6 +46,7 @@ R-09 & The far leg (100 to 30\,m) cannot be navigated by the same perception. & 
 R-10 & Latency exceeds the frame period on embedded hardware. & Medium & Medium & Measure on target hardware; reduce the input size or the rate. \\
 R-11 & Earth or other objects in the frame cause false detections. & Medium & High & Add such backgrounds to training and the sweep. \\
 R-12 & Target geometry differs from the model (deployed appendage, damage). & Low & Medium & Vary the geometry in training. \\
+R-13 & A wrong navigation estimate hides a true keep-out breach from the abort trigger. & Low & High & Independent keep-out monitor with its own range measurement. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -62,7 +64,7 @@ R-12 & Target geometry differs from the model (deployed appendage, damage). & Lo
 \toprule
 \hd{ID} & \hd{Requirement} & \hd{Mechanism} & \hd{Effect} & \hd{Proposed action} \\
 \midrule
-OI-1 & \req{FDIR-04}, \req{GUI-01} & Isolation waits for the commanded mean thrust to cross the detection level; a rarely commanded thruster is missed. & 2 of 50 stuck-off runs end in APPROACH; 5 overrun the corridor; keep-out not entered. & Diagnose on the existing logs, then switch to the accelerometer only on a commanded-measured mismatch. \\
+OI-1 & \req{FDIR-04}, \req{GUI-01} & Isolation waits for the commanded mean thrust to cross the detection level; a rarely commanded thruster is missed. & 2 to 7 of 50 stuck-off runs end in APPROACH over three seed sets; up to 5 overrun the corridor; keep-out not entered. & Diagnose on the existing logs, then switch to the accelerometer only on a commanded-measured mismatch. \\
 OI-2 & \req{CTL-01} & Thrusters-only pointing under a 2\degC{} misalignment. & 236 of 499 runs over 2\degC. & Reaction wheels (needs an owner decision). \\
 OI-3 & \req{NAV-06}, \req{NAV-07} & The CW EKF restart and velocity observability. & Velocity misses by millimetres in 47 of 499 runs; restart adds 6.8\,mm/s (99th percentile). & Measured acceleration into the CW EKF on a disagreement. \\
 OI-4 & \req{FDIR-05} & A burn that waits about 37\,s to reorient collects accelerometer noise and bias over the wait. & 10 of 91 burns miss 5\,mm/s against truth (worst 7.3); one stall; keep-out not entered. & Shorten the reorientation; state whether the requirement is judged against truth. \\

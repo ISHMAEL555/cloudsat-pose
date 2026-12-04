@@ -98,7 +98,7 @@ The early candidate (0.040, 0.015) fails when $e_{\mathrm{total}}$ is taken at 1
 A bounded least-squares check over the 26 axis and diagonal directions gives the largest acceleration that leaves a torque reserve on all three axes: 0.0133\,m/s$^2$ with no reserve and 0.0107\,m/s$^2$ with 0.2\,N\,m. The torque demand during a burn is the thrust through a 2\,cm centre-of-mass offset (0.03\,N\,m) plus pointing tracking (under 0.01\,N\,m), so $a_{\mathrm{abort}} = 0.01$\,m/s$^2$ is attainable in every direction with more than six times the torque demand in reserve.
 
 \subsubsection{Timeline against \req{FDIR-01}}
-A keep-out breach is detected on the truth check at the next 10\,Hz step. For keep-out and scripted triggers the first thruster command follows in the same control step, so the trigger-to-thrust delay is 0\,s in the scripted aborts (\cref{tab:abort-cases}), against the 2\,s requirement. The 2\,s detection delay applied in the sweep is therefore conservative for these triggers.
+A keep-out breach is detected on the estimated position at the next 10\,Hz step (\cref{sec:finding-onboard}). For keep-out and scripted triggers the first thruster command follows in the same control step, so the trigger-to-thrust delay is 0\,s in the scripted aborts (\cref{tab:abort-cases}), against the 2\,s requirement. The 2\,s detection delay applied in the sweep is therefore conservative for these triggers.
 
 \subsection{FDIR layer}
 \label{sec:fdir-layer}
@@ -117,13 +117,14 @@ A keep-out breach is detected on the truth check at the next 10\,Hz step. For ke
 \endhead
 \bottomrule
 \endlastfoot
+Keep-out breach & The estimated distance to the target falls below 7\,m. & F-10 \\
 Vision loss & No accepted frame for 300 frames (30\,s) aborts. Frames without a PnP solution are coasted, because a static view keeps a bad geometry for as long as the geometry holds, so no shorter fixed limit is safe. & F-02 \\
 Disagreement flag & Set when the CW gate rejects a frame that the MEKF accepted; cleared after 10 frames accepted by both. While flagged, the MEKF position update is skipped (its attitude update stays) and the CW EKF coasts. The CW EKF keeps its estimate, including its velocity covariance, through the disagreement. & F-04 \\
 Streak restart & After 150 solved frames in a row that the CW EKF did not accept, it restarts position-only on the median of the last 20 frames, with the velocity kept. More than 3 such restarts within 300\,s is a navigation-inconsistency abort. & F-04 \\
 Degraded measurement & With only 4 or 5 confident keypoints, where the frozen PnP needs 6, a position-only update is solved by least squares from the keypoint rays with the attitude taken from the MEKF. It feeds the CW EKF only, so the MEKF is not made overconfident by a correlated measurement. & F-03 \\
 PnP flip handling & A rejected frame may be replaced by a prediction-seeded PnP hypothesis if its reprojection RMS is within a factor 1.5 of the original. & F-03 \\
 NIS divergence & Aborts when the mean MEKF NIS over the last 50 frames exceeds 13.7. The window counts only frames whose six rows all updated the MEKF (\req{FDIR-06}). & F-05 \\
-Thruster monitor & A 1\,s window of the wrench residual between the commanded and the accelerometer-measured wrench. Detection at $6\sigma$ ($\sigma_F = 0.06$\,N, $\sigma_\tau = 0.005$\,N\,m) isolates the thruster by valving it off, and then aborts, because eleven thrusters cannot hold attitude and position. & F-06 \\
+Thruster monitor & A 1\,s window of the wrench residual between the commanded and the accelerometer-measured wrench. Detection at $6\sigma$ ($\sigma_F = 0.06$\,N, $\sigma_\tau = 0.005$\,N\,m) isolates the thruster by valving it off, and then aborts, because eleven thrusters cannot hold attitude and position. The residual uses the gyro's body rate and the configured mass and inertia. & F-06, F-10 \\
 Abort attitude after isolation & Chosen by a linear program: the first of pointing, rolled, turned away, or turned away and rolled in which the burn force is feasible. The burn waits until the attitude is within 5\degC{} or 120\,s have elapsed. & F-06 \\
 Abort stall rule & A burn that gets less than 10\% of its commanded force for a set time ends, so that it does not hold the chaser in the corridor indefinitely. & F-06 \\
 \end{longtable}
