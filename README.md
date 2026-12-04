@@ -166,6 +166,12 @@ Results after revision 9 (Phase 7f, `docs/gnc_7f_design.md`), on held-out seeds:
 A later correction to the abort burn's delta-v integration, with its own held-out campaign, is in
 `docs/gnc_abort_frame_fix.md`; the figures above are from before it.
 
+A later change removed truth from the onboard logic: the keep-out abort now acts on the estimated distance, and
+the thruster monitor, controller and abort burn use the gyro's rate and the configured mass and inertia
+(`docs/gnc_onboard_truth.md`). On 850 new-seed runs per version, 849 pairs are equal and one stuck-off run
+isolates 0.4 s earlier. The cost: a wrong estimate can now let a true keep-out breach pass without an abort.
+On the newer seed sets the stuck-off thruster also does worse than above: 5 and 7 of 50 runs end in APPROACH.
+
 Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_report.md`.
 
 ### Future work
@@ -173,12 +179,13 @@ Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_r
 The project stops here. These items are open, in the order the Phase 7 report proposes them
 (`docs/gnc_phase7_report.md`, "Future work"):
 
-1. Recovery after a stuck-off thruster (2 of 50 runs end in APPROACH; 5 overrun the corridor).
+1. Recovery after a stuck-off thruster (2 to 7 of 50 runs end in APPROACH, over three seed sets).
 2. Measured acceleration into the CW EKF on a disagreement (velocity misses by millimetres).
 3. A shorter reorientation before an abort burn (10 of 91 burns after a thruster isolation miss 5 mm/s).
 4. Spin-rate convergence after an MEKF restart.
 5. Reaction wheels, for pointing.
 6. Real imagery: everything here is synthetic.
+7. An independent keep-out safety monitor, since the abort trigger relies on the navigation estimate.
 
 ## How to run
 
