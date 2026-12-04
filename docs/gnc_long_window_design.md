@@ -111,3 +111,41 @@ git).
 All six are eligible. The best isolates 100; within 2 of it, the shortest median delay is **10 s at 6 sigma**
 (rule 3), so that is the choice. The counts are isolations by either monitor, the 1 s one included. The
 `lwm` scenarios are written with it by `gnc/make_lwm_scenarios.py`.
+
+## 8. Held-out results (2026-12-04 22:48 to 2026-12-05 03:25 IST)
+
+Both arms at 8510381 (tag `long-window-r1`), seeds 18000-18849, 850 runs per arm, every provenance clean. The
+report is `results/gnc/long_window_heldout.json` in the campaign worktree (not in git).
+
+| ID | Result | Verdict |
+|---|---|---|
+| LWM-01 | 694 tests pass at 8510381, frozen baselines included | **pass** |
+| LWM-02 | the five behaviours are tested in `tests/test_long_window.py` | **pass** |
+| LWM-03 | 850 runs per arm, one commit, no dirty run | **pass** |
+| LWM-04 | 750 runs without a thruster fault: no isolation, every pair equal but the timings | **pass** |
+| LWM-05 | stuck off: 50 of 50 isolated (base 38), no wrong thruster, none ends in APPROACH (base 3) | **pass** |
+| LWM-06 | stuck on: 50 of 50 isolated within 5 s, every pair equal | **pass** |
+| LWM-07 | no keep-out entry; corridor violations in no new-arm run (base: 3 runs, all stuck off) | **pass** |
+| LWM-08 | 100 fault aborts: every burn that does not stall ends within 5 mm/s onboard; 9% over against truth, worst 8.36 mm/s | **pass** |
+
+All hold, so by section 5 the change meets its adoption rule.
+
+Reported beside the criteria:
+
+- 30 of the 50 stuck-off runs are isolated by the long window; the other 20 pairs are equal. No run that base
+  isolates correctly is isolated later in new. Median delay of the correct isolations: 216 s (base 244 s, over
+  its 38).
+- Base, 12 stuck-off runs not correctly isolated: 7 end in HOLD, 3 in APPROACH, 1 aborts on vision loss, 1
+  isolates the wrong thruster.
+- **The price of LWM-D2:** those 7 runs (18504, 18507, 18515, 18520, 18532, 18534, 18544) held in base and
+  abort in new. More than the 4 in 50 expected.
+- Stalled fault burns: 4 (base 1: 18513, which stalls in both). All four end within 3.5 mm/s of truth.
+- Closest approach over the fault sets: 10.95 m (base 9.25 m). Scripted aborts are equal in both arms (worst
+  2.95 mm/s).
+- Fault burns over 5 mm/s against truth: 9 of 100 (base 8 of 90). **GNC-FDIR-05 against truth still fails.**
+
+**Finding: the 1 s monitor can isolate a wrong thruster.** In base seed 18506 thruster 0 is stuck off, and at
+1599 s the 1 s monitor isolates thruster 2 as stuck on. The run has corridor violations (largest 0.35 m) and its
+abort burn ends 34.6 mm/s from truth. No earlier seed set showed this. In the new arm the long window isolates
+the right thruster at 997 s, so it never gets there; that is one run, and it does not show that the 1 s monitor
+cannot do this when the long window has not fired first.
