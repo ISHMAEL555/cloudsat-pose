@@ -109,6 +109,7 @@ class Simulation:
     abort_info: dict[str, Any] = field(default_factory=dict)  # velocity errors at the trigger and after the burn
     thruster_fault: dict[str, Any] | None = None  # 7d: the scenario's injected fault {index, kind, start_s}
     thruster_monitor: fdir.ThrusterMonitor | None = None  # 7d: FDIR thruster isolation (scenario fdir_thrusters: true)
+    long_monitor: fdir.ThrusterMonitor | None = None  # GNC-FDIR-07: the same over a long window (gnc.fdir.thrusters.long_window_steps)
     b_true: FloatArray | None = None  # 7d: the thrusters' true configuration matrix (misalignment dispersion); None: nominal
 
 
@@ -165,6 +166,10 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
             misalignment_var = fdir.misalignment_variance(jacobians, np.deg2rad(float(settings["misalignment_sigma_deg"])))
         sim.thruster_monitor = fdir.ThrusterMonitor(sim.allocator.b_matrix, sim.allocator.f_max, sigma, int(settings["window_steps"]),
                                                     float(settings["detect_sigmas"]), misalignment_var=misalignment_var)
+        if settings.get("long_window_steps"):  # docs/gnc_long_window_design.md
+            long_sigma = np.r_[np.full(3, float(settings["long_sigma_force_n"])), np.full(3, float(settings["long_sigma_torque_nm"]))]
+            sim.long_monitor = fdir.ThrusterMonitor(sim.allocator.b_matrix, sim.allocator.f_max, long_sigma, int(settings["long_window_steps"]),
+                                                    float(settings["long_detect_sigmas"]), misalignment_var=misalignment_var)
     return sim
 
 
@@ -222,14 +227,21 @@ def delivered(sim: Simulation, command: ThrusterCommand, dt: float) -> ThrusterC
 
 def monitor_thrusters(sim: Simulation, omega_now: FloatArray, dt: float) -> None:
     """Run the 7d thruster monitor on the step just finished, from the accelerometer and the gyro's rate at its
-    two ends; on isolation close the thruster's valve and reconfigure."""
+    two ends; on isolation close the thruster's valve and reconfigure. The long-window monitor, where
+    configured, is fed outside ABORT; the first isolation by either one wins (GNC-FDIR-07)."""
     command = sim.last_command
-    if sim.thruster_monitor is None or command is None:
+    if sim.thruster_monitor is None or command is None or sim.thruster_monitor.fault is not None:
         return
     specific_force = (sim.accel.delta_v - sim.accel_dv_prev) / dt
     measured = fdir.measured_wrench(sim.mass_kg, sim.inertia_A, specific_force, sim.omega_prev, omega_now, dt)
     commanded = np.r_[command.achieved.force_A, command.achieved.torque_A]
     fault = fdir.monitor_step(sim.thruster_monitor, sim.truth.t, measured, commanded, command.thrust_n)
+    long = sim.long_monitor
+    if fault is None and long is not None and sim.modes.mode != Mode.ABORT:  # not during a burn: its attitude was chosen at its start
+        fault = fdir.monitor_step(long, sim.truth.t, measured, commanded, command.thrust_n)
+        if fault is not None:  # the short monitor holds the run's one isolation: the valve and the summary read it
+            sim.thruster_monitor.fault, sim.thruster_monitor.detected_t, sim.thruster_monitor.isolated_t = fault, long.detected_t, long.isolated_t
+            sim.abort_info["thruster_fault_long_window"] = True
     if fault is None:
         return
     # Recovery (7d note 4.5, revision 3): the thruster's latch valve is closed, so a stuck-on thruster stops
