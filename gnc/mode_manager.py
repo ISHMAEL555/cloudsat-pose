@@ -4,7 +4,7 @@ INIT is the attitude acquisition: APPROACH starts once the estimated pointing er
 below the acquisition threshold for the acquisition dwell (and t >= t_start). With the filters in
 the loop (7b review D2) INIT also waits for navigation to converge: the CW EKF's velocity sigma
 below a bound on every axis, so that GNC-NAV-06 holds wherever an abort can be triggered. Abort triggers in
-7a: a keep-out breach on the truth, and a scripted trigger. The vision-loss counter is here
+7a: a keep-out breach on the estimated position, and a scripted trigger. The vision-loss counter is here
 already, fed by the navigation's `valid` flag, so 7d only adds the NIS trigger.
 """
 
@@ -105,7 +105,7 @@ def scripted_trigger(manager: ModeManager, nav: NavEstimate) -> bool:
     return False
 
 
-def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrusting: bool, pointing_error: float) -> ModeState:
+def update(manager: ModeManager, nav: NavEstimate, thrusting: bool, pointing_error: float) -> ModeState:
     """Advance the mode logic by one control step and return the mode state.
 
     pointing_error is the estimated camera pointing error in radians, used by the acquisition gate.
@@ -131,7 +131,7 @@ def update(manager: ModeManager, nav: NavEstimate, truth_distance: float, thrust
 
     if manager.mode in (Mode.APPROACH, Mode.HOLD):
         reason = ""
-        if truth_distance < manager.keep_out_radius:
+        if np.linalg.norm(nav.rho_H) < manager.keep_out_radius:
             reason = "keep-out breach"
         elif manager.vision_reject_frames is not None and manager.rejected_frames >= manager.vision_reject_frames:
             reason = "measurement rejection"
