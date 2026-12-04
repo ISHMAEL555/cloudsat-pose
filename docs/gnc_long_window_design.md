@@ -92,3 +92,22 @@ abort in new (expected about 4 in 50, the price of LWM-D2), isolation delays, st
   model only.
 - Truth, guidance and filters share the CW model; the thrust magnitude is not dispersed.
 - Not part of this change: the MPC's missing disturbance state, and a timeout for a stalled approach.
+
+## 7. Tuning results (2026-12-04)
+
+Suite at 3b6c4fb: 683 passed. 500 runs recorded at 3b6c4fb, every provenance clean (350 without a thruster
+fault, 100 stuck off, 50 stuck on). The table is `results/gnc/lwm_tune.json` in the campaign worktree (not in
+git).
+
+| Window | Threshold | Stuck off correct (of 100) | Median delay, s | False | Wrong | Largest fault-free statistic, sigma |
+|---|---|---|---|---|---|---|
+| 10 s | 6 | **99** | **201.5** | 0 | 0 | 3.93 |
+| 10 s | 7 | 94 | 210.4 | 0 | 0 | 3.93 |
+| 10 s | 8 | 89 | 224.7 | 0 | 0 | 3.93 |
+| 60 s | 6 | 100 | 201.9 | 0 | 0 | 3.72 |
+| 60 s | 7 | 100 | 212.1 | 0 | 0 | 3.72 |
+| 60 s | 8 | 98 | 214.1 | 0 | 0 | 3.72 |
+
+All six are eligible. The best isolates 100; within 2 of it, the shortest median delay is **10 s at 6 sigma**
+(rule 3), so that is the choice. The counts are isolations by either monitor, the 1 s one included. The
+`lwm` scenarios are written with it by `gnc/make_lwm_scenarios.py`.
