@@ -166,10 +166,12 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
             misalignment_var = fdir.misalignment_variance(jacobians, np.deg2rad(float(settings["misalignment_sigma_deg"])))
         sim.thruster_monitor = fdir.ThrusterMonitor(sim.allocator.b_matrix, sim.allocator.f_max, sigma, int(settings["window_steps"]),
                                                     float(settings["detect_sigmas"]), misalignment_var=misalignment_var)
+        sim.thruster_monitor.ambiguity_margin = float(settings.get("ambiguity_margin", 0.0))  # docs/gnc_ambiguity_guard_design.md
         if settings.get("long_window_steps"):  # docs/gnc_long_window_design.md
             long_sigma = np.r_[np.full(3, float(settings["long_sigma_force_n"])), np.full(3, float(settings["long_sigma_torque_nm"]))]
             sim.long_monitor = fdir.ThrusterMonitor(sim.allocator.b_matrix, sim.allocator.f_max, long_sigma, int(settings["long_window_steps"]),
                                                     float(settings["long_detect_sigmas"]), misalignment_var=misalignment_var)
+            sim.long_monitor.ambiguity_margin = sim.thruster_monitor.ambiguity_margin
     return sim
 
 
@@ -242,6 +244,9 @@ def monitor_thrusters(sim: Simulation, omega_now: FloatArray, dt: float) -> None
         if fault is not None:  # the short monitor holds the run's one isolation: the valve and the summary read it
             sim.thruster_monitor.fault, sim.thruster_monitor.detected_t, sim.thruster_monitor.isolated_t = fault, long.detected_t, long.isolated_t
             sim.abort_info["thruster_fault_long_window"] = True
+    refused = sim.thruster_monitor.ambiguous + (0 if long is None else long.ambiguous)
+    if refused:
+        sim.abort_info["thruster_ambiguous_windows"] = refused
     if fault is None:
         return
     # Recovery (7d note 4.5, revision 3): the thruster's latch valve is closed, so a stuck-on thruster stops

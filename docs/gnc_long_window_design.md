@@ -145,7 +145,11 @@ Reported beside the criteria:
 - Fault burns over 5 mm/s against truth: 9 of 100 (base 8 of 90). **GNC-FDIR-05 against truth still fails.**
 
 **Finding: the 1 s monitor can isolate a wrong thruster.** In base seed 18506 thruster 0 is stuck off, and at
-1599 s the 1 s monitor isolates thruster 2 as stuck on. The run has corridor violations (largest 0.35 m) and its
-abort burn ends 34.6 mm/s from truth. No earlier seed set showed this. In the new arm the long window isolates
-the right thruster at 997 s, so it never gets there; that is one run, and it does not show that the 1 s monitor
-cannot do this when the long window has not fired first.
+1599 s the 1 s monitor isolates thruster 2 as stuck on. Its abort burn ends 34.6 mm/s from truth. In the new arm the long window isolates the right thruster at
+997 s, so it never gets there.
+
+*Corrected 2026-12-05* (`docs/gnc_wrong_thruster_diagnosis.md`). An earlier version said no earlier seed set had
+shown this: tuning seed 17046 had, and the "Wrong" column of section 7 counts long-window isolations only. The
+run's corridor violations (largest 0.35 m) start 102 s before the wrong isolation and are not caused by it. The
+cause is that a dead thruster commanded near full thrust and its idle twin stuck on leave nearly the same
+residual.

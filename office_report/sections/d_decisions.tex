@@ -45,5 +45,6 @@ D-24 & Abort burn sums the measured $\Delta v$ in $\mathcal{H}$ step by step & S
 D-25 & Onboard logic uses estimates and the configured vehicle; no margin on the estimated keep-out radius & Read the truth; add a margin & A vehicle has no truth; nothing fixes a margin's size. Held-out: 849 of 850 pairs equal. & F-10 \\
 D-26 & A second thruster monitor with a 10\,s window beside the 1\,s one & Lengthen the 1\,s window; a 60\,s window & Keeps the 5\,s path for stuck-on faults. On tuning seeds 60\,s isolates one run more of 100 and is not quicker. & F-11 \\
 D-27 & An isolation by either monitor aborts, also in HOLD & Keep holding on eleven thrusters & Eleven thrusters cannot hold attitude and position. Cost: 7 of 50 held-out runs abort that had held. & F-11 \\
+D-28 & Both thruster monitors refuse an isolation unless the best fit leads by 16 in squared misfit & Take the closest fit; valve off both twins & A dead thruster and its twin stuck on can fit alike. Cost: a later isolation in 2 of 200 held-out runs. & F-11 \\
 \end{longtable}
 }

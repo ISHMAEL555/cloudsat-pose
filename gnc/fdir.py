@@ -53,7 +53,8 @@ def measured_wrench(mass: float, inertia: FloatArray, specific_force_a: FloatArr
     return np.r_[mass * specific_force_a, torque]
 
 
-def isolate(b_matrix: FloatArray, residual: FloatArray, thrust_mean: FloatArray, f_max: float, sigma_wrench: FloatArray) -> ThrusterFault | None:
+def isolate(b_matrix: FloatArray, residual: FloatArray, thrust_mean: FloatArray, f_max: float, sigma_wrench: FloatArray,
+            margin: float = 0.0) -> ThrusterFault | None:
     """Return the single-thruster fault that best explains a mean wrench residual (measured - commanded).
 
     A fault of thruster i leaves the residual B_i s with s = f_max - thrust_i when stuck on and
@@ -61,11 +62,14 @@ def isolate(b_matrix: FloatArray, residual: FloatArray, thrust_mean: FloatArray,
     so "1 stuck on" and "2 stuck off" differ only in the size of s: the predicted sizes, not a fitted one,
     are compared. The window must therefore lie wholly after the fault's onset (`monitor_step` ensures it).
     Residuals are weighted by 1 / sigma_wrench; the smallest weighted misfit wins if it is under half the
-    residual's own size, otherwise no single thruster explains it and None is returned.
+    residual's own size, otherwise no single thruster explains it and None is returned. With a `margin` above 0
+    None is also returned unless every other hypothesis is worse by at least that in squared misfit
+    (GNC-FDIR-08): near full thrust "i stuck off" and its idle twin "stuck on" predict the same residual.
     """
     w = 1.0 / sigma_wrench
     r = w * residual
     best: ThrusterFault | None = None
+    second = np.inf  # the best misfit among the other hypotheses
     for i in range(b_matrix.shape[1]):
         column = w * b_matrix[:, i]
         for kind, s in (("stuck_on", f_max - thrust_mean[i]), ("stuck_off", -thrust_mean[i])):
@@ -73,8 +77,13 @@ def isolate(b_matrix: FloatArray, residual: FloatArray, thrust_mean: FloatArray,
                 continue
             misfit = float(np.linalg.norm(r - s * column))
             if best is None or misfit < best.fit_error:
+                second = np.inf if best is None else best.fit_error
                 best = ThrusterFault(i, kind, misfit)
+            else:
+                second = min(second, misfit)
     if best is None or best.fit_error >= 0.5 * float(np.linalg.norm(r)):
+        return None
+    if second**2 - best.fit_error**2 < margin:
         return None
     return best
 
@@ -136,6 +145,8 @@ class ThrusterMonitor:
     window: int = 10
     detect_sigmas: float = 6.0
     misalignment_var: FloatArray | None = None  # n x 6, from misalignment_variance; None: sensors only (before note 19)
+    ambiguity_margin: float = 0.0  # GNC-FDIR-08: squared-misfit lead an isolation needs; 0: none
+    ambiguous: int = 0  # isolations refused for lack of that lead
     residuals: list[FloatArray] = field(default_factory=list)
     thrusts: list[FloatArray] = field(default_factory=list)
     detected_t: float | None = None  # when a window mean first exceeded the threshold
@@ -169,8 +180,10 @@ def monitor_step(monitor: ThrusterMonitor, t: float, measured: FloatArray, comma
             monitor.residuals.clear()
             monitor.thrusts.clear()
         return None
-    fault = isolate(monitor.b_matrix, mean, thrust_mean, monitor.f_max, sigma) if beyond else None
+    fault = isolate(monitor.b_matrix, mean, thrust_mean, monitor.f_max, sigma, monitor.ambiguity_margin) if beyond else None
     if fault is None:
+        if beyond and monitor.ambiguity_margin > 0.0 and isolate(monitor.b_matrix, mean, thrust_mean, monitor.f_max, sigma) is not None:
+            monitor.ambiguous += 1
         monitor.detected_t = None
         return None
     monitor.fault, monitor.isolated_t = fault, t
