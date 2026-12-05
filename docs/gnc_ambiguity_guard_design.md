@@ -105,3 +105,24 @@ the margin, so that the guard's own effect on the 1 s monitor is seen.
 - The same tie exists for a stuck-on thruster idle while its twin is commanded fully; the guard covers it, no run
   has shown it.
 - Not part of this change: the guidance's missing disturbance state, and a time-out for a stalled approach.
+
+## 9. Tuning result
+
+Run 2026-12-05 at commit 54a6d35 from a clean worktree, after the full suite (734 passed). 300 runs per margin.
+
+| Margin | Wrong | Stuck off isolated (of 200) | Stuck on within 5 s (of 100) | Ends in APPROACH | Keep-out | Runs with a refusal |
+|---|---|---|---|---|---|---|
+| 0 | 0 | 192 | 100 | 5 | 0 | 0 |
+| 4 | 0 | 192 | 100 | 5 | 0 | 1 |
+| 9 | 0 | 192 | 100 | 5 | 0 | 2 |
+| 16 | 0 | 192 | 100 | 5 | 0 | 4 |
+
+All margins are eligible. **Chosen: 16**, the largest.
+
+- Margin 0 named no wrong thruster either: these seeds show what the guard costs, not what it gains.
+- At margin 16 the four runs with a refusal isolated the same thruster later, by 9, 10, 96 and 174 s, and still
+  ended in ABORT.
+- Abort burns, margin 0 and 16 alike: 292 burns, 6 stalled, 0 over 5 mm/s onboard, 26 over against truth.
+- One burn is unfinished at every margin: seed 19090 isolates at 1981 s and the run stops at 2000 s. AMG-09 as
+  written fails on such a run, whatever the guard does. It stays as written; a failure for that reason is to be
+  reported as one.

@@ -14,6 +14,10 @@ from gnc.config import CONFIG_DIR, merged
 
 FAULT_SETS = ("fault_stuck_off", "fault_stuck_on")
 MARGINS = (4, 9, 16)  # tuning candidates; margin 0 is the lwm scenario itself
+CHOSEN = 16  # by the rule of section 5, result in section 9
+# held-out scenario: its source. The last one has the long window off.
+HELDOUT = {**{f"amg_mc_{name}": f"lwm_mc_{name}" for name in ("spin0", "abort", *FAULT_SETS)},
+           "amg_mc_fault_stuck_off_short": "7f_mc_fault_stuck_off"}
 
 
 def version_amg(scenario: dict[str, Any], name: str, margin: float) -> dict[str, Any]:
@@ -33,11 +37,13 @@ def write(source: str, name: str, margin: float, seeds: str) -> None:
 
 
 def main() -> None:
-    """Write the tuning scenarios."""
+    """Write the tuning and the held-out scenarios."""
     for name in FAULT_SETS:
         for margin in MARGINS:
             write(f"lwm_mc_{name}", f"amg_tune_m{margin}_{name}", margin, "19000-19299 (tuning)")
-    print(f"written {len(FAULT_SETS) * len(MARGINS)} scenarios")
+    for name, source in HELDOUT.items():
+        write(source, name, CHOSEN, "20000-20499 (held out)")
+    print(f"written {len(FAULT_SETS) * len(MARGINS) + len(HELDOUT)} scenarios")
 
 
 if __name__ == "__main__":
