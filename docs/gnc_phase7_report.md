@@ -87,7 +87,8 @@ none ends in APPROACH (3), no corridor violation (3 runs). Nothing is isolated i
 fault; no keep-out entry. Costs: 7 runs that held with a dead thruster abort, and 4 fault burns stall (1).
 9 of 100 fault aborts miss 5 mm/s against truth (worst 8.4), so GNC-FDIR-05 still fails. GNC-FDIR-04's 5 s clock
 is not met for stuck off: the median delay is 216 s. In the version without the long window, one run had the 1 s
-monitor isolate the wrong thruster (not diagnosed). The table above is not restated.
+monitor isolate the wrong thruster, as did one tuning run (2 of 240; the opposite twin, which looks alike near
+full thrust: `docs/gnc_wrong_thruster_diagnosis.md`). The table above is not restated.
 
 Thirteen requirements pass, and twelve fail or pass only in part. Of those twelve, four fail only in a
 small share of runs: GUI-02 in 0.4%, GUI-03's attitude line in 0.2%, FDIR-04 in 2 of 50 stuck-off runs and
@@ -139,8 +140,8 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
 
 1. **Stuck-off thruster recovery (GNC-FDIR-04, GUI-01 corridor).** 2 of 50 runs end in APPROACH and 5
    overrun the corridor (later seed sets: 5 and 7 end in APPROACH). It touches safety. Diagnosed, and addressed by the
-   long-window monitor (addition above). Open: why the 1 s monitor isolated a wrong thruster in one run (seed
-   18506), a disturbance state in the MPC, and a time-out for a stalled approach.
+   long-window monitor (addition above). Open: a guard against
+   isolating the opposite twin (diagnosed in `docs/gnc_wrong_thruster_diagnosis.md`), a disturbance state in the MPC, and a time-out for a stalled approach.
 2. **Measured acceleration into the CW EKF on a disagreement (GNC-NAV-06, NAV-07).** Velocity misses by
    millimetres; the 7e note has the design (variant A, not adopted).
 3. **A shorter reorientation before an abort burn (GNC-FDIR-05).** 10 of 91 burns after an isolation miss
