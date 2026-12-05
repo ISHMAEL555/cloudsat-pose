@@ -40,7 +40,7 @@ Closed-loop requirements (25) & 13 met, 6 met in part, 6 not met \\
 \begin{itemize}
 \item \emph{Thruster-only pointing} exceeds the 2\degC{} requirement in about half of the runs (236 of 499), because a 2\degC{} thruster misalignment and the attitude-knowledge error cannot be corrected without reaction wheels (\req{CTL-01}).
 \item \emph{Navigation accuracy sits at the margin.} Attitude knowledge is 1 to 2\% over the 3\degC{} requirement in Monte Carlo (\req{NAV-02}), and velocity misses the 5\,mm/s requirement by millimetres in 47 of 499 runs (\req{NAV-06}).
-\item \emph{An undetected stuck-off thruster} that the commands seldom use leaves 2 of 50 runs in APPROACH and 5 overrunning the corridor (\req{FDIR-04}, \req{GUI-01}); on two later seed sets 5 and 7 of 50 end in APPROACH.
+\item \emph{An undetected stuck-off thruster} that the commands seldom use leaves 2 of 50 runs in APPROACH and 5 overrunning the corridor (\req{FDIR-04}, \req{GUI-01}); on two later seed sets 5 and 7 of 50 end in APPROACH. A longer monitor window added afterwards isolated all 50 stuck-off faults on a further seed set, minutes after onset (\cref{sec:finding-window}).
 \item \emph{The filter gains less over raw PnP than targeted.} Position RMS improves by 41\%, but attitude RMS by only 19.3\% against a 30\% target (\req{PE-04}), because the dominant error is time-correlated and cannot be averaged out.
 \end{itemize}
 
@@ -55,5 +55,5 @@ Closed-loop requirements (25) & 13 met, 6 met in part, 6 not met \\
 
 \textbf{Maturity.} Technology readiness level 3 is assessed (\cref{sec:trl}). All images are rendered, the target dynamics use an assumed inertia, and no hardware, real imagery or flight processor has been used. No independent review of the design has taken place (\cref{sec:independence}).
 
-\textbf{Recommendations} (\cref{sec:recommendations}), in order: hardware-in-the-loop imagery with independent ground truth; a recovery strategy for the stuck-off thruster, the only open item that touches safety; an independent keep-out monitor; reaction wheels for pointing; a measured-acceleration input to the CW EKF; and a shorter reorientation before an abort burn.
+\textbf{Recommendations} (\cref{sec:recommendations}), in order: hardware-in-the-loop imagery with independent ground truth; a diagnosis of the one wrong-thruster isolation and the rest of the stuck-off recovery, which touch safety; an independent keep-out monitor; reaction wheels for pointing; a measured-acceleration input to the CW EKF; and a shorter reorientation before an abort burn.
 \FloatBarrier
