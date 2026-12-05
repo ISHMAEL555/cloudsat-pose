@@ -37,7 +37,7 @@ Abort burn $\Delta v$ & $0.15$\,m/s & 0.111\,m/s at the worst sweep trigger & 26
 \item \textbf{Perception error structure.} The pose error is slow, view-dependent and occasionally gross. That, and not its size, limits attitude accuracy (\cref{sec:budget}), forces the Gauss--Markov augmentation (\cref{sec:mekf}), and decided the closed-loop result (\cref{sec:finding-structure}).
 \item \textbf{Velocity knowledge.} The abort is passively safe only if the velocity is known to a few mm/s at the trigger. The navigation reaches that in most runs but not in 47 of 499 (\req{NAV-06}).
 \item \textbf{Actuation.} Thrusters-only pointing under a 2\degC{} misalignment limits the pointing to about half the runs within 2\degC{} (\req{CTL-01}). Reaction wheels would decouple pointing from translation.
-\item \textbf{Fault coverage.} An actuator that the commands rarely use cannot be diagnosed from the commands (\req{FDIR-04}).
+\item \textbf{Fault coverage.} An actuator that the commands rarely use takes minutes to diagnose, if at all, and a short window can miss it altogether (\req{FDIR-04}, \cref{sec:finding-window}).
 \end{itemize}
 
 \subsection{Lessons learned}

@@ -43,5 +43,7 @@ D-22 & Cycles renderer & Eevee & Eevee did not finish a batch on the available d
 D-23 & C++ filters in the loop & Python filters & 11\,$\mu$s against 1.4\,ms per update; brings the worst frame inside 100\,ms. & \cref{sec:cl-timing} \\
 D-24 & Abort burn sums the measured $\Delta v$ in $\mathcal{H}$ step by step & Sum in the body frame, rotated at the end & The old sum is wrong for a rotating chaser: 26 against 10 misses in 91 burns. & F-09 \\
 D-25 & Onboard logic uses estimates and the configured vehicle; no margin on the estimated keep-out radius & Read the truth; add a margin & A vehicle has no truth; nothing fixes a margin's size. Held-out: 849 of 850 pairs equal. & F-10 \\
+D-26 & A second thruster monitor with a 10\,s window beside the 1\,s one & Lengthen the 1\,s window; a 60\,s window & Keeps the 5\,s path for stuck-on faults. On tuning seeds 60\,s isolates one run more of 100 and is not quicker. & F-11 \\
+D-27 & An isolation by either monitor aborts, also in HOLD & Keep holding on eleven thrusters & Eleven thrusters cannot hold attitude and position. Cost: 7 of 50 held-out runs abort that had held. & F-11 \\
 \end{longtable}
 }

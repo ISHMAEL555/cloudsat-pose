@@ -172,6 +172,13 @@ the thruster monitor, controller and abort burn use the gyro's rate and the conf
 isolates 0.4 s earlier. The cost: a wrong estimate can now let a true keep-out breach pass without an abort.
 On the newer seed sets the stuck-off thruster also does worse than above: 5 and 7 of 50 runs end in APPROACH.
 
+A later addition, a second thruster monitor with a 10 s window, targets that fault
+(`docs/gnc_long_window_design.md`; the diagnosis is in `docs/gnc_stuck_off_diagnosis.md`). It is on only in the
+`scenario_lwm_*` configurations. On 850 new-seed runs per version, stuck-off isolation goes from 38 to 50 of 50,
+no run ends in APPROACH, nothing is isolated in the 750 runs without a thruster fault, and there is no keep-out
+entry. The cost: 7 runs that held with a dead thruster now abort. In the version without it, one run had the 1 s
+monitor isolate the wrong thruster; that has not been diagnosed.
+
 Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_report.md`.
 
 ### Future work
@@ -179,7 +186,8 @@ Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_r
 The project stops here. These items are open, in the order the Phase 7 report proposes them
 (`docs/gnc_phase7_report.md`, "Future work"):
 
-1. Recovery after a stuck-off thruster (2 to 7 of 50 runs end in APPROACH, over three seed sets).
+1. Stuck-off thruster: the 1 s monitor isolated a wrong thruster in one run (not diagnosed), and isolation by
+   the long window takes minutes. With the 1 s monitor alone, 2 to 7 of 50 runs end in APPROACH.
 2. Measured acceleration into the CW EKF on a disagreement (velocity misses by millimetres).
 3. A shorter reorientation before an abort burn (10 of 91 burns after a thruster isolation miss 5 mm/s).
 4. Spin-rate convergence after an MEKF restart.

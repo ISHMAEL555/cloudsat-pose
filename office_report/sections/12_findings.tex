@@ -77,7 +77,7 @@ The closed loop was developed by repeated cycles of one pattern: measure on held
 \textbf{Cause.} A design flaw: the abort burn was flown in the pointing attitude on eleven thrusters that could not deliver its radial component.\\
 \textbf{Remedy.} The abort attitude after an isolation is chosen by a linear program among pointing, rolled, turned away, and turned away and rolled, as the first in which the burn force is feasible; the burn waits until the attitude is reached. A stall rule ends a burn that gets less than 10\% of its commanded force.\\
 \textbf{Evidence.} Of 35 isolations in the second campaign, 20 kept the pointing attitude, 9 rolled and 6 turned away; every reoriented burn in HOLD waited 36 to 38\,s, ended with a residual below 1\,mm/s and kept at least 11.6\,m; no thruster-fault abort entered the keep-out sphere. In the final campaign 10 of 93 burns after an isolation ended on the stall rule, all clear. They were first put down to the attitude torque, which the feasibility check leaves out; \cref{sec:finding-frame} shows that a defect in the burn's integration caused them. The burn residuals quoted here are the burn's own estimates, made before that correction.\\
-\textbf{Not solved.} A thruster that the commands rarely use is not detected, because isolation waits for the commanded mean thrust to cross the detection level (\req{FDIR-04}, \cref{sec:cl-shortfalls}).
+\textbf{Not solved.} A thruster that the commands rarely use is not detected, because its commanded mean thrust seldom or only briefly crosses the detection level (\req{FDIR-04}, \cref{sec:cl-shortfalls}; diagnosed and addressed in \cref{sec:finding-window}).
 
 \subsection{F-07: The abort is limited by velocity knowledge, not by the burn}
 \label{sec:finding-abort}
@@ -131,4 +131,34 @@ Worst, mm/s & 47.5 & 7.27 \\
 \textbf{Evidence.} Tests that make the estimate or the truth disagree with the vehicle's knowledge failed before the change and pass after it. A held-out campaign flew both versions on the same new seeds (850 runs each) against six criteria fixed beforehand, all of which are met. In the 750 runs without a thruster fault every pair is equal in every summary figure except wall-clock timings; no run in either version enters the keep-out sphere; one stuck-off run isolates its thruster 0.4\,s earlier.\\
 \textbf{Not solved.} With the trigger on the estimate, a wrong estimate can let a true breach pass without an abort (R-13). The trigger fired in no run, so only a test exercises it. The configured mass and inertia equal those of the truth model, which no campaign has dispersed.\\
 \textbf{Scope.} The same campaign is a further sample of the thruster faults, equal in both versions: 50 of 50 stuck-on faults isolated within 5\,s; 38 of 50 stuck-off faults isolated, with 7 runs ending in APPROACH and a closest approach of 8.13\,m; and 83 of 89 burns after an isolation within 5\,mm/s against truth (worst 7.2\,mm/s). The final campaign (43 isolated, 2 in APPROACH) and the campaign of F-09 (41 and 5) used other seeds, so the stuck-off shortfall is larger than the final campaign alone suggests.
+\FloatBarrier
+
+\subsection{F-11: A one-second window misses a rarely commanded stuck-off thruster}
+\label{sec:finding-window}
+\textbf{Symptom.} Over three held-out stuck-off sets, 150 runs, 28 never isolate the fault: 14 stay in APPROACH, 13 reach HOLD and end there, and one aborts on vision loss.\\
+\textbf{Cause.} A dead thruster shows only when it is commanded, and in these runs it is commanded weakly and in short bursts. In 12 of the 28 no 1\,s window ever reaches $6\sigma$. In the other 16 some do, but 86 of their 88 detections are dropped because the next window, which must confirm them, is quiet. A run stays in APPROACH because the dead thruster acts as a constant disturbance that the guidance does not model: it settles 0.8 to 4.9\,m from the hold point, outside the 0.5\,m box, and nothing else ends the approach.\\
+\textbf{Remedy.} A second monitor with the same detect-and-confirm rule on a 10\,s window, beside the 1\,s one. Its force threshold keeps the accelerometer bias, which does not average down. An isolation by either aborts, also in HOLD, because eleven thrusters cannot hold attitude and position. This is a requirement added after the final campaign (\req{FDIR-07}, not among the 25 assessed in \cref{sec:compliance-gnc}), and the monitor is on only in the scenarios written for it. The window and threshold were chosen from six candidates on 500 tuning runs by a rule fixed beforehand.\\
+\textbf{Evidence.} A held-out campaign flew the design with and without the long window on the same new seeds (850 runs each) against criteria fixed beforehand, all of which are met (\cref{tab:long-window}). In the 750 runs without a thruster fault nothing is isolated and every pair is equal in every summary figure except wall-clock timings. All 50 stuck-on faults are isolated within 5\,s in both. No run with the long window enters the keep-out sphere.
+
+\begin{table}[htbp]
+\centering
+\caption{Stuck-off thruster runs (50), on the same held-out seeds.}
+\label{tab:long-window}
+\small
+\begin{tabular}{@{}l r r@{}}
+\toprule
+\hd{Measure} & \hd{1\,s monitor only} & \hd{With the long window} \\
+\midrule
+Correct thruster isolated & 38 & 50 \\
+Wrong thruster isolated & 1 & 0 \\
+Ends in APPROACH & 3 & 0 \\
+Runs with a corridor violation & 3 & 0 \\
+Closest approach, m & 9.25 & 10.95 \\
+Median delay of correct isolations, s & 244 & 216 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Costs.} Seven runs that reached and kept the hold with a dead thruster now abort. Over the 100 thruster-fault runs, 4 abort burns end on the stall rule (against 1) and 9 of 100 miss 5\,mm/s against truth, worst 8.4\,mm/s (against 8 of 90), so \req{FDIR-05} still fails.\\
+\textbf{Not solved.} Isolation takes minutes, far from the 5\,s of \req{FDIR-04}. In one run without the long window (seed 18506) the 1\,s monitor isolated the \emph{wrong} thruster, as stuck on, 1112\,s after thruster 0 stuck off; that run violates the corridor by up to 0.35\,m and its burn ends 34.6\,mm/s from truth. With the long window the right thruster was isolated about 600\,s earlier, so the 1\,s monitor never reached that point; one run does not show that it cannot. This has not been diagnosed (R-14). The guidance still has no disturbance state, and a stalled approach still has no time-out. The long window has been shown quiet only on this accelerometer and gyro model: 750 fault-free runs bound its false isolations at 0.4\% per run (95\%).
 \FloatBarrier

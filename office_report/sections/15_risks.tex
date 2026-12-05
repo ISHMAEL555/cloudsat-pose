@@ -36,7 +36,7 @@
 \midrule
 R-01 & Sim-to-real gap degrades the keypoints on real images. & High & High & Hardware-in-the-loop, domain randomisation, real-image fine-tuning. \\
 R-02 & Time-correlated errors differ on real imagery, invalidating $\tau$ and the correlated fraction. & High & Medium & Re-measure against independent truth; tune for margin. \\
-R-03 & An undetected stuck-off thruster leaves the chaser in the corridor or in APPROACH. & Medium & High & Recovery strategy; a measured-acceleration input to the filters on a commanded-measured mismatch. \\
+R-03 & An undetected stuck-off thruster leaves the chaser in the corridor or in APPROACH. & Medium & High & Long-window monitor (F-11); a disturbance state in the guidance; a time-out for a stalled approach. \\
 R-04 & A CW EKF lock-out recurs under a failure mode not in the Monte Carlo. & Medium & High & Independent velocity monitor; abort-attitude check; extend the error model with real data. \\
 R-05 & Thruster-only pointing loses the target from the field of view. & High & Medium & Reaction wheels; widen the hold margin (20\,px at 13\,m with a 2\degC{} error). \\
 R-06 & The covariance is overconfident at higher tumble rates (attitude NEES 5.56 at 9\degC/s). & Medium & High & Sweep the tumble rate; schedule $q_\omega$ with the estimated rate. \\
@@ -47,6 +47,7 @@ R-10 & Latency exceeds the frame period on embedded hardware. & Medium & Medium 
 R-11 & Earth or other objects in the frame cause false detections. & Medium & High & Add such backgrounds to training and the sweep. \\
 R-12 & Target geometry differs from the model (deployed appendage, damage). & Low & Medium & Vary the geometry in training. \\
 R-13 & A wrong navigation estimate hides a true keep-out breach from the abort trigger. & Low & High & Independent keep-out monitor with its own range measurement. \\
+R-14 & The thruster monitor isolates a healthy thruster while another has failed, so the abort is flown on a wrong model. & Low & High & Diagnose the observed case; check an isolation against a longer window before acting on it. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -57,19 +58,20 @@ R-13 & A wrong navigation estimate hides a true keep-out breach from the abort t
 
 \begin{table}[htbp]
 \centering
-\caption{Open issues from the final campaign.}
+\caption{Open issues from the final and later campaigns.}
 \label{tab:open-issues}
 \small
 \begin{tabularx}{\linewidth}{@{}l l L L L@{}}
 \toprule
 \hd{ID} & \hd{Requirement} & \hd{Mechanism} & \hd{Effect} & \hd{Proposed action} \\
 \midrule
-OI-1 & \req{FDIR-04}, \req{GUI-01} & Isolation waits for the commanded mean thrust to cross the detection level; a rarely commanded thruster is missed. & 2 to 7 of 50 stuck-off runs end in APPROACH over three seed sets; up to 5 overrun the corridor; keep-out not entered. & Diagnose on the existing logs, then switch to the accelerometer only on a commanded-measured mismatch. \\
+OI-1 & \req{FDIR-04}, \req{GUI-01} & A rarely commanded thruster seldom crosses the 1\,s detection level, or only in a burst that the next window does not confirm. & 1\,s monitor alone: 2 to 7 of 50 stuck-off runs end in APPROACH over the final and two later seed sets; up to 5 overrun the corridor; keep-out not entered. With the long window (F-11): none of 50, isolated after minutes. & Decide whether the long window becomes the default; add a disturbance state to the guidance. \\
 OI-2 & \req{CTL-01} & Thrusters-only pointing under a 2\degC{} misalignment. & 236 of 499 runs over 2\degC. & Reaction wheels (needs an owner decision). \\
 OI-3 & \req{NAV-06}, \req{NAV-07} & The CW EKF restart and velocity observability. & Velocity misses by millimetres in 47 of 499 runs; restart adds 6.8\,mm/s (99th percentile). & Measured acceleration into the CW EKF on a disagreement. \\
 OI-4 & \req{FDIR-05} & A burn that waits about 37\,s to reorient collects accelerometer noise and bias over the wait. & 10 of 91 burns miss 5\,mm/s against truth (worst 7.3); one stall; keep-out not entered. & Shorten the reorientation; state whether the requirement is judged against truth. \\
 OI-5 & \req{NAV-03} & Spin-rate convergence after an MEKF restart. & One run per set keeps 4.5 to 7.1\degC/s error at the hold. & Study convergence; tune the restart. \\
 OI-6 & \req{NAV-02}, \req{NAV-05} & Slow, small gross errors that the gates cannot tell from good frames. & Attitude knowledge 1 to 2\% over; gross-frame rejection 69 to 86\% (rendered 8 to 32\%). & Better keypoints, or a tightly coupled measurement model. \\
+OI-7 & \req{FDIR-04} & Not diagnosed: the 1\,s monitor isolated a wrong thruster (seed 18506, F-11). & One run in 50 without the long window: corridor violated by up to 0.35\,m, burn 34.6\,mm/s from truth. & Replay the run's monitor inputs. \\
 \bottomrule
 \end{tabularx}
 \end{table}
