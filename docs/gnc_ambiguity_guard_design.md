@@ -126,3 +126,40 @@ All margins are eligible. **Chosen: 16**, the largest.
 - One burn is unfinished at every margin: seed 19090 isolates at 1981 s and the run stops at 2000 s. AMG-09 as
   written fails on such a run, whatever the guard does. It stays as written; a failure for that reason is to be
   reported as one.
+
+## 10. Held-out result
+
+Run 2026-12-05 at tag `ambiguity-guard-r1` (c2a4dd0), clean worktree, 1,400 runs.
+
+| ID | Result |
+|---|---|
+| AMG-01 | pass: 741 tests |
+| AMG-02 | pass |
+| AMG-03 | pass: 500 runs per arm, one commit, none dirty |
+| AMG-04 | pass: spin 0 and scripted abort, no isolation, every pair equal but the timings |
+| AMG-05 | pass: no wrong thruster (none in base either) |
+| AMG-06 | pass: 191 of 200 correct stuck-off isolations in both arms; 4 runs end in APPROACH in both |
+| AMG-07 | pass: stuck on, 100 of 100 within 5 s in both |
+| AMG-08 | pass: no keep-out entry; no corridor violation in any set of either arm |
+| AMG-09 | pass: 291 burns, none unfinished, 6 stalled, none over 5 mm/s onboard, 29 over against truth |
+
+**Adopted:** AMG-01 to AMG-09 hold.
+
+Two stuck-off runs differ. Both isolate the same, right thruster later after one refusal: 20077 by 58 s (burn
+against truth 7.2 to 5.6 mm/s) and 20192 by 40 s (1.7 to 1.5 mm/s).
+
+**Long window off** (reported, not a criterion), stuck off 20000-20199:
+
+| | Without the margin | With margin 16 |
+|---|---|---|
+| Isolations / right thruster | 158 / 157 | 158 / 158 |
+| Ends in APPROACH | 17 | 17 |
+| Runs with a corridor violation | 8 | 8 |
+| Burns unfinished / stalled / over 5 mm/s against truth | 1 / 2 / 12 of 159 | 0 / 2 / 12 of 159 |
+
+The one wrong isolation without the margin, seed 20044: thruster 2 stuck off, named as thruster 0 stuck on at
+1399.1 s. With the margin, five windows are refused and thruster 2 stuck off is isolated 5.5 s later. With the
+long window on, both arms isolate it correctly at 748.6 s.
+
+As section 7 said, this campaign does not show wrong isolations becoming rarer with the long window on: the base
+arm had none.
