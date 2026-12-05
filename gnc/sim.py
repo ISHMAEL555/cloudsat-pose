@@ -152,9 +152,11 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
         pulser=pulses.from_config(vehicle, 1.0 / configs.gnc["rates"]["control_hz"]) if configs.scenario.get("min_on_time", False) else None,
     )
     sim.thruster_fault = drawn_fault(configs.scenario.get("thruster_fault"), seed, sim.allocator.count)
-    misalignment = (configs.scenario.get("dispersion") or {}).get("thruster_misalignment_deg")
+    dispersion = configs.scenario.get("dispersion") or {}
+    misalignment = dispersion.get("thruster_misalignment_deg")
     if misalignment:
         sim.b_true = misaligned_matrix(vehicle, float(misalignment), np.random.default_rng([seed, 13]))
+    add_model_errors(sim, dispersion, seed)
     if configs.scenario.get("fdir_thrusters", False):
         settings = configs.gnc["fdir"]["thrusters"]
         sigma = np.r_[np.full(3, float(settings["sigma_force_n"])), np.full(3, float(settings["sigma_torque_nm"]))]
@@ -209,6 +211,24 @@ def misaligned_matrix(vehicle: dict[str, Any], sigma_deg: float, rng: np.random.
     positions = np.array([t["position_A_m"] for t in thrusters], dtype=float)
     directions = np.array([rotation_matrix(np.deg2rad(sigma_deg) * rng.standard_normal(3)) @ np.asarray(t["direction_A"], dtype=float) for t in thrusters])
     return allocation.configuration_matrix(positions, directions)
+
+
+def add_model_errors(sim: Simulation, dispersion: dict[str, Any], seed: int) -> None:
+    """Put the robustness study's errors into the truth only (docs/gnc_robustness_study.md), each drawn per
+    run, uniform within +/- the bound, from its own stream: `com_offset_m` (the centre of mass, per axis),
+    `thrust_scale_error` (each thruster's thrust, as a fraction) and `mass_error` (the mass, as a fraction)."""
+    com, scale, mass = (dispersion.get(key) for key in ("com_offset_m", "thrust_scale_error", "mass_error"))
+    if com or scale:
+        b = (sim.allocator.b_matrix if sim.b_true is None else sim.b_true).copy()
+        if com:  # the torque about the true centre of mass: (r - c) x f
+            offset = np.random.default_rng([seed, 16]).uniform(-float(com), float(com), 3)
+            b[3:] -= np.cross(offset, b[:3].T).T
+        if scale:
+            b *= 1.0 + np.random.default_rng([seed, 17]).uniform(-float(scale), float(scale), b.shape[1])
+        sim.b_true = b
+    if mass:
+        factor = 1.0 + np.random.default_rng([seed, 18]).uniform(-float(mass), float(mass))
+        sim.bodies = replace(sim.bodies, chaser_mass=sim.bodies.chaser_mass * factor)
 
 
 def delivered(sim: Simulation, command: ThrusterCommand, dt: float) -> ThrusterCommand:
