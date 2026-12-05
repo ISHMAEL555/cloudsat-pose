@@ -19,12 +19,12 @@ jobs:
       - name: Run the tests that need neither Blender nor a GPU
         env:
           OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+        # Left out: test_train_local (torch) and four rendered-scenario cases (bpy). Tests that need local
+        # data skip themselves.
         run: |
-          python -m pytest tests/test_cw.py tests/test_gnc_dynamics.py tests/test_gnc_config.py \
-            tests/test_allocation.py tests/test_pointing.py tests/test_gnc_control.py \
-            tests/test_guidance.py tests/test_mode_manager.py tests/test_sensors.py \
-            tests/test_abort.py tests/test_sim_7a.py \
-            tests/test_attitude.py tests/test_camera.py tests/test_dynamics.py tests/test_mekf.py \
-            tests/test_mekf_gm.py tests/test_guard.py tests/test_pnp_ransac.py \
-            tests/test_measurement_model.py tests/test_cw_ekf.py tests/test_navigation.py tests/test_pulses.py \
-            tests/test_consistency.py tests/test_tune_7b.py tests/test_sim_7b.py -q -p no:warnings
+          python -m pytest tests -q -p no:warnings --ignore=tests/test_train_local.py \
+            --deselect "tests/test_scenarios_7d.py::test_the_thruster_monitor_carries_the_misalignment_and_aborts_on_isolation[scenario_7d_spin2]" \
+            --deselect "tests/test_scenarios_7d.py::test_the_7d_scenarios_carry_the_tuned_nis_bound[scenario_7d_spin0]" \
+            --deselect "tests/test_scenarios_7d.py::test_the_7d_scenarios_carry_the_tuned_nis_bound[scenario_7d_spin2]" \
+            --deselect "tests/test_scenarios_7d.py::test_the_7d_scenarios_carry_the_tuned_nis_bound[scenario_7d_backlit]"
