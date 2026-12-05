@@ -180,6 +180,12 @@ entry. The cost: 7 runs that held with a dead thruster now abort. In the version
 monitor isolate the wrong thruster, and one tuning run did too (2 of 240 isolations): near full thrust, a dead
 thruster and its opposite twin stuck on look alike (`docs/gnc_wrong_thruster_diagnosis.md`).
 
+An ambiguity guard (`docs/gnc_ambiguity_guard_design.md`) then makes both monitors refuse an isolation unless the
+best explanation is clearly better than the next. It is on only in the `scenario_amg_*` configurations. On 500
+new-seed runs per version with the long window, no version names a wrong thruster and two stuck-off runs isolate
+the same thruster 40 and 58 s later. On 200 stuck-off runs without the long window, the one wrong isolation of the
+unguarded version does not happen with the guard.
+
 Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_report.md`.
 
 ### Future work
@@ -187,8 +193,8 @@ Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_r
 The project stops here. These items are open, in the order the Phase 7 report proposes them
 (`docs/gnc_phase7_report.md`, "Future work"):
 
-1. Stuck-off thruster: the 1 s monitor can isolate the opposite twin of the failed thruster (diagnosed, not
-   fixed), and isolation by the long window takes minutes. With the 1 s monitor alone, 2 to 7 of 50 runs end in APPROACH.
+1. Stuck-off thruster: the long window and the ambiguity guard are on only in their own configurations, and
+   isolation takes minutes. With the 1 s monitor alone, 2 to 7 of 50 runs end in APPROACH.
 2. Measured acceleration into the CW EKF on a disagreement (velocity misses by millimetres).
 3. A shorter reorientation before an abort burn (10 of 91 burns after a thruster isolation miss 5 mm/s).
 4. Spin-rate convergence after an MEKF restart.

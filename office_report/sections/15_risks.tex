@@ -47,7 +47,7 @@ R-10 & Latency exceeds the frame period on embedded hardware. & Medium & Medium 
 R-11 & Earth or other objects in the frame cause false detections. & Medium & High & Add such backgrounds to training and the sweep. \\
 R-12 & Target geometry differs from the model (deployed appendage, damage). & Low & Medium & Vary the geometry in training. \\
 R-13 & A wrong navigation estimate hides a true keep-out breach from the abort trigger. & Low & High & Independent keep-out monitor with its own range measurement. \\
-R-14 & The thruster monitor isolates a healthy thruster while another has failed, so the abort is flown on a wrong model. & Low & High & Isolate only when the best fit is clearly better than the next; use the long window. \\
+R-14 & The thruster monitor isolates a healthy thruster while another has failed, so the abort is flown on a wrong model. & Low & High & Ambiguity guard and long window (F-11), each on only where configured. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -71,7 +71,7 @@ OI-3 & \req{NAV-06}, \req{NAV-07} & The CW EKF restart and velocity observabilit
 OI-4 & \req{FDIR-05} & A burn that waits about 37\,s to reorient collects accelerometer noise and bias over the wait. & 10 of 91 burns miss 5\,mm/s against truth (worst 7.3); one stall; keep-out not entered. & Shorten the reorientation; state whether the requirement is judged against truth. \\
 OI-5 & \req{NAV-03} & Spin-rate convergence after an MEKF restart. & One run per set keeps 4.5 to 7.1\degC/s error at the hold. & Study convergence; tune the restart. \\
 OI-6 & \req{NAV-02}, \req{NAV-05} & Slow, small gross errors that the gates cannot tell from good frames. & Attitude knowledge 1 to 2\% over; gross-frame rejection 69 to 86\% (rendered 8 to 32\%). & Better keypoints, or a tightly coupled measurement model. \\
-OI-7 & \req{FDIR-04} & Near full thrust a thruster stuck off and its idle twin stuck on leave nearly the same residual; the monitor takes the closer fit (F-11). & 2 of 240 isolations by the 1\,s monitor name the twin; one abort burn then ends 34.6\,mm/s from truth. & Isolate only when the best fit is clearly better than the next. \\
+OI-7 & \req{FDIR-04} & Near full thrust a thruster stuck off and its idle twin stuck on leave nearly the same residual; the monitor takes the closer fit (F-11). & Without the guard, 3 isolations by the 1\,s monitor named the twin (2 of 240, then 1 of 158); one abort burn ended 34.6\,mm/s from truth. The guard of F-11 is on only where configured. & Make the guard part of the default design. \\
 \bottomrule
 \end{tabularx}
 \end{table}
