@@ -47,6 +47,7 @@ class ModeManager:
     calibrated_at: float | None = None  # when the thrusters had last been off for calibration_quiet (7b quiet window)
     abort_reason: str = ""
     fdir_abort: str = ""  # set by FDIR (7d, e.g. a thruster stuck on); aborts at the next update in APPROACH or HOLD
+    approach_timeout: float | None = None  # GNC-FDIR-09: APPROACH this long without HOLD aborts (gnc.modes.approach_timeout_s); None: never
 
 
 def from_config(gnc: dict[str, Any], scenario: dict[str, Any], rejection_abort: bool = True) -> ModeManager:
@@ -71,6 +72,7 @@ def from_config(gnc: dict[str, Any], scenario: dict[str, Any], rejection_abort: 
         rho_hold=np.asarray(scenario["hold"]["rho_hold_H_m"], dtype=float),
         keep_out_radius=float(scenario["constraints"]["keep_out_radius_m"]),
         scripted=scripted if isinstance(scripted, dict) else None,
+        approach_timeout=float(modes["approach_timeout_s"]) if modes.get("approach_timeout_s") else None,
     )
 
 
@@ -145,6 +147,8 @@ def update(manager: ModeManager, nav: NavEstimate, thrusting: bool, pointing_err
             reason = "NIS divergence"
         elif nav.inconsistent:
             reason = "navigation inconsistency"
+        elif manager.mode == Mode.APPROACH and manager.approach_timeout is not None and nav.t - manager.mode_entered >= manager.approach_timeout:
+            reason = "approach timeout"
         if reason:
             enter(manager, Mode.ABORT, nav.t, events)
             manager.abort_reason = reason
