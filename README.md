@@ -192,6 +192,10 @@ and the runs left in APPROACH with a dead thruster go from 1 to 0 (12 to 0 witho
 time-out burns, 11 stall. A disturbance estimate for the guidance (`docs/gnc_disturbance_design.md`) removed the stalls
 but failed two fault-free criteria and is kept on a branch.
 
+A robustness study (`docs/gnc_robustness_study.md`) varied the truth's thrust (up to 10 %), mass (10 %) and centre of
+mass (5 cm) over 4,400 runs without changing the design. Safety held (no keep-out entry, every abort burn delivered
+within 5 mm/s); pointing, already above 2 deg in 89 of 200 nominal runs, worsens with thrust and centre-of-mass error.
+
 Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_report.md`.
 
 ### Future work

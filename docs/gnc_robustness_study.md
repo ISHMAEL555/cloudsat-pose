@@ -69,8 +69,8 @@ onboard, and there is no keep-out entry; the closest approach is 11.84 m or more
 
 **By the rule of section 4** (more failing runs than nominal by over 2% of the set, any for a keep-out entry):
 no keep-out entry at any level, and the only requirement counted as broken is pointing (GNC-CTL-01) at thrust 10 %
-(spin 0), at centre of mass 2 cm and 5 cm and in the combined arm (both sets), and at thrust 2 % and 5 % in the
-abort set by 5 and 10 runs against a limit of 4. Nothing else.
+(both sets), at centre of mass 2 cm and 5 cm and in the combined arm (both sets), and at thrust 2 % and 5 % in the
+abort set only, by 5 and 10 runs against a limit of 4. Nothing else.
 
 What this says:
 

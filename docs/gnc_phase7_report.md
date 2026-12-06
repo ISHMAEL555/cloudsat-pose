@@ -105,6 +105,10 @@ held-out campaign (2,400 runs) met all its criteria: no fault-free run changes; 
 guidance (`docs/gnc_disturbance_design.md`) removed all 7 stalls but failed two held-out criteria (one fault-free
 abort, and 2 of 100 back-lit runs over the hold accuracy limit against none) and is not adopted.
 
+**Addition, 2026-12-06** (`docs/gnc_robustness_study.md`). Truth-only thrust (up to 10 %), mass (10 %) and centre-of-mass
+(5 cm) errors, 4,400 runs: no keep-out entry or corridor violation, every abort burn delivered within 5 mm/s. Pointing
+(already failing in 89 of 200 nominal runs) worsens with thrust and centre-of-mass error, to 181 of 200 at 5 cm.
+
 Thirteen requirements pass, and twelve fail or pass only in part. Of those twelve, four fail only in a
 small share of runs: GUI-02 in 0.4%, GUI-03's attitude line in 0.2%, FDIR-04 in 2 of 50 stuck-off runs and
 GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an average.
