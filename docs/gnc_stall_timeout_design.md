@@ -66,3 +66,30 @@ isolations cut off, runs that would have held.
 
 - T is chosen from runs of this 2000 s scenario and its start distance; another approach needs another T.
 - It ends a stall; it does not find or remove its cause.
+
+## 8. Held-out result: **adopted**
+
+Run 2026-12-06 at tag `stall-timeout-r1` (5b23992): full suite 764 passed, then 2,400 runs, one commit, no dirty
+run (`results/gnc/tmo_heldout.json` in the campaign worktree). Base is the adopted design; new adds T = 1500 s.
+
+| ID | Result | Figures |
+|---|---|---|
+| TMO-01 | pass | 764 passed |
+| TMO-02 | pass | 1,200 / 1,200 runs, one commit, none dirty |
+| TMO-03 | pass | spin 0, spin 2, back-lit (500 runs): no time-out, every pair equal but the timings |
+| TMO-04 | pass | ends in APPROACH: stuck off 1 / 0, stuck off with the long window off 12 / 0; none elsewhere |
+| TMO-05 | pass | no keep-out entry; runs with a corridor violation: long window off 27 / 24, none elsewhere |
+| TMO-06 | pass | 22 runs differ, all of them time-outs of runs that had not reached HOLD or aborted within T |
+| TMO-07 | pass | 22 time-out burns, all ended; none over 5 mm/s onboard unless stalled |
+
+Reported, not criteria:
+
+- Time-outs: 3 of 200 stuck-off runs and 19 of 200 with the long window off; none in the 500 fault-free,
+  100 stuck-on or 200 scripted-abort runs. No run that had reached HOLD in base was changed.
+- **Delivery of the time-out burns: 11 of the 22 stalled** (the dead thruster cannot deliver the burn) and 11
+  were over 5 mm/s against truth, largest 21 mm/s. The time-out ends the stall but not safely in the sense of
+  GNC-FDIR-05; the criterion allows stalled burns.
+- Isolations cut off: 9 runs (2 stuck off, 7 with the long window off) in which base would have isolated the
+  thruster after T. Isolated runs: 195 / 196 and 159 / 160.
+- The cause of the stall is neither found nor removed (section 7).
+
