@@ -46,5 +46,7 @@ D-25 & Onboard logic uses estimates and the configured vehicle; no margin on the
 D-26 & A second thruster monitor with a 10\,s window beside the 1\,s one & Lengthen the 1\,s window; a 60\,s window & Keeps the 5\,s path for stuck-on faults. On tuning seeds 60\,s isolates one run more of 100 and is not quicker. & F-11 \\
 D-27 & An isolation by either monitor aborts, also in HOLD & Keep holding on eleven thrusters & Eleven thrusters cannot hold attitude and position. Cost: 7 of 50 held-out runs abort that had held. & F-11 \\
 D-28 & Both thruster monitors refuse an isolation unless the best fit leads by 16 in squared misfit & Take the closest fit; valve off both twins & A dead thruster and its twin stuck on can fit alike. Cost: a later isolation in 2 of 200 held-out runs. & F-11 \\
+D-29 & An approach without HOLD after 1500\,s ends in the abort & A progress measure; no limit & One number and no new estimate. Cost: 9 held-out runs lose a late isolation, and 11 of 22 time-out burns stall. & F-11 \\
+D-30 & No disturbance estimate in the guidance & A 13-state side filter, as built & It removed all 7 stalls but aborted one fault-free run and failed the hold accuracy limit in 2 back-lit runs (limit 1). & F-11 \\
 \end{longtable}
 }

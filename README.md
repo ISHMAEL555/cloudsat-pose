@@ -186,6 +186,12 @@ new-seed runs per version with the long window, no version names a wrong thruste
 the same thruster 40 and 58 s later. On 200 stuck-off runs without the long window, the one wrong isolation of the
 unguarded version does not happen with the guard.
 
+An approach that has not reached HOLD 1500 s after it began now ends in the abort (`docs/gnc_stall_timeout_design.md`).
+It is on only in the `scenario_tmo_*` configurations. On 1,200 new-seed runs per version, no fault-free run changes,
+and the runs left in APPROACH with a dead thruster go from 1 to 0 (12 to 0 without the long window). Of the 22
+time-out burns, 11 stall. A disturbance estimate for the guidance (`docs/gnc_disturbance_design.md`) removed the stalls
+but failed two fault-free criteria and is kept on a branch.
+
 Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_report.md`.
 
 ### Future work
@@ -193,8 +199,8 @@ Revision 8 results: `docs/gnc_7e_results.md`. Phase 7 report: `docs/gnc_phase7_r
 The project stops here. These items are open, in the order the Phase 7 report proposes them
 (`docs/gnc_phase7_report.md`, "Future work"):
 
-1. Stuck-off thruster: the long window and the ambiguity guard are on only in their own configurations, and
-   isolation takes minutes. With the 1 s monitor alone, 2 to 7 of 50 runs end in APPROACH.
+1. Stuck-off thruster: the long window, the ambiguity guard and the approach time-out are on only in their own
+   configurations, and isolation takes minutes. With the 1 s monitor alone, 2 to 7 of 50 runs end in APPROACH.
 2. Measured acceleration into the CW EKF on a disagreement (velocity misses by millimetres).
 3. A shorter reorientation before an abort burn (10 of 91 burns after a thruster isolation miss 5 mm/s).
 4. Spin-rate convergence after an MEKF restart.

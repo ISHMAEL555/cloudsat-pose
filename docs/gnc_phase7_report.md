@@ -97,6 +97,14 @@ the `scenario_amg_*` configurations. A held-out campaign (1,400 runs) met all it
 40 and 58 s later. Without the long window, the unguarded version names a wrong thruster once in 158 isolations
 and the guarded one never. The table above is not restated.
 
+**Addition, 2026-12-06** (`docs/gnc_stall_timeout_design.md`, requirement GNC-FDIR-09). An approach that has not
+reached HOLD 1500 s after it began ends in the abort. It is on only in the `scenario_tmo_*` configurations. A
+held-out campaign (2,400 runs) met all its criteria: no fault-free run changes; runs ending in APPROACH go from 1 to 0
+(stuck off) and from 12 to 0 (long window off). It fires in 22 runs; 11 of those abort burns stall and 11 miss
+5 mm/s against truth (worst 21 mm/s); in 9 runs it pre-empted a later isolation. A disturbance estimate for the
+guidance (`docs/gnc_disturbance_design.md`) removed all 7 stalls but failed two held-out criteria (one fault-free
+abort, and 2 of 100 back-lit runs over the hold accuracy limit against none) and is not adopted.
+
 Thirteen requirements pass, and twelve fail or pass only in part. Of those twelve, four fail only in a
 small share of runs: GUI-02 in 0.4%, GUI-03's attitude line in 0.2%, FDIR-04 in 2 of 50 stuck-off runs and
 GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an average.
@@ -148,7 +156,8 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
 1. **Stuck-off thruster recovery (GNC-FDIR-04, GUI-01 corridor).** 2 of 50 runs end in APPROACH and 5
    overrun the corridor (later seed sets: 5 and 7 end in APPROACH). It touches safety. Diagnosed, and addressed by the
    long-window monitor and the ambiguity guard (additions above), each on only in its own
-   configurations. Open: a disturbance state in the MPC, and a time-out for a stalled approach.
+   configurations. A time-out for a stalled approach is added and verified (on only where configured). A disturbance
+   state in the MPC was tried and not adopted.
 2. **Measured acceleration into the CW EKF on a disagreement (GNC-NAV-06, NAV-07).** Velocity misses by
    millimetres; the 7e note has the design (variant A, not adopted).
 3. **A shorter reorientation before an abort burn (GNC-FDIR-05).** 10 of 91 burns after an isolation miss
