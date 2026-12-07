@@ -1,6 +1,6 @@
 """Choose the keep-out monitor's trigger radius from the tuning runs (docs/gnc_keepout_monitor_design.md, 4.2).
 
-    .venv/bin/python -m gnc.report_keepout --root <results/gnc> --out <json>
+    .venv/bin/python -m gnc.report_keepout --root <results/gnc> --out <json> [--held-out]
 
 Arm r80, r84, r88 of set <name> is in <root>/mc_kom_tune_<tag>_<name>/summaries.json.
 """
@@ -10,7 +10,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from gnc.make_kom_scenarios import CANDIDATES, TUNING_SEEDS
+from gnc.make_kom_scenarios import CANDIDATES, HELD_OUT_RUNS, HELD_OUT_SEEDS, TUNING_SEEDS
+from gnc.report_abort_delivery import arm_stats
+from gnc.report_onboard_truth import differing
 
 REASON = "keep-out monitor"
 
@@ -38,12 +40,75 @@ def tuning_report(rows: dict[tuple[str, str], list[dict[str, Any]]]) -> dict[str
     }
 
 
+FAULT_FREE = ("spin0", "spin2", "backlit")
+
+
+def estimate_fault_result(base: list[dict[str, Any]], new: list[dict[str, Any]]) -> dict[str, Any]:
+    """KOM-05: runs that enter the keep-out sphere in each arm; passes if base has some and new none."""
+    entries = {"base_entries": sum(r["keep_out_violations"] > 0 for r in base), "new_entries": sum(r["keep_out_violations"] > 0 for r in new)}
+    return {**entries, "pass": entries["base_entries"] > 0 and entries["new_entries"] == 0}
+
+
+def corridor_not_worse(base: list[dict[str, Any]], new: list[dict[str, Any]]) -> bool:
+    """KOM-04: not more runs with a corridor violation in new than in base."""
+    return sum(r["corridor_violations"] > 0 for r in new) <= sum(r["corridor_violations"] > 0 for r in base)
+
+
+def criteria(report: dict[str, Any]) -> dict[str, bool]:
+    """Return KOM-02 to KOM-06 as pass or fail (KOM-01 is the test suite)."""
+    arms, sets = report["arms"], report["sets"]
+    runs = sum(HELD_OUT_RUNS.values())
+    return {
+        "KOM-02": all(a["runs"] == runs and len(a["commits"]) == 1 and a["dirty"] == 0 for a in arms.values()) and arms["base"]["commits"] == arms["new"]["commits"],
+        "KOM-03": not report["differing_fault_free"],
+        "KOM-04": all(s["new"]["keep_out"] == 0 and s["new"]["corridor"] <= s["base"]["corridor"] for s in sets.values()),
+        "KOM-05": report["estfault"]["pass"],
+        "KOM-06": report["monitor_burns"]["unfinished"] == 0,
+    }
+
+
+def provenance(root: Path, arm: str) -> dict[str, Any]:
+    """Return the number of runs of an arm, their commits and how many were dirty."""
+    records = [json.loads(p.read_text(encoding="utf-8")) for name in HELD_OUT_SEEDS for p in (root / f"mc_kom_ho_{arm}_{name}").glob("seed_*/provenance.json")]
+    return {"runs": len(records), "commits": sorted({r["commit"] for r in records}), "dirty": sum(bool(r["dirty"]) for r in records)}
+
+
+def held_out_report(rows: dict[str, dict[str, list[dict[str, Any]]]], arms: dict[str, Any]) -> dict[str, Any]:
+    """Return the held-out report from the run summaries rows[arm][set] and the provenance of each arm."""
+    count = lambda rs, key: sum(r[key] > 0 for r in rs)  # noqa: E731
+    monitor = [r for name in HELD_OUT_SEEDS for r in rows["new"][name] if r["abort_reason"] == REASON]
+    report: dict[str, Any] = {
+        "arms": arms,
+        "sets": {name: {arm: {"keep_out": count(rows[arm][name], "keep_out_violations"), "corridor": count(rows[arm][name], "corridor_violations"),
+                              "min_distance_m": min(r["min_distance_m"] for r in rows[arm][name])} for arm in rows} for name in HELD_OUT_SEEDS},
+        "differing": {name: differing(rows["base"][name], rows["new"][name]) for name in HELD_OUT_SEEDS},
+        "monitor_aborts": {name: false_aborts(rows["new"][name]) for name in HELD_OUT_SEEDS},
+        "estfault": estimate_fault_result(rows["base"]["estfault"], rows["new"]["estfault"]),
+        "monitor_burns": arm_stats(monitor),
+    }
+    report["differing_fault_free"] = [seed for name in FAULT_FREE for seed in report["differing"][name]]
+    report["criteria"] = criteria(report)
+    return report
+
+
+def main_held_out(root: Path, out: Path) -> None:
+    """Read both arms of the held-out sets and write the report."""
+    rows = {arm: {name: json.loads((root / f"mc_kom_ho_{arm}_{name}" / "summaries.json").read_text(encoding="utf-8")) for name in HELD_OUT_SEEDS}
+            for arm in ("base", "new")}
+    report = held_out_report(rows, {arm: provenance(root, arm) for arm in rows})
+    out.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    print(json.dumps(report, indent=1))
+
+
 def main() -> None:
     """Read the nine tuning sets and write the report."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--held-out", action="store_true", help="report the held-out sets instead of the tuning sets")
     args = parser.parse_args()
+    if args.held_out:
+        return main_held_out(args.root, args.out)
     rows = {(tag, name): json.loads((args.root / f"mc_kom_tune_{tag}_{name}" / "summaries.json").read_text(encoding="utf-8"))
             for tag in CANDIDATES for name in TUNING_SEEDS}
     report = tuning_report(rows)

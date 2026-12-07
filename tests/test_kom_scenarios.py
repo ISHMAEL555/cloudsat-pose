@@ -42,3 +42,37 @@ def _equal_without_empty(a: dict, b: dict) -> bool:
 def test_the_source_has_no_monitor_of_its_own() -> None:
     for name in SETS:
         assert "keepout_monitor" not in read(f"tmo_mc_{name}").get("gnc", {}).get("fdir", {})
+
+
+# Held-out scenarios (note section 7)
+
+HELD_OUT = {"spin0": 27000, "spin2": 27100, "backlit": 27200, "fault_stuck_off": 27300, "fault_stuck_on": 27400, "abort": 27500, "estfault": 27600}
+
+
+def test_the_held_out_seeds_and_sizes_are_new_and_fixed() -> None:
+    assert make.HELD_OUT_SEEDS == HELD_OUT
+    assert make.HELD_OUT_RUNS == {name: 200 if name == "estfault" else 100 for name in HELD_OUT}
+    assert make.CHOSEN_R_TRIG_M == 8.8
+    assert make.ESTIMATE_FAULT == {"offset_m": 6.0, "duration_s": 60.0}
+    tuning = {s for first in make.TUNING_SEEDS.values() for s in range(first, first + make.RUNS_PER_SET)}
+    held = {s for name, first in HELD_OUT.items() for s in range(first, first + make.HELD_OUT_RUNS[name])}
+    assert not tuning & held and len(held) == 800
+
+
+@pytest.mark.parametrize("name", HELD_OUT)
+def test_the_two_arms_differ_only_in_the_monitor(name: str) -> None:
+    base, new = read(f"kom_ho_base_{name}"), read(f"kom_ho_new_{name}")
+    assert base.pop("name") == f"kom_ho_base_{name}" and new.pop("name") == f"kom_ho_new_{name}"
+    assert "keepout_monitor" not in base.get("gnc", {}).get("fdir", {})
+    assert new["gnc"]["fdir"].pop("keepout_monitor") == {**make.SENSOR, "r_trig_m": 8.8}
+    assert base == new or _equal_without_empty(new, base)
+
+
+@pytest.mark.parametrize("name", HELD_OUT)
+def test_the_base_arm_is_the_adopted_design_with_the_estimate_fault_in_one_set_only(name: str) -> None:
+    source_name = "spin0" if name == "estfault" else name
+    source, base = read(f"tmo_mc_{source_name}"), read(f"kom_ho_base_{name}")
+    fault = base.pop("estimate_fault", None)
+    assert fault == (make.ESTIMATE_FAULT if name == "estfault" else None)
+    base.pop("name"), source.pop("name")
+    assert base == source

@@ -17,6 +17,11 @@ SENSOR = {"k": 3, "rate_hz": 1.0, "sigma_m": 0.05, "sigma_rel": 0.005, "bias_sig
           "dropout": 0.05, "outlier_prob": 0.005, "outlier_m": 30.0}
 TUNING_SEEDS = {"spin0": 26000, "spin2": 26100, "backlit": 26200}
 RUNS_PER_SET = 100
+CHOSEN_R_TRIG_M = 8.8  # by the rule in note 4.2 (kom_tuning.json)
+HELD_OUT_SEEDS = {"spin0": 27000, "spin2": 27100, "backlit": 27200, "fault_stuck_off": 27300, "fault_stuck_on": 27400,
+                  "abort": 27500, "estfault": 27600}
+HELD_OUT_RUNS = {name: 200 if name == "estfault" else 100 for name in HELD_OUT_SEEDS}
+ESTIMATE_FAULT = {"offset_m": 6.0, "duration_s": 60.0}  # KOM-05: the estimate 6 m too far for 60 s from hold entry
 
 
 def version_kom(scenario: dict[str, Any], name: str, r_trig_m: float) -> dict[str, Any]:
@@ -26,8 +31,21 @@ def version_kom(scenario: dict[str, Any], name: str, r_trig_m: float) -> dict[st
     return out
 
 
+def held_out(name: str, arm: str) -> dict[str, Any]:
+    """Return one held-out scenario: the adopted design (tmo_mc_<name>; the estimate-fault set uses spin 0), with the
+    forced estimate error in the estfault set, and the monitor in the new arm."""
+    source = yaml.safe_load((CONFIG_DIR / f"scenario_tmo_mc_{'spin0' if name == 'estfault' else name}.yaml").read_text(encoding="utf-8"))
+    out = copy.deepcopy(source)
+    if name == "estfault":
+        out["estimate_fault"] = dict(ESTIMATE_FAULT)
+    if arm == "new":
+        out = version_kom(out, "", CHOSEN_R_TRIG_M)
+    out["name"] = f"kom_ho_{arm}_{name}"
+    return out
+
+
 def main() -> None:
-    """Write the nine tuning scenarios."""
+    """Write the nine tuning scenarios and the fourteen held-out ones."""
     for name in TUNING_SEEDS:
         source = yaml.safe_load((CONFIG_DIR / f"scenario_tmo_mc_{name}.yaml").read_text(encoding="utf-8"))
         for tag, r_trig in CANDIDATES.items():
@@ -35,7 +53,12 @@ def main() -> None:
             header = (f"# Keep-out monitor tuning (docs/gnc_keepout_monitor_design.md, 4.2), written by\n"
                       f"# gnc/make_kom_scenarios.py from scenario_tmo_mc_{name}.yaml. Seeds {TUNING_SEEDS[name]}-{TUNING_SEEDS[name] + RUNS_PER_SET - 1}.\n")
             (CONFIG_DIR / f"scenario_{new}.yaml").write_text(header + yaml.safe_dump(version_kom(source, new, r_trig), sort_keys=False), encoding="utf-8")
-    print(f"written {len(CANDIDATES) * len(TUNING_SEEDS)} scenarios")
+    for name, first in HELD_OUT_SEEDS.items():
+        for arm in ("base", "new"):
+            header = (f"# Keep-out monitor held-out set (docs/gnc_keepout_monitor_design.md, 7), written by\n"
+                      f"# gnc/make_kom_scenarios.py. Seeds {first}-{first + HELD_OUT_RUNS[name] - 1}, arm {arm}.\n")
+            (CONFIG_DIR / f"scenario_kom_ho_{arm}_{name}.yaml").write_text(header + yaml.safe_dump(held_out(name, arm), sort_keys=False), encoding="utf-8")
+    print(f"written {len(CANDIDATES) * len(TUNING_SEEDS)} tuning and {2 * len(HELD_OUT_SEEDS)} held-out scenarios")
 
 
 if __name__ == "__main__":
