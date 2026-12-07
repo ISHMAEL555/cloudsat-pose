@@ -81,7 +81,7 @@ and 83 of 89 fault aborts delivered to 5 mm/s against truth (worst 7.2 mm/s). Th
 
 **Addition, 2026-12-05** (`docs/gnc_long_window_design.md`, requirement GNC-FDIR-07; diagnosis in
 `docs/gnc_stuck_off_diagnosis.md`). A second thruster monitor with a 10 s window runs beside the 1 s one; an
-isolation by either aborts, also in HOLD. It is on only in the `scenario_lwm_*` configurations. A paired held-out
+isolation by either aborts, also in HOLD. It is the default in `configs/gnc/gnc.yaml` since 2026-12-07; the campaign used the `scenario_lwm_*` configurations. A paired held-out
 campaign on new seeds (850 runs per version) met all its criteria. Stuck off: 50 of 50 isolated (without it 38),
 none ends in APPROACH (3), no corridor violation (3 runs). Nothing is isolated in the 750 runs without a thruster
 fault; no keep-out entry. Costs: 7 runs that held with a dead thruster abort, and 4 fault burns stall (1).
@@ -91,14 +91,14 @@ monitor isolate the wrong thruster, as did one tuning run (2 of 240; the opposit
 full thrust: `docs/gnc_wrong_thruster_diagnosis.md`). The table above is not restated.
 
 **Addition, 2026-12-05** (`docs/gnc_ambiguity_guard_design.md`, requirement GNC-FDIR-08). Both thruster monitors
-refuse an isolation unless the best hypothesis beats the next by 16 in squared weighted misfit. It is on only in
-the `scenario_amg_*` configurations. A held-out campaign (1,400 runs) met all its criteria. With the long window,
+refuse an isolation unless the best hypothesis beats the next by 16 in squared weighted misfit. It is the default in
+`configs/gnc/gnc.yaml` since 2026-12-07; the campaign used the `scenario_amg_*` configurations. A held-out campaign (1,400 runs) met all its criteria. With the long window,
 191 of 200 stuck-off and 100 of 100 stuck-on faults are isolated in both versions, none wrongly; two runs isolate
 40 and 58 s later. Without the long window, the unguarded version names a wrong thruster once in 158 isolations
 and the guarded one never. The table above is not restated.
 
 **Addition, 2026-12-06** (`docs/gnc_stall_timeout_design.md`, requirement GNC-FDIR-09). An approach that has not
-reached HOLD 1500 s after it began ends in the abort. It is on only in the `scenario_tmo_*` configurations. A
+reached HOLD 1500 s after it began ends in the abort. It is the default in `configs/gnc/gnc.yaml` since 2026-12-07; the campaign used the `scenario_tmo_*` configurations. A
 held-out campaign (2,400 runs) met all its criteria: no fault-free run changes; runs ending in APPROACH go from 1 to 0
 (stuck off) and from 12 to 0 (long window off). It fires in 22 runs; 11 of those abort burns stall and 11 miss
 5 mm/s against truth (worst 21 mm/s); in 9 runs it pre-empted a later isolation. A disturbance estimate for the
@@ -159,8 +159,8 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
 
 1. **Stuck-off thruster recovery (GNC-FDIR-04, GUI-01 corridor).** 2 of 50 runs end in APPROACH and 5
    overrun the corridor (later seed sets: 5 and 7 end in APPROACH). It touches safety. Diagnosed, and addressed by the
-   long-window monitor and the ambiguity guard (additions above), each on only in its own
-   configurations. A time-out for a stalled approach is added and verified (on only where configured). A disturbance
+   long-window monitor and the ambiguity guard (additions above), both now the default
+   design (`configs/gnc/gnc.yaml`, 2026-12-07). A time-out for a stalled approach is added and verified (also the default). A disturbance
    state in the MPC was tried and not adopted.
 2. **Measured acceleration into the CW EKF on a disagreement (GNC-NAV-06, NAV-07).** Velocity misses by
    millimetres; the 7e note has the design (variant A, not adopted).

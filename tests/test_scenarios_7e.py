@@ -28,8 +28,14 @@ def test_each_7e_scenario_is_its_7d_scenario_with_the_7e_settings(source: str) -
     assert fdir["nis_bound"] == pytest.approx(13.7)  # the 7d settings stay
 
 
-def test_a_scenario_gnc_block_overrides_gnc_yaml_key_by_key() -> None:
-    base = config.load_configs(CONFIG_DIR / "scenario_7d_mc_spin2.yaml")
+def test_a_scenario_gnc_block_overrides_gnc_yaml_key_by_key(tmp_path) -> None:
+    import yaml
+
+    scenario = config.load_yaml(CONFIG_DIR / "scenario_7e_mc_spin2.yaml")
+    scenario["gnc"] = {"abort": {"stall_end_s": None}}
+    path = tmp_path / "scenario.yaml"
+    path.write_text(yaml.safe_dump(scenario))
+    base = config.load_configs(path)
     ours = config.load_configs(CONFIG_DIR / "scenario_7e_mc_spin2.yaml")
     assert base.gnc["abort"]["stall_end_s"] is None and ours.gnc["abort"]["stall_end_s"] == 2.0
     rest = {k: v for k, v in ours.gnc["abort"].items() if k != "stall_end_s"}

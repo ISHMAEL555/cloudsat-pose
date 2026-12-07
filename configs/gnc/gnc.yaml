@@ -50,6 +50,7 @@ modes:
   vision_reject_frames: 15         # solved frames rejected by the gate 15 in a row: abort, before the MEKF restart at 20 adopts a fault (the 7a rule); off with the 7d guarded restart (nav.yaml fdir.guarded_restart, 7d note 18)
   calibration_quiet_s: 10.0        # thrusters off for this long before the accelerometer is zeroed
   quiet_window_after_hold_s: 60.0  # 7b: scheduled quiet window in HOLD (scenarios with quiet_window: true) ...
+  approach_timeout_s: 1500.0       # GNC-FDIR-09: APPROACH this long without HOLD aborts (docs/gnc_stall_timeout_design.md); null: never
   quiet_window_s: 10.5             # ... every thruster held off this long (10 s needed + a step of margin, 7b finding)
 
 evaluation:
@@ -63,6 +64,11 @@ fdir:                              # 7d (docs/gnc_7d_design.md, 4.5); used where
     sigma_force_n: 0.06              # 1 sigma of a 1 s mean force residual: accelerometer VRW 0.02 m/s/sqrt(h) and bias, x 150 kg
     sigma_torque_nm: 0.005           # 1 sigma of a 1 s mean torque residual from the gyro's rate change (stated, generous)
     misalignment_sigma_deg: 2.0      # note 19: the alignment budget (1 sigma per axis, the dispersion's value) in the no-fault scatter
+    long_window_steps: 100           # GNC-FDIR-07: the same monitor over 10 s (docs/gnc_long_window_design.md), the default design
+    long_detect_sigmas: 6.0
+    long_sigma_force_n: 0.0242
+    long_sigma_torque_nm: 0.00158
+    ambiguity_margin: 16.0           # GNC-FDIR-08: squared-misfit lead an isolation needs (docs/gnc_ambiguity_guard_design.md)
     abort_on_isolation: true         # note 19: abort once a thruster is isolated (valve closed); 11 thrusters cannot hold attitude and position
 abort:
   v_post_H_m_s: [0.060, 0.025, 0.0]
@@ -76,7 +82,7 @@ abort:
   reorient_on_fault: true          # 7d note 20: with a thruster valved off, burn in the first attitude (pointing, rolled, away, away and rolled) that can give the burn
   reorient_settle_deg: 5.0         # the burn waits until the attitude is this close to the chosen one ...
   reorient_timeout_s: 120.0        # ... or this long, then burns as it can
-  stall_end_s: null                # 7e note 4 rev 2: end a burn given < 10% of its force for this long (null: never, 7d)
+  stall_end_s: 2.0                 # 7e note 4 rev 2: end a burn given < 10% of its force for this long (null: never, 7d)
   sweep:
     approach_ranges_m: [100.0, 60.0, 30.0, 20.0, 15.0, 13.5]
     hold_speed_m_s: 0.02

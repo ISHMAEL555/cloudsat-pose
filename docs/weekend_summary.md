@@ -15,8 +15,9 @@ Plan: `docs/weekend_plan.md`. Everything is in local `main`; **nothing has been 
 
 ## Results in one place
 
-- **Ambiguity guard and time-out** are on only in the scenarios written for them (`scenario_amg_*`, `scenario_tmo_*`);
-  the long-window monitor likewise. Making them the default is your decision.
+- **Ambiguity guard and time-out** were on only in the scenarios written for them (`scenario_amg_*`, `scenario_tmo_*`);
+  the long-window monitor likewise. On 2026-12-07 they were made the default in `configs/gnc/gnc.yaml`
+  (branch `default-adopted-design`); older scenario files now pick them up unless they set the old value.
 - **Disturbance estimate**: removed all 7 stuck-off stalls of 200, but one fault-free spin-2 run aborted that had
   reached HOLD, and 2 of 100 back-lit runs failed the hold accuracy limit (limit 1). Criteria were not changed. Its
   tuning could not separate the candidates, because the design without it had no stall on the tuning seeds.
@@ -49,6 +50,6 @@ Plan: `docs/weekend_plan.md`. Everything is in local `main`; **nothing has been 
    and the backup branch `backup/before-unmix`.
 3. Public repository branding in the office report.
 4. Reaction wheels; an independent keep-out monitor (R-13); a tightly coupled filter.
-5. Make the long window, the ambiguity margin and the time-out part of the default design.
+5. (Done 2026-12-07 on your word: the long window, the ambiguity margin, the stall end and the time-out are the default design.)
 
 Your uncommitted changes (`CLAUDE.md`, the deleted `AGENTS.md` and `.claude/` files, LaTeX build files) are as you left them.
