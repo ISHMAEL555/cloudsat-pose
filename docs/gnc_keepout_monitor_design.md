@@ -1,7 +1,7 @@
 # Independent keep-out monitor: design note
 
 Written 2026-12-07. Risk R-13, recommendation in the office report section 16. Branch `keepout-monitor` (local,
-no code until this note is approved). Status: **draft, one decision open (section 4).**
+no code until this note is approved). Status: **revision 2: sensor chosen (modelled rangefinder), parameters and tuning rule below for approval.**
 
 ## 1. Problem
 
@@ -48,15 +48,33 @@ stuck-off runs.
 | B. Raw PnP range, not the filter | No new sensor | Same camera, same PnP faults; section 2 shows it is no better than the filter |
 | C. Apparent size of the target | No new sensor; independent of PnP depth | Error -21% / +55% at unknown attitude; at 9 m it cannot tell 7 m from 14 m |
 
-**Recommendation: A**, as a simulated sensor with an explicit error model, and stated as an assumption in the report.
-B and C do not meet GNC-FDIR-13 on the numbers above.
+**Decided 2026-12-07: A, a modelled rangefinder** (your word). B and C do not meet GNC-FDIR-13 on the numbers above.
+
+### 4.1 The sensor model (assumptions, not data)
+
+| Item | Value | Note |
+|---|---|---|
+| Measures | range from the chaser to the target reference point | a real rangefinder sees the nearest surface, up to 2.8 m nearer; this model does not, see section 8 |
+| Rate | 1 Hz, own seed | |
+| Noise | 1 sigma = 0.05 m + 0.005 x range, white; constant bias drawn per run, 1 sigma 0.05 m | 0.09 m at 8.4 m |
+| Dropout | 5% of samples missing, independent | a missing sample resets nothing and counts nothing |
+| Outliers | 0.5% of samples read 30 m too far | tests that one sample cannot hide a breach, and that k in a row is needed to trigger |
+| Truth use | only to generate the sample (KOM-D1) | |
+
+## 4.2 Trigger rule fixed before any run
+
+Abort when k = 3 consecutive valid samples read below R_trig. R_trig is the largest of {8.0, 8.4, 8.8} m that gives
+**no** monitor abort in the fault-free tuning runs (spin 0, spin 2, back-lit, 100 new seeds each, seeds
+26000-26299). If none of the three does, the monitor is not adopted and the result is reported. The worst-case
+need from section 2 is 8.4 m plus 3 sigma (0.28 m) = 8.7 m, so 8.8 m is the safe value and 8.0 m is a known short
+margin; the held-out KOM-05 shows what the chosen value buys.
 
 ## 5. Decisions (if A)
 
 | ID | Decision | Reason |
 |---|---|---|
 | KOM-D1 | Own sensor model in `gnc/`, seeded, parameters in `configs/gnc/*.yaml`; truth enters only to generate the measurement | GNC-FDIR-11; project rule on config |
-| KOM-D2 | R_trig and k chosen by a rule fixed before the runs, from the sensor error and the section 2 distances | no tuning after the criteria |
+| KOM-D2 | R_trig from {8.0, 8.4, 8.8} m and k = 3 by the rule in 4.2; no other tuning | no tuning after the criteria |
 | KOM-D3 | The abort is the existing one, started from the estimate at that moment | no new manoeuvre |
 | KOM-D4 | Configured by `gnc.fdir.keepout_monitor`; absent means off, so old scenarios reproduce | existing pattern |
 
@@ -81,10 +99,11 @@ B and C do not meet GNC-FDIR-13 on the numbers above.
 
 ## 8. Limits
 
+- The model ignores the target's size: a real rangefinder reads the nearest surface, up to 2.8 m nearer than the reference point, which would need a larger R_trig or a size correction.
 - The sensor is modelled. The result is only as good as its error model, which no data supports yet.
 - It guards the keep-out sphere only, not the corridor.
 - R_trig is tied to this scenario's speeds and hold point.
 
 ## 9. Not done
 
-No code, no branch, no runs. Waiting for the decision in section 4.
+No code and no runs. Waiting for approval of revision 2 (sensor values in 4.1, rule in 4.2, seeds 26000-26299 for tuning).
