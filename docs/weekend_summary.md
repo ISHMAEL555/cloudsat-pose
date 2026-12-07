@@ -48,7 +48,7 @@ Plan: `docs/weekend_plan.md`. Everything is in local `main`; **nothing has been 
    `stall-timeout-r1`, `robustness-r1`, `disturbance-r1`) to the public repository.
 2. Remove the worktrees `../cloudsat-pose-{abort-base,abort-fix,obt,obh-base,obh-new,lwm,amg,dst,small,timeout,rob}`
    and the backup branch `backup/before-unmix`.
-3. Public repository branding in the office report.
+3. (Done 2026-12-07 on your word: the company name is removed from the office report.)
 4. Reaction wheels; an independent keep-out monitor (R-13); a tightly coupled filter.
 5. (Done 2026-12-07 on your word: the long window, the ambiguity margin, the stall end and the time-out are the default design.)
 
