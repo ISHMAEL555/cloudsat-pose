@@ -18,6 +18,9 @@ def build(long: dict | None = LONG) -> sim.Simulation:
     base = load_configs(CONFIG_DIR / "scenario_7a.yaml")
     scenario, gnc = copy.deepcopy(base.scenario), copy.deepcopy(base.gnc)
     scenario["fdir_thrusters"] = True
+    if long is None:  # gnc.yaml sets the long window; absent is the old behaviour
+        for key in LONG:
+            del gnc["fdir"]["thrusters"][key]
     gnc["fdir"]["thrusters"].update(long or {})
     run = sim.build(replace(base, scenario=scenario, gnc=gnc), seed=0)
     run.modes.mode = Mode.HOLD

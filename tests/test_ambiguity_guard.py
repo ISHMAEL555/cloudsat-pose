@@ -14,12 +14,14 @@ SIGMA = np.r_[np.full(3, 0.06), np.full(3, 0.005)]
 LONG = {"long_window_steps": 100, "long_detect_sigmas": 6.0, "long_sigma_force_n": 0.0242, "long_sigma_torque_nm": 0.00158}
 
 
-def build(extra: dict | None = None) -> sim.Simulation:
+def build(extra: dict | None = None, drop: tuple[str, ...] = ()) -> sim.Simulation:
     """Return a 7a simulation with the thruster monitor and extra thruster settings."""
     base = load_configs(CONFIG_DIR / "scenario_7a.yaml")
     scenario, gnc = copy.deepcopy(base.scenario), copy.deepcopy(base.gnc)
     scenario["fdir_thrusters"] = True
     gnc["fdir"]["thrusters"].update(extra or {})
+    for key in drop:
+        del gnc["fdir"]["thrusters"][key]
     run = sim.build(replace(base, scenario=scenario, gnc=gnc), seed=0)
     run.modes.mode = Mode.HOLD
     run.omega_prev = np.zeros(3)
@@ -75,7 +77,7 @@ def test_a_detection_that_no_thruster_explains_is_not_counted() -> None:
 
 def test_without_the_config_key_the_margin_is_zero() -> None:
     """AG-D3."""
-    run = build(LONG)
+    run = build(LONG, drop=("ambiguity_margin",))  # gnc.yaml sets it; absent is the old behaviour
     assert run.thruster_monitor.ambiguity_margin == 0.0 and run.long_monitor.ambiguity_margin == 0.0
 
 

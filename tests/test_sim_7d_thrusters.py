@@ -85,6 +85,7 @@ def hold_fault_run(index: int, reorient: bool) -> dict:
     scenario.update(duration_s=2425.0, fdir_thrusters=True, thruster_fault={"index": index, "kind": "stuck_on", "start_s": 1525.0})
     gnc = copy.deepcopy(base.gnc)
     gnc["abort"]["reorient_on_fault"] = reorient
+    gnc["abort"]["stall_end_s"] = None  # the 7d abort: gnc.yaml now ends a stalled burn
     return sim.run(base.__class__(**{**base.__dict__, "scenario": scenario, "gnc": gnc}), seed=0)
 
 

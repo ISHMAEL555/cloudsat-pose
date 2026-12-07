@@ -48,3 +48,16 @@ def test_a_scenario_can_override_the_navigation_settings(tmp_path) -> None:
     configs = config.load_configs(path)
     assert configs.nav["cw_ekf"]["tau_s"] == 3.0
     assert configs.nav["cw_ekf"]["q_v_m2_s3"] == config.load_yaml(config.CONFIG_DIR / "nav.yaml")["cw_ekf"]["q_v_m2_s3"]  # keys not overridden keep nav.yaml
+
+
+def test_gnc_yaml_holds_the_adopted_design() -> None:
+    """The long window, the ambiguity margin, the stall end and the approach time-out are the default design."""
+    gnc = config.load_yaml(config.CONFIG_DIR / "gnc.yaml")
+    thrusters = gnc["fdir"]["thrusters"]
+    assert thrusters["long_window_steps"] == 100
+    assert thrusters["long_detect_sigmas"] == 6.0
+    assert thrusters["long_sigma_force_n"] == 0.0242
+    assert thrusters["long_sigma_torque_nm"] == 0.00158
+    assert thrusters["ambiguity_margin"] == 16.0
+    assert gnc["abort"]["stall_end_s"] == 2.0
+    assert gnc["modes"]["approach_timeout_s"] == 1500.0

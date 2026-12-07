@@ -11,7 +11,9 @@ CONFIGS = config.load_configs()
 
 def manager(timeout: float | None) -> mode_manager.ModeManager:
     gnc = copy.deepcopy(CONFIGS.gnc)
-    if timeout is not None:
+    if timeout is None:
+        del gnc["modes"]["approach_timeout_s"]  # gnc.yaml sets it; absent is the old behaviour
+    else:
         gnc["modes"]["approach_timeout_s"] = timeout
     return mode_manager.from_config(gnc, {**CONFIGS.scenario, "abort_trigger": "none"})
 
