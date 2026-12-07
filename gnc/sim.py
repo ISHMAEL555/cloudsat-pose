@@ -15,7 +15,7 @@ import numpy as np
 import polars as pl
 from numpy.typing import NDArray
 
-from gnc import abort, allocation, control, dynamics, fdir, guidance, measurement_model, mode_manager, navigation, pointing, pulses, sensors
+from gnc import abort, allocation, control, dynamics, fdir, guidance, keepout_monitor, measurement_model, mode_manager, navigation, pointing, pulses, sensors
 from gnc import fdir_nav
 from gnc import summary as run_summary
 from gnc.config import Configs, mean_motion, write_provenance
@@ -109,6 +109,8 @@ class Simulation:
     abort_info: dict[str, Any] = field(default_factory=dict)  # velocity errors at the trigger and after the burn
     thruster_fault: dict[str, Any] | None = None  # 7d: the scenario's injected fault {index, kind, start_s}
     thruster_monitor: fdir.ThrusterMonitor | None = None  # 7d: FDIR thruster isolation (scenario fdir_thrusters: true)
+    estimate_fault: dict[str, Any] | None = None  # KOM-05 test: forced estimate error {offset_m, duration_s, start_s}; None: off
+    keepout: keepout_monitor.KeepOutMonitor | None = None  # GNC-FDIR-10: independent rangefinder monitor (gnc.fdir.keepout_monitor); None: off
     long_monitor: fdir.ThrusterMonitor | None = None  # GNC-FDIR-07: the same over a long window (gnc.fdir.thrusters.long_window_steps)
     b_true: FloatArray | None = None  # 7d: the thrusters' true configuration matrix (misalignment dispersion); None: nominal
 
@@ -157,6 +159,9 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
     if misalignment:
         sim.b_true = misaligned_matrix(vehicle, float(misalignment), np.random.default_rng([seed, 13]))
     add_model_errors(sim, dispersion, seed)
+    fault = configs.scenario.get("estimate_fault")
+    sim.estimate_fault = None if fault is None else {"offset_m": float(fault["offset_m"]), "duration_s": float(fault["duration_s"]), "start_s": None}
+    sim.keepout = keepout_monitor.from_config(configs.gnc["fdir"].get("keepout_monitor"), seed)
     if configs.scenario.get("fdir_thrusters", False):
         settings = configs.gnc["fdir"]["thrusters"]
         sigma = np.r_[np.full(3, float(settings["sigma_force_n"])), np.full(3, float(settings["sigma_torque_nm"]))]
@@ -247,6 +252,33 @@ def delivered(sim: Simulation, command: ThrusterCommand, dt: float) -> ThrusterC
     return ThrusterCommand(command.t, thrust, thrust / sim.allocator.f_max * dt, Wrench(command.t, achieved[:3], achieved[3:]), command.residual)
 
 
+def force_estimate_error(sim: Simulation, nav: NavEstimate) -> NavEstimate:
+    """Move the estimated position `offset_m` along its line of sight, away from the target, for `duration_s` from
+    the first step in HOLD (the keep-out monitor's held-out test). Truth and filter are not touched."""
+    fault = sim.estimate_fault
+    if fault is None:
+        return nav
+    if fault["start_s"] is None:
+        if sim.modes.mode != Mode.HOLD:
+            return nav
+        fault["start_s"] = nav.t
+    if nav.t - fault["start_s"] >= fault["duration_s"]:
+        return nav
+    r = float(np.linalg.norm(nav.rho_H))
+    return replace(nav, rho_H=nav.rho_H * (1.0 + fault["offset_m"] / r))
+
+
+def monitor_keepout(sim: Simulation) -> None:
+    """Feed the independent rangefinder monitor from the true range; once it fires, abort at the next mode update.
+    It reads no navigation state (GNC-FDIR-11) and does not replace an abort reason already set."""
+    monitor = sim.keepout
+    if monitor is None or sim.modes.mode not in (Mode.APPROACH, Mode.HOLD):
+        return
+    if keepout_monitor.step(monitor, sim.truth.t, float(np.linalg.norm(sim.truth.rho_H))) and not sim.modes.fdir_abort:
+        sim.modes.fdir_abort = "keep-out monitor"
+        sim.abort_info["keepout_monitor_s"] = monitor.fired_t
+
+
 def monitor_thrusters(sim: Simulation, omega_now: FloatArray, dt: float) -> None:
     """Run the 7d thruster monitor on the step just finished, from the accelerometer and the gyro's rate at its
     two ends; on isolation close the thruster's valve and reconfigure. The long-window monitor, where
@@ -324,8 +356,10 @@ def control_step(sim: Simulation, dt_control: float, guidance_due: bool) -> tupl
         last = sim.last_command.achieved if sim.last_command is not None else zero_wrench(sim.truth.t)
         mean_specific_force = (sim.accel.delta_v - sim.accel_dv_prev) / dt_control
         nav, sim.nav_diag = navigation.step(sim.navigator, sim.truth, last.force_A, last.torque_A, mean_specific_force, sim.burn.active)
+    nav = force_estimate_error(sim, nav)
     timed(sim, "navigation", t0)
     monitor_thrusters(sim, nav.omega_AN, dt_control)  # before the mode manager: an isolation aborts on this step
+    monitor_keepout(sim)  # likewise
     sim.omega_prev = nav.omega_AN.copy()
     thrusting = sim.impulse["last_thrust"] > 0.0 if "last_thrust" in sim.impulse else False
     estimated_pointing = pointing.pointing_error_rad(nav.beta_AN, nav.rho_H, hill_dcm(sim.n, nav.t), sim.dcm_CA)
