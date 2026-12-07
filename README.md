@@ -209,7 +209,7 @@ The project stops here. These items are open, in the order the Phase 7 report pr
 4. Spin-rate convergence after an MEKF restart.
 5. Reaction wheels, for pointing.
 6. Real imagery: everything here is synthetic.
-7. An independent keep-out safety monitor, since the abort trigger relies on the navigation estimate.
+7. The independent keep-out monitor exists (`gnc.fdir.keepout_monitor`, off by default) and passed its held-out test with a modelled rangefinder; it needs a real sensor model and a decision to make it part of the design.
 
 ## How to run
 

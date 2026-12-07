@@ -1,7 +1,7 @@
 # Independent keep-out monitor: design note
 
 Written 2026-12-07. Risk R-13, recommendation in the office report section 16. Branch `keepout-monitor` (local,
-no code until this note is approved). Status: **revision 2: sensor chosen (modelled rangefinder), parameters and tuning rule below for approval.**
+no code until this note is approved). Status: **revision 3: tuned (R_trig 8.8 m) and held-out passed (section 10). Off by default.**
 
 ## 1. Problem
 
@@ -113,4 +113,28 @@ the monitor does not fire without a fault; what 8.8 m buys is decided by the hel
 
 ## 9. Not done
 
-No code and no runs. Waiting for approval of revision 2 (sensor values in 4.1, rule in 4.2, seeds 26000-26299 for tuning).
+Only what section 8 lists: a real rangefinder, a size correction, the corridor, and any use of the monitor in the default
+design. It is off unless `gnc.fdir.keepout_monitor` is set.
+
+## 10. Held-out result (tag keepout-heldout-r1, commit 2358407, 7 Dec 2026)
+
+1600 runs, two arms on the same seeds 27000-27799, one commit, none dirty. `results/gnc/kom_heldout.json`.
+New arm: `R_trig` 8.8 m, k = 3, sensor as in 4.1.
+
+| ID | Result |
+|---|---|
+| KOM-01 | pass: 852 passed, 6 skipped at 2358407 |
+| KOM-02 | pass: 7 sets, both arms, 800 runs each, one commit, none dirty |
+| KOM-03 | pass: spin 0, spin 2 and back-lit differ in no run between arms (the other sets also: none) |
+| KOM-04 | pass: no keep-out entry in any set but the forced-error one; corridor violations 0 in both arms of every other set |
+| KOM-05 | pass: forced 6 m error for 60 s, 200 runs: base enters the sphere in 3 (closest 6.87 m), new in none (closest 7.42 m) |
+| KOM-06 | pass: all 200 monitor aborts end their burn; delivery against truth median 1.3 mm/s, max 3.2 mm/s, none over the bound |
+
+Monitor aborts: 0 in the six fault sets and the fault-free sets, 200 of 200 in the forced-error set. Corridor violations
+in the forced-error set: base 37 runs, new 0.
+
+Reading and limits of the result:
+- The base arm enters the sphere in only 3 of 200 runs, so KOM-05 passes on a thin case. What the monitor adds beyond it
+  is that the closest approach stays at 7.42 m, 0.42 m outside the keep-out radius, and 37 corridor violations go.
+- Every run in the forced-error set aborts, which is the intended behaviour with a wrong estimate this large.
+- The sensor is modelled, not measured (section 8). The result holds for this error model.

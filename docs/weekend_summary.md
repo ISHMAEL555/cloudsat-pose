@@ -51,7 +51,7 @@ Plan: `docs/weekend_plan.md`. Everything is in local `main`; **nothing has been 
    and the backup branch `backup/before-unmix` are removed. Their raw run directories went with them; the summary
    files are in `~/projects/cloudsat-campaign-summaries/`.)
 3. (Done 2026-12-07 on your word: the company name is removed from the office report.)
-4. Reaction wheels; an independent keep-out monitor (R-13); a tightly coupled filter.
+4. Reaction wheels; a tightly coupled filter. (The independent keep-out monitor, R-13, was built and passed its held-out test on 2026-12-07, branch `keepout-monitor`; it is off by default.)
 5. (Done 2026-12-07 on your word: the long window, the ambiguity margin, the stall end and the time-out are the default design.)
 
 Your uncommitted changes (`CLAUDE.md`, the deleted `AGENTS.md` and `.claude/` files, LaTeX build files) are as you left them.

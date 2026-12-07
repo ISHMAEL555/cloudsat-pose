@@ -170,8 +170,11 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
    4.5-7.1 deg/s error at the hold.
 5. **Reaction wheels (GNC-CTL-01).** The only fix for pointing. Not added, by the owner's rule.
 
-6. **An independent keep-out safety monitor.** The abort trigger acts on the navigation estimate, so a wrong
-   estimate can let a true breach pass without an abort. No run has fired the trigger.
+6. **An independent keep-out safety monitor** (done 2026-12-07, off by default). The abort trigger acts on the
+   navigation estimate, so a wrong estimate can let a true breach pass. A modelled rangefinder (1 Hz, trigger 8.8 m,
+   3 samples in a row) passed its held-out test: with the estimate forced 6 m too far for 60 s, the base design enters
+   the 7 m sphere in 3 of 200 runs and the monitor in none (closest 7.42 m); no change in 600 fault and fault-free
+   runs. See `docs/gnc_keepout_monitor_design.md`. The sensor is modelled, not measured.
 
 Each needs its own tuning seeds (or a diagnosis on read ones) and a new held-out campaign.
 
