@@ -69,6 +69,13 @@ Abort when k = 3 consecutive valid samples read below R_trig. R_trig is the larg
 need from section 2 is 8.4 m plus 3 sigma (0.28 m) = 8.7 m, so 8.8 m is the safe value and 8.0 m is a known short
 margin; the held-out KOM-05 shows what the chosen value buys.
 
+## 4.3 Tuning result (tag keepout-tune-r1, 7 Dec 2026)
+
+900 fault-free runs (3 radii x spin 0, spin 2, back-lit x 100 seeds, seeds 26000-26299), `results/gnc/kom_tuning.json`.
+Monitor aborts: 0 at 8.0 m, 0 at 8.4 m, 0 at 8.8 m. By the rule in 4.2 the chosen radius is **R_trig = 8.8 m**.
+Closest approach over all 900 runs: 12.46 m, so the fault-free runs never come near the trigger. This says only that
+the monitor does not fire without a fault; what 8.8 m buys is decided by the held-out KOM-05, not yet run.
+
 ## 5. Decisions (if A)
 
 | ID | Decision | Reason |
