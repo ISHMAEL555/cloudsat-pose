@@ -47,8 +47,9 @@ Plan: `docs/weekend_plan.md`. Everything is in local `main`; **nothing has been 
 1. (Done 2026-12-07 on your word: `main` and the tags `abort-fix-r1`, `onboard-truth-r1`, `long-window-r1`,
    `ambiguity-guard-r1`, `stall-timeout-r1` and `robustness-r1` are on the public repository. The tag
    `disturbance-r1` was deleted; the failed experiment stays on the local branch `disturbance-estimate`.)
-2. Remove the worktrees `../cloudsat-pose-{abort-base,abort-fix,obt,obh-base,obh-new,lwm,amg,dst,small,timeout,rob}`
-   and the backup branch `backup/before-unmix`.
+2. (Done 2026-12-07 on your word: the eleven worktrees `../cloudsat-pose-{abort-base,abort-fix,obt,obh-base,obh-new,lwm,amg,dst,small,timeout,rob}`
+   and the backup branch `backup/before-unmix` are removed. Their raw run directories went with them; the summary
+   files are in `~/projects/cloudsat-campaign-summaries/`.)
 3. (Done 2026-12-07 on your word: the company name is removed from the office report.)
 4. Reaction wheels; an independent keep-out monitor (R-13); a tightly coupled filter.
 5. (Done 2026-12-07 on your word: the long window, the ambiguity margin, the stall end and the time-out are the default design.)
