@@ -44,8 +44,9 @@ Plan: `docs/weekend_plan.md`. Everything is in local `main`; **nothing has been 
 
 ## Waiting for your word (not done)
 
-1. Push `main` and the tags (`abort-fix-r1`, `onboard-truth-r1`, `long-window-r1`, `ambiguity-guard-r1`,
-   `stall-timeout-r1`, `robustness-r1`, `disturbance-r1`) to the public repository.
+1. (Done 2026-12-07 on your word: `main` and the tags `abort-fix-r1`, `onboard-truth-r1`, `long-window-r1`,
+   `ambiguity-guard-r1`, `stall-timeout-r1` and `robustness-r1` are on the public repository. The tag
+   `disturbance-r1` was deleted; the failed experiment stays on the local branch `disturbance-estimate`.)
 2. Remove the worktrees `../cloudsat-pose-{abort-base,abort-fix,obt,obh-base,obh-new,lwm,amg,dst,small,timeout,rob}`
    and the backup branch `backup/before-unmix`.
 3. (Done 2026-12-07 on your word: the company name is removed from the office report.)
