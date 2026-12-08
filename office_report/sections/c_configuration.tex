@@ -32,9 +32,10 @@ Vision-loss rule & 300 frames (30\,s) without an accepted frame \\
 Streak restart & 150 solved frames not accepted by the CW EKF; more than 3 restarts in 300\,s aborts \\
 NIS window & 50 frames, bound 13.7, full-update input \\
 Thruster monitor & 1\,s window, $6\sigma$; $\sigma_F = 0.06$\,N, $\sigma_\tau = 0.005$\,N\,m \\
-Long-window monitor (off unless set) & 10\,s window, $6\sigma$; $\sigma_F = 0.0242$\,N, $\sigma_\tau = 0.00158$\,N\,m \\
-Ambiguity margin (off unless set) & 16 in squared weighted misfit, both monitors \\
-Approach time-out (off unless set) & 1500\,s in APPROACH without HOLD ends in the abort \\
+Long-window monitor & 10\,s window, $6\sigma$; $\sigma_F = 0.0242$\,N, $\sigma_\tau = 0.00158$\,N\,m \\
+Ambiguity margin & 16 in squared weighted misfit, both monitors \\
+Approach time-out & 1500\,s in APPROACH without HOLD ends in the abort \\
+Keep-out monitor (off unless set) & 1\,Hz rangefinder model, 3 samples below 8.8\,m \\
 Star tracker model & $\sigma = (10, 10, 60)$\,arcsec; gyro ARW $0.005$\degC/$\sqrt{\mathrm{h}}$, bias $0.01$\degC/h \\
 Accelerometer model & Bias $10^{-4}$\,m/s$^2$, scale factor 300\,ppm, VRW 0.02\,m/s/$\sqrt{\mathrm{h}}$, misalignment 1\,mrad \\
 \bottomrule
