@@ -99,3 +99,70 @@ def test_the_hardening_tuning_report_takes_the_largest_clean_candidate() -> None
     report = rk.tuning_report(rows, HARD_CANDIDATES, HARD_TUNING_SEEDS)
     assert report["false_aborts"] == {"7.8": 0, "8.0": 0, "8.4": 1}
     assert report["chosen_r_trig_m"] == 8.0 and report["runs"] == 9
+
+
+# Hardening held-out report (docs/gnc_keepout_hardening_design.md, section 6)
+
+
+def hard_rows() -> dict:
+    """Two runs a set; the base arm of every error set enters in 20 of them, the monitor in none."""
+    from gnc.make_kom_scenarios import HARD_ERRORS, HARD_HELD_OUT_SEEDS
+
+    rows = {arm: {name: [hrow(1), hrow(2)] for name in HARD_HELD_OUT_SEEDS} for arm in ("base", "new")}
+    for name in HARD_ERRORS:
+        rows["base"][name] = [hrow(i, keep_out=1) for i in range(20)]
+        rows["new"][name] = [hrow(i) for i in range(20)]
+    return rows
+
+
+def hard_arms() -> dict:
+    return {arm: {"runs": 1800, "commits": ["abc"], "dirty": 0} for arm in ("base", "new")}
+
+
+def test_hardening_all_criteria_pass_with_no_monitor_abort_at_all() -> None:
+    report = rk.hardening_report(hard_rows(), hard_arms())
+    assert all(report["criteria"].values()) and report["monitor_burns"]["unfinished"] == 0
+
+
+def test_koh_02_fails_on_a_dirty_or_short_arm_or_two_commits() -> None:
+    for edit in ({"dirty": 1}, {"runs": 1799}, {"commits": ["def"]}):
+        arms = hard_arms()
+        arms["new"].update(edit)
+        assert rk.hardening_report(hard_rows(), arms)["criteria"]["KOH-02"] is False, edit
+
+
+def test_koh_03_fails_on_a_monitor_abort_or_a_difference_in_a_fault_free_set() -> None:
+    for row in (hrow(1, reason="keep-out monitor"), hrow(1, mode="SAFE")):
+        rows = hard_rows()
+        rows["new"]["spin2"] = [row, hrow(2)]
+        assert rk.hardening_report(rows, hard_arms())["criteria"]["KOH-03"] is False
+    rows = hard_rows()
+    rows["new"]["fault_stuck_off"] = [hrow(1, reason="keep-out monitor"), hrow(2)]  # reported, not a criterion
+    report = rk.hardening_report(rows, hard_arms())
+    assert report["criteria"]["KOH-03"] is True and report["monitor_aborts"]["fault_stuck_off"] == 1
+
+
+def test_koh_04_counts_only_arms_where_the_base_enters_in_at_least_20() -> None:
+    rows = hard_rows()
+    rows["base"]["err6_hold"] = [hrow(i, keep_out=1 if i < 19 else 0) for i in range(20)]
+    rows["new"]["err6_hold"] = [hrow(i, keep_out=1 if i == 0 else 0) for i in range(20)]
+    report = rk.hardening_report(rows, hard_arms())
+    assert report["errors"]["err6_hold"] == {"base_entries": 19, "new_entries": 1, "counted": False}
+    assert report["criteria"]["KOH-04"] is True
+    rows["new"]["err7_hold"] = [hrow(i, keep_out=1 if i == 0 else 0) for i in range(20)]
+    assert rk.hardening_report(rows, hard_arms())["criteria"]["KOH-04"] is False
+
+
+def test_koh_04_fails_as_untested_when_one_kind_has_no_counted_arm() -> None:
+    for kind in ("hold", "appr"):
+        rows = hard_rows()
+        for metres in (6, 7, 8):
+            rows["base"][f"err{metres}_{kind}"] = [hrow(i) for i in range(20)]
+        assert rk.hardening_report(rows, hard_arms())["criteria"]["KOH-04"] is False, kind
+
+
+def test_koh_05_fails_on_an_unfinished_monitor_burn() -> None:
+    rows = hard_rows()
+    rows["new"]["err8_appr"][0] = hrow(0, reason="keep-out monitor", v_error_at_trigger_H_m_s=[0.0, 0.0, 0.0])
+    report = rk.hardening_report(rows, hard_arms())
+    assert report["monitor_burns"]["unfinished"] == 1 and report["criteria"]["KOH-05"] is False

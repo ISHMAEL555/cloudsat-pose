@@ -1,0 +1,136 @@
+# Keep-out monitor hardening, held-out set (docs/gnc_keepout_hardening_design.md, 6), written by
+# gnc/make_kom_scenarios.py. Seeds 31500-31599, arm new.
+name: koh_ho_new_abort
+seed: 0
+duration_s: 2000.0
+orbit:
+  mu_m3_s2: 398600441800000.0
+  semi_major_axis_m: 7083000.0
+chaser:
+  rho0_H_m:
+  - 0.0
+  - -30.0
+  - 0.0
+  v0_H_m_s:
+  - 0.0
+  - 0.0
+  - 0.0
+  initial_pointing_error_deg: 5.0
+  omega0_AN_rad_s:
+  - 0.0
+  - 0.0
+  - 0.0
+target:
+  spin_deg_s: 2.0
+  inertia_kg_m2:
+  - - 775.188
+    - 0.0
+    - 0.0
+  - - 0.0
+    - 609.712
+    - 0.0
+  - - 0.0
+    - 0.0
+    - 543.559
+  max_principal_alignment: 0.75
+hold:
+  hold_duration_s: 300.0
+  rho_hold_H_m:
+  - 0.0
+  - -13.0
+  - 0.0
+constraints:
+  corridor_half_angle_deg: 10.0
+  keep_out_radius_m: 7.0
+abort_trigger:
+  mode: random
+  approach_range_m:
+  - 13.5
+  - 30.0
+  hold_after_s:
+  - 0.0
+  - 280.0
+  hold_share: 0.5
+dispersion:
+  position_H_m:
+  - 1.0
+  - 2.0
+  - 1.0
+  velocity_H_m_s:
+  - 0.005
+  - 0.005
+  - 0.005
+  inertia_scale_error: 0.1
+  thruster_misalignment_deg: 2.0
+navigation: filter
+min_on_time: true
+quiet_window: true
+measurements: synthetic
+sun:
+  beta_deg:
+  - 0.0
+  - 30.0
+  theta0_deg: null
+  eclipse_margin_s: 120.0
+nav:
+  cw_ekf:
+    q_v_m2_s3: 3.0e-09
+    correlated_fraction: 0.4
+    tau_s: 10.0
+    accelerometer_input: false
+  mekf:
+    torque_observer_s: 2.0
+    overrides:
+      tau_s: 3.0
+      correlated_fraction_of_r: 0.8
+  fdir:
+    enabled: true
+    degraded_measurement: true
+    guarded_restart: true
+    nis_bound: 13.7
+    disagreement_restart: none
+    streak_restart_frames: 150
+    streak_restart_limit:
+    - 3
+    - 300.0
+    nis_window_input: full_update
+  attitude_knowledge:
+    enabled: true
+fdir_thrusters: true
+errors:
+  model: view_field
+  view_field:
+    path: results/gnc/view_sweep/field.npz
+    sha256: 93515d11a379d391190a75e38eab1dcaaa563672c72c1104b70d0dd537aad913
+    white_fraction: 0.04603081556398181
+    tau_s: 15.89732441471572
+    threshold_tau_s: 10.0
+    degraded:
+      boresight: 0.02019001870032435
+      lateral_x: 0.0033390746594280595
+      lateral_y: 0.003392845595556189
+      nees_mean: 2.837956114361474
+gnc:
+  abort:
+    stall_end_s: 2.0
+  fdir:
+    thrusters:
+      long_window_steps: 100
+      long_detect_sigmas: 6.0
+      long_sigma_force_n: 0.0242
+      long_sigma_torque_nm: 0.00158
+      ambiguity_margin: 16.0
+    keepout_monitor:
+      k: 3
+      rate_hz: 1.0
+      sigma_m: 0.05
+      sigma_rel: 0.005
+      bias_sigma_m: 0.05
+      dropout: 0.05
+      outlier_prob: 0.005
+      outlier_m: 30.0
+      reads: surface
+      fov_half_angle_deg: 10.0
+      r_trig_m: 8.4
+  modes:
+    approach_timeout_s: 1500.0
