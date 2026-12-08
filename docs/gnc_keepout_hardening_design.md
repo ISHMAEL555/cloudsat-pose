@@ -1,0 +1,72 @@
+# Keep-out monitor hardening: design note
+
+Written 2026-12-08. Follows `gnc_keepout_monitor_design.md` and finding F-13. Branch `keepout-hardening`.
+**Status: proposed. No code and no runs until approved.**
+
+## 1. What F-13 does not show
+
+1. The modelled sensor reads the reference point; a real one reads the surface.
+2. Losing the target (pointing) is not modelled.
+3. The only injected error is a 6 m position step at the hold.
+4. The unprotected design breached in 3 of 200 runs, too few to compare (one-sided p about 0.12).
+
+## 2. How much nearer the surface is (computed from `model/edges_B.npz`)
+
+Depth of the nearest point of the model ahead of the reference point, over 20,000 random viewing directions:
+minimum 1.06 m, median 2.06 m, maximum 2.99 m. A sensor reporting its nearest return over the whole target reads
+`range - depth`. (The 2.8 m in the earlier note was the half length of the solar array; 2.99 m is the figure to use.)
+
+A threshold T on that reading has to meet both:
+
+| Need | Bound |
+|---|---|
+| Fire by a true range of 8.8 m at every attitude | T >= 8.8 - 1.06 = 7.74 m |
+| No abort in fault-free sets (closest true approach 12.4 m) | T < 12.4 - 2.99 = 9.4 m |
+| No abort in the stuck-off set (closest 11.0 m) | T < 11.0 - 2.99 = 8.0 m |
+
+So a threshold exists. The window is 1.7 m for fault-free runs and 0.26 m if the stuck-off runs must also stay quiet,
+which is about the 3 sigma noise of the sensor (0.27 m).
+
+## 3. Requirements (proposed)
+
+| ID | Requirement |
+|---|---|
+| GNC-FDIR-14 | GNC-FDIR-10 holds for a sensor that reads the nearest surface, at any target attitude. |
+| GNC-FDIR-15 | A sample is missing when the target is outside the sensor's field of view (true attitude). |
+| GNC-FDIR-16 | No keep-out entry with the estimate forced too far, during the approach and at the hold. |
+
+## 4. Decisions needed
+
+| ID | Question | Proposal | Cost of the proposal |
+|---|---|---|---|
+| H-D1 | What does the sensor report? | Nearest return over a wide field of view (flash-lidar like): `range - depth(true attitude)` | Assumes a heavier sensor than a single beam. A single beam needs ray casting on the mesh. |
+| H-D2 | Field of view | 10 deg half angle about the camera axis | An assumed figure, no data sheet behind it |
+| H-D3 | Threshold | Largest of {7.8, 8.0, 8.4} m with no abort in fault-free tuning runs | May abort some stuck-off runs; counted and reported, those runs abort anyway |
+| H-D4 | Injected errors | 6, 7 and 8 m, 60 s, started either at hold entry or when the true range first falls below 20 m | 6 arms |
+
+## 5. Tests first
+
+1. Depth equals the support of the edge points for known directions (axis-aligned cases).
+2. Outside the field of view there is no sample; inside there is.
+3. The monitor still takes no navigation input.
+4. The approach-triggered error starts once, at the first step below the range.
+5. Absent keys: the F-13 monitor and the default design are unchanged.
+
+## 6. Criteria, to be fixed before any run
+
+| ID | Criterion |
+|---|---|
+| KOH-01 | full test suite passes |
+| KOH-02 | one commit, none dirty, both arms on the same new seeds |
+| KOH-03 | fault-free sets: no monitor abort, no difference from the base arm |
+| KOH-04 | forced-error arms in which the base enters the sphere in at least 20 of 200 runs: the monitor in none. At least one arm of each kind (approach, hold) must reach 20, else the criterion fails as untested |
+| KOH-05 | every monitor abort ends its burn |
+
+Smoke runs on throwaway seeds (29000 on) are allowed to check that an injection acts. They do not change criteria.
+
+Size: about 900 tuning runs and (6 fault sets x 100 + 6 error arms x 200) x 2 = 3,600 held-out runs, about 14 hours.
+
+## 7. Not covered
+
+No real sensor data, no beam-level optics, no reflectivity or Sun blinding, no guard of the corridor. Real imagery
+remains the larger gap of the project and needs a physical model with independent ground truth.
