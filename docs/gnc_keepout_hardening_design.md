@@ -1,7 +1,7 @@
 # Keep-out monitor hardening: design note
 
 Written 2026-12-08. Follows `gnc_keepout_monitor_design.md` and finding F-13. Branch `keepout-hardening`.
-**Status: approved (section 4 as proposed). Tuned, threshold 8.4 m (section 8). Held-out not run.**
+**Status: approved (section 4 as proposed). Tuned, threshold 8.4 m (section 8). Section 9 amends H-D4 before any held-out run.**
 
 ## 1. What F-13 does not show
 
@@ -91,3 +91,19 @@ What this does and does not show:
 - 8.4 m is above the 8.0 m bound for the stuck-off set (section 2), so the monitor may abort some of those runs.
   H-D3 accepts this; the held-out campaign has to count them.
 
+## 9. Amendment to H-D4, made before any held-out run (approved 2026-12-08)
+
+The approach-phase error lasts **900 s**, not 60 s. The hold errors stay at 60 s. Criteria, seeds and run counts are
+unchanged.
+
+Reason: trial runs on throwaway seeds (29200 on), monitor off, 8 m error. In 60 s from 20 m the chaser is too slow
+to reach the 7 m sphere, so KOH-04 would have failed as untested.
+
+| Approach-phase error | Runs entering the sphere | Closest true approach |
+|---|---|---|
+| 60 s | 0 of 2 | 12.9 m |
+| 300 s | 0 of 8 | 8.06 m |
+| 900 s | 8 of 8 | 4.52 m |
+
+The hold error as approved (8 m, 60 s) gave 8 of 8 entries. The 900 s figure was chosen on the unprotected design
+only; no run of the monitor against it was looked at. 6 m and 7 m were not tried.

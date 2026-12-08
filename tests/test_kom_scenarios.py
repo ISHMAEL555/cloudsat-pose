@@ -108,7 +108,7 @@ def test_the_hardening_held_out_seeds_sizes_and_errors_are_new_and_fixed() -> No
     assert make.HARD_HELD_OUT_RUNS == {name: 200 if name.startswith("err") else 100 for name in HARD_HELD_OUT}
     assert make.HARD_R_TRIG_M == 8.4
     assert make.HARD_ERRORS == {f"err{m}_{kind}": {"offset_m": float(m), "duration_s": 60.0, **extra}
-                                for m in (6, 7, 8) for kind, extra in (("hold", {}), ("appr", {"start_range_m": 20.0}))}
+                                for m in (6, 7, 8) for kind, extra in (("hold", {}), ("appr", {"duration_s": 900.0, "start_range_m": 20.0}))}
     used = {s for firsts, runs in ((make.TUNING_SEEDS, None), (make.HARD_TUNING_SEEDS, None), (make.HELD_OUT_SEEDS, make.HELD_OUT_RUNS))
             for name, first in firsts.items() for s in range(first, first + (runs[name] if runs else make.RUNS_PER_SET))}
     held = [s for name, first in HARD_HELD_OUT.items() for s in range(first, first + make.HARD_HELD_OUT_RUNS[name])]

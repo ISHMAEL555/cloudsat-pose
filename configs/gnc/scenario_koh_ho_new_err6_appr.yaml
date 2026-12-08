@@ -128,5 +128,5 @@ gnc:
     approach_timeout_s: 1500.0
 estimate_fault:
   offset_m: 6.0
-  duration_s: 60.0
+  duration_s: 900.0
   start_range_m: 20.0

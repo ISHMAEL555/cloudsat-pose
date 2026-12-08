@@ -22,7 +22,7 @@ HARD_SENSOR = {**SENSOR, "reads": "surface", "fov_half_angle_deg": 10.0}
 HARD_TUNING_SEEDS = {"spin0": 30000, "spin2": 30100, "backlit": 30200}
 HARD_R_TRIG_M = 8.4  # by H-D3 (koh_tuning.json)
 HARD_ERRORS = {f"err{m}_{kind}": {"offset_m": float(m), "duration_s": 60.0, **extra}  # H-D4
-               for kind, extra in (("hold", {}), ("appr", {"start_range_m": 20.0})) for m in (6, 7, 8)}
+               for kind, extra in (("hold", {}), ("appr", {"duration_s": 900.0, "start_range_m": 20.0})) for m in (6, 7, 8)}
 HARD_HELD_OUT_SEEDS = {"spin0": 31000, "spin2": 31100, "backlit": 31200, "fault_stuck_off": 31300, "fault_stuck_on": 31400, "abort": 31500,
                        "err6_hold": 31600, "err7_hold": 31800, "err8_hold": 32000, "err6_appr": 32200, "err7_appr": 32400, "err8_appr": 32600}
 HARD_HELD_OUT_RUNS = {name: 200 if name in HARD_ERRORS else 100 for name in HARD_HELD_OUT_SEEDS}
