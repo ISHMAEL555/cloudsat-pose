@@ -109,7 +109,7 @@ class Simulation:
     abort_info: dict[str, Any] = field(default_factory=dict)  # velocity errors at the trigger and after the burn
     thruster_fault: dict[str, Any] | None = None  # 7d: the scenario's injected fault {index, kind, start_s}
     thruster_monitor: fdir.ThrusterMonitor | None = None  # 7d: FDIR thruster isolation (scenario fdir_thrusters: true)
-    estimate_fault: dict[str, Any] | None = None  # KOM-05 test: forced estimate error {offset_m, duration_s, start_s}; None: off
+    estimate_fault: dict[str, Any] | None = None  # KOM-05 test: forced estimate error {offset_m, duration_s, start_range_m, start_s}; None: off
     keepout: keepout_monitor.KeepOutMonitor | None = None  # GNC-FDIR-10: independent rangefinder monitor (gnc.fdir.keepout_monitor); None: off
     long_monitor: fdir.ThrusterMonitor | None = None  # GNC-FDIR-07: the same over a long window (gnc.fdir.thrusters.long_window_steps)
     b_true: FloatArray | None = None  # 7d: the thrusters' true configuration matrix (misalignment dispersion); None: nominal
@@ -160,7 +160,8 @@ def build(configs: Configs, seed: int | None = None, frames_dir: Path | None = N
         sim.b_true = misaligned_matrix(vehicle, float(misalignment), np.random.default_rng([seed, 13]))
     add_model_errors(sim, dispersion, seed)
     fault = configs.scenario.get("estimate_fault")
-    sim.estimate_fault = None if fault is None else {"offset_m": float(fault["offset_m"]), "duration_s": float(fault["duration_s"]), "start_s": None}
+    sim.estimate_fault = None if fault is None else {"offset_m": float(fault["offset_m"]), "duration_s": float(fault["duration_s"]),
+                                                    "start_range_m": fault.get("start_range_m"), "start_s": None}
     sim.keepout = keepout_monitor.from_config(configs.gnc["fdir"].get("keepout_monitor"), seed)
     if configs.scenario.get("fdir_thrusters", False):
         settings = configs.gnc["fdir"]["thrusters"]
@@ -254,12 +255,18 @@ def delivered(sim: Simulation, command: ThrusterCommand, dt: float) -> ThrusterC
 
 def force_estimate_error(sim: Simulation, nav: NavEstimate) -> NavEstimate:
     """Move the estimated position `offset_m` along its line of sight, away from the target, for `duration_s` from
-    the first step in HOLD (the keep-out monitor's held-out test). Truth and filter are not touched."""
+    the first step in HOLD or, with `start_range_m`, from the first step in APPROACH or HOLD with the true range below
+    it (the keep-out monitor's held-out test). Truth and filter are not touched."""
     fault = sim.estimate_fault
     if fault is None:
         return nav
     if fault["start_s"] is None:
-        if sim.modes.mode != Mode.HOLD:
+        below = fault["start_range_m"]
+        if below is None:
+            due = sim.modes.mode == Mode.HOLD
+        else:
+            due = sim.modes.mode in (Mode.APPROACH, Mode.HOLD) and float(np.linalg.norm(sim.truth.rho_H)) < below
+        if not due:
             return nav
         fault["start_s"] = nav.t
     if nav.t - fault["start_s"] >= fault["duration_s"]:
@@ -268,13 +275,21 @@ def force_estimate_error(sim: Simulation, nav: NavEstimate) -> NavEstimate:
     return replace(nav, rho_H=nav.rho_H * (1.0 + fault["offset_m"] / r))
 
 
+def keepout_geometry(sim: Simulation) -> tuple[float, float]:
+    """Return the true surface depth toward the chaser and the target's angle off the camera axis, for the sensor model."""
+    truth, dcm_hn = sim.truth, hill_dcm(sim.n, sim.truth.t)
+    points = sim.keepout.points_B
+    depth = 0.0 if points is None else keepout_monitor.surface_depth_m(points, beta_to_dcm(truth.beta_BN) @ (dcm_hn.T @ truth.rho_H))
+    return depth, pointing.pointing_error_rad(truth.beta_AN, truth.rho_H, dcm_hn, sim.dcm_CA)
+
+
 def monitor_keepout(sim: Simulation) -> None:
     """Feed the independent rangefinder monitor from the true range; once it fires, abort at the next mode update.
     It reads no navigation state (GNC-FDIR-11) and does not replace an abort reason already set."""
     monitor = sim.keepout
     if monitor is None or sim.modes.mode not in (Mode.APPROACH, Mode.HOLD):
         return
-    if keepout_monitor.step(monitor, sim.truth.t, float(np.linalg.norm(sim.truth.rho_H))) and not sim.modes.fdir_abort:
+    if keepout_monitor.step(monitor, sim.truth.t, float(np.linalg.norm(sim.truth.rho_H)), *keepout_geometry(sim)) and not sim.modes.fdir_abort:
         sim.modes.fdir_abort = "keep-out monitor"
         sim.abort_info["keepout_monitor_s"] = monitor.fired_t
 
