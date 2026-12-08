@@ -1,7 +1,7 @@
 # Keep-out monitor hardening: design note
 
 Written 2026-12-08. Follows `gnc_keepout_monitor_design.md` and finding F-13. Branch `keepout-hardening`.
-**Status: proposed. No code and no runs until approved.**
+**Status: approved (section 4 as proposed). Tuned, threshold 8.4 m (section 8). Held-out not run.**
 
 ## 1. What F-13 does not show
 
@@ -70,3 +70,24 @@ Size: about 900 tuning runs and (6 fault sets x 100 + 6 error arms x 200) x 2 = 
 
 No real sensor data, no beam-level optics, no reflectivity or Sun blinding, no guard of the corridor. Real imagery
 remains the larger gap of the project and needs a physical model with independent ground truth.
+
+## 8. Tuning result
+
+900 runs (spin 0, spin 2 and back-lit, 100 each per candidate, seeds 30000 on), commit 15ffa6c, none dirty,
+tag `keepout-hard-tune-r1`.
+
+| Threshold | Monitor aborts in 300 fault-free runs |
+|---|---|
+| 7.8 m | 0 |
+| 8.0 m | 0 |
+| 8.4 m | 0 |
+
+By H-D3 the threshold is **8.4 m**. Closest true approach in the tuning runs: 12.43 m.
+
+What this does and does not show:
+
+- The tuning does not separate the candidates. With the closest approach at 12.4 m and a depth of at most 2.99 m,
+  a healthy reading stays above about 9.4 m, so none was expected to fire. The rule picked the top of the set.
+- 8.4 m is above the 8.0 m bound for the stuck-off set (section 2), so the monitor may abort some of those runs.
+  H-D3 accepts this; the held-out campaign has to count them.
+
