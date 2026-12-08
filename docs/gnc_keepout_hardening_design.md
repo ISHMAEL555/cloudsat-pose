@@ -1,7 +1,7 @@
 # Keep-out monitor hardening: design note
 
 Written 2026-12-08. Follows `gnc_keepout_monitor_design.md` and finding F-13. Branch `keepout-hardening`.
-**Status: approved (section 4 as proposed). Tuned, threshold 8.4 m (section 8). Section 9 amends H-D4 before any held-out run.**
+**Status: approved (section 4 as proposed). Tuned, threshold 8.4 m (section 8). Section 9 amends H-D4 before any held-out run. Held-out passed (section 10).**
 
 ## 1. What F-13 does not show
 
@@ -107,3 +107,41 @@ to reach the 7 m sphere, so KOH-04 would have failed as untested.
 
 The hold error as approved (8 m, 60 s) gave 8 of 8 entries. The 900 s figure was chosen on the unprotected design
 only; no run of the monitor against it was looked at. 6 m and 7 m were not tried.
+
+## 10. Held-out result
+
+1,800 runs per arm on new seeds (31000 on), commit bf1b717, none dirty, tag `keepout-hard-heldout-r1`,
+8 December 2026. Report: `results/gnc/koh_heldout.json` (not in git).
+
+| ID | Result |
+|---|---|
+| KOH-01 | pass: 914 passed, 6 skipped for want of the model weights in the campaign checkout; the weight-dependent test files pass with the weights linked |
+| KOH-02 | pass: one commit, none dirty, 1,800 runs in each arm on the same seeds |
+| KOH-03 | pass: spin 0, spin 2 and back-lit: no monitor abort, no difference from the base arm |
+| KOH-04 | pass: five error sets count (both kinds); the monitor arm enters the sphere in none |
+| KOH-05 | pass: 1,200 monitor aborts, all burns ended |
+
+Forced estimate error, 200 runs per set:
+
+| Set | Base runs entering | Monitor runs entering | Base closest | Monitor closest |
+|---|---|---|---|---|
+| 6 m at the hold, 60 s | 4 (does not count) | 0 | 6.89 m | 8.02 m |
+| 7 m at the hold, 60 s | 200 | 0 | 5.76 m | 7.31 m |
+| 8 m at the hold, 60 s | 200 | 0 | 5.37 m | 7.51 m |
+| 6 m in approach, 900 s | 187 | 0 | 6.33 m | 8.80 m |
+| 7 m in approach, 900 s | 200 | 0 | 5.33 m | 8.85 m |
+| 8 m in approach, 900 s | 200 | 0 | 4.35 m | 8.85 m |
+
+In the six fault sets (stuck on, stuck off and scripted abort as well) all 600 runs are identical in both arms:
+the possible aborts of stuck-off runs noted in section 8 did not happen. In the 6 m hold set the 32 runs with a
+corridor violation in the base arm drop to 0.
+
+Limits:
+
+- The closest monitor run is 0.31 m outside the 7 m sphere (7 m at the hold).
+- 16 of the 1,200 abort burns miss the 5 mm/s delivery bound against truth (worst 6.3 mm/s), all after a hold
+  error. GNC-FDIR-05 is already open.
+- The monitor aborts every run of every error set, including those the base arm would have flown without entering.
+- The sensor is modelled: nearest return from the true geometry, assumed noise and field of view, no real data.
+- The error is a clean outward offset on spin 0 only. The 900 s approach duration was chosen on the base arm
+  (section 9), so those sets show what the monitor does with a long error, not how likely one is.
