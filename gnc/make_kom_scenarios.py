@@ -17,6 +17,9 @@ SENSOR = {"k": 3, "rate_hz": 1.0, "sigma_m": 0.05, "sigma_rel": 0.005, "bias_sig
           "dropout": 0.05, "outlier_prob": 0.005, "outlier_m": 30.0}
 TUNING_SEEDS = {"spin0": 26000, "spin2": 26100, "backlit": 26200}
 RUNS_PER_SET = 100
+HARD_CANDIDATES = {"t78": 7.8, "t80": 8.0, "t84": 8.4}  # docs/gnc_keepout_hardening_design.md, H-D3
+HARD_SENSOR = {**SENSOR, "reads": "surface", "fov_half_angle_deg": 10.0}
+HARD_TUNING_SEEDS = {"spin0": 30000, "spin2": 30100, "backlit": 30200}
 CHOSEN_R_TRIG_M = 8.8  # by the rule in note 4.2 (kom_tuning.json)
 HELD_OUT_SEEDS = {"spin0": 27000, "spin2": 27100, "backlit": 27200, "fault_stuck_off": 27300, "fault_stuck_on": 27400,
                   "abort": 27500, "estfault": 27600}
@@ -24,9 +27,9 @@ HELD_OUT_RUNS = {name: 200 if name == "estfault" else 100 for name in HELD_OUT_S
 ESTIMATE_FAULT = {"offset_m": 6.0, "duration_s": 60.0}  # KOM-05: the estimate 6 m too far for 60 s from hold entry
 
 
-def version_kom(scenario: dict[str, Any], name: str, r_trig_m: float) -> dict[str, Any]:
+def version_kom(scenario: dict[str, Any], name: str, r_trig_m: float, sensor: dict[str, Any] = SENSOR) -> dict[str, Any]:
     """Return one scenario dict with the monitor added."""
-    out = merged(copy.deepcopy(scenario), {"gnc": {"fdir": {"keepout_monitor": {**SENSOR, "r_trig_m": r_trig_m}}}})
+    out = merged(copy.deepcopy(scenario), {"gnc": {"fdir": {"keepout_monitor": {**sensor, "r_trig_m": r_trig_m}}}})
     out["name"] = name
     return out
 
@@ -44,6 +47,17 @@ def held_out(name: str, arm: str) -> dict[str, Any]:
     return out
 
 
+def write_hardening_tuning() -> None:
+    """Write the nine tuning scenarios of the hardened monitor."""
+    for name, first in HARD_TUNING_SEEDS.items():
+        source = yaml.safe_load((CONFIG_DIR / f"scenario_tmo_mc_{name}.yaml").read_text(encoding="utf-8"))
+        for tag, r_trig in HARD_CANDIDATES.items():
+            new = f"koh_tune_{tag}_{name}"
+            header = (f"# Keep-out monitor hardening, tuning (docs/gnc_keepout_hardening_design.md, H-D3), written by\n"
+                      f"# gnc/make_kom_scenarios.py from scenario_tmo_mc_{name}.yaml. Seeds {first}-{first + RUNS_PER_SET - 1}.\n")
+            (CONFIG_DIR / f"scenario_{new}.yaml").write_text(header + yaml.safe_dump(version_kom(source, new, r_trig, HARD_SENSOR), sort_keys=False), encoding="utf-8")
+
+
 def main() -> None:
     """Write the nine tuning scenarios and the fourteen held-out ones."""
     for name in TUNING_SEEDS:
@@ -58,6 +72,7 @@ def main() -> None:
             header = (f"# Keep-out monitor held-out set (docs/gnc_keepout_monitor_design.md, 7), written by\n"
                       f"# gnc/make_kom_scenarios.py. Seeds {first}-{first + HELD_OUT_RUNS[name] - 1}, arm {arm}.\n")
             (CONFIG_DIR / f"scenario_kom_ho_{arm}_{name}.yaml").write_text(header + yaml.safe_dump(held_out(name, arm), sort_keys=False), encoding="utf-8")
+    write_hardening_tuning()
     print(f"written {len(CANDIDATES) * len(TUNING_SEEDS)} tuning and {2 * len(HELD_OUT_SEEDS)} held-out scenarios")
 
 

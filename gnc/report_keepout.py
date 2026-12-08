@@ -1,6 +1,6 @@
 """Choose the keep-out monitor's trigger radius from the tuning runs (docs/gnc_keepout_monitor_design.md, 4.2).
 
-    .venv/bin/python -m gnc.report_keepout --root <results/gnc> --out <json> [--held-out]
+    .venv/bin/python -m gnc.report_keepout --root <results/gnc> --out <json> [--held-out | --hardening]
 
 Arm r80, r84, r88 of set <name> is in <root>/mc_kom_tune_<tag>_<name>/summaries.json.
 """
@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from gnc.make_kom_scenarios import CANDIDATES, HELD_OUT_RUNS, HELD_OUT_SEEDS, TUNING_SEEDS
+from gnc.make_kom_scenarios import CANDIDATES, HARD_CANDIDATES, HARD_TUNING_SEEDS, HELD_OUT_RUNS, HELD_OUT_SEEDS, TUNING_SEEDS
 from gnc.report_abort_delivery import arm_stats
 from gnc.report_onboard_truth import differing
 
@@ -28,12 +28,13 @@ def choose(counts: dict[float, int]) -> float | None:
     return max(clean) if clean else None
 
 
-def tuning_report(rows: dict[tuple[str, str], list[dict[str, Any]]]) -> dict[str, Any]:
+def tuning_report(rows: dict[tuple[str, str], list[dict[str, Any]]], candidates: dict[str, float] = CANDIDATES,
+                  seeds: dict[str, int] = TUNING_SEEDS) -> dict[str, Any]:
     """Return the false aborts per candidate over the sets, the chosen radius and the closest true approach."""
-    counts = {CANDIDATES[tag]: sum(false_aborts(rows[(tag, name)]) for name in TUNING_SEEDS) for tag in CANDIDATES}
+    counts = {candidates[tag]: sum(false_aborts(rows[(tag, name)]) for name in seeds) for tag in candidates}
     return {
         "false_aborts": {str(r): n for r, n in counts.items()},
-        "per_set": {f"{tag}_{name}": false_aborts(rows[(tag, name)]) for tag in CANDIDATES for name in TUNING_SEEDS},
+        "per_set": {f"{tag}_{name}": false_aborts(rows[(tag, name)]) for tag in candidates for name in seeds},
         "chosen_r_trig_m": choose(counts),
         "min_distance_m": min(r["min_distance_m"] for rs in rows.values() for r in rs),
         "runs": sum(len(rs) for rs in rows.values()),
@@ -106,12 +107,14 @@ def main() -> None:
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--held-out", action="store_true", help="report the held-out sets instead of the tuning sets")
+    parser.add_argument("--hardening", action="store_true", help="report the hardened monitor's tuning sets")
     args = parser.parse_args()
     if args.held_out:
         return main_held_out(args.root, args.out)
-    rows = {(tag, name): json.loads((args.root / f"mc_kom_tune_{tag}_{name}" / "summaries.json").read_text(encoding="utf-8"))
-            for tag in CANDIDATES for name in TUNING_SEEDS}
-    report = tuning_report(rows)
+    prefix, candidates, seeds = ("mc_koh_tune", HARD_CANDIDATES, HARD_TUNING_SEEDS) if args.hardening else ("mc_kom_tune", CANDIDATES, TUNING_SEEDS)
+    rows = {(tag, name): json.loads((args.root / f"{prefix}_{tag}_{name}" / "summaries.json").read_text(encoding="utf-8"))
+            for tag in candidates for name in seeds}
+    report = tuning_report(rows, candidates, seeds)
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))
 

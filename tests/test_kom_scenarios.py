@@ -76,3 +76,22 @@ def test_the_base_arm_is_the_adopted_design_with_the_estimate_fault_in_one_set_o
     assert fault == (make.ESTIMATE_FAULT if name == "estfault" else None)
     base.pop("name"), source.pop("name")
     assert base == source
+
+
+# Hardening tuning (docs/gnc_keepout_hardening_design.md, H-D1..D3)
+
+
+def test_the_hardened_sensor_candidates_and_seeds() -> None:
+    assert make.HARD_CANDIDATES == {"t78": 7.8, "t80": 8.0, "t84": 8.4}
+    assert make.HARD_SENSOR == {**make.SENSOR, "reads": "surface", "fov_half_angle_deg": 10.0}
+    assert make.HARD_TUNING_SEEDS == {"spin0": 30000, "spin2": 30100, "backlit": 30200}
+
+
+@pytest.mark.parametrize("tag", ["t78", "t80", "t84"])
+@pytest.mark.parametrize("name", SETS)
+def test_each_hardening_tuning_scenario_is_its_source_plus_the_hardened_monitor(name: str, tag: str) -> None:
+    source, new = read(f"tmo_mc_{name}"), read(f"koh_tune_{tag}_{name}")
+    assert new.pop("name") == f"koh_tune_{tag}_{name}"
+    source.pop("name")
+    assert new["gnc"]["fdir"].pop("keepout_monitor") == {**make.HARD_SENSOR, "r_trig_m": make.HARD_CANDIDATES[tag]}
+    assert new == source or _equal_without_empty(new, source)

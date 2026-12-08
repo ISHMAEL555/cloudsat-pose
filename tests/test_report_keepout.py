@@ -89,3 +89,13 @@ def test_criteria_each_fail_on_their_own_cause() -> None:
         bad = good_report()
         edit(bad)
         assert rk.criteria(bad)[key] is False, key
+
+
+def test_the_hardening_tuning_report_takes_the_largest_clean_candidate() -> None:
+    from gnc.make_kom_scenarios import HARD_CANDIDATES, HARD_TUNING_SEEDS
+
+    rows = {(tag, name): [hrow(1)] for tag in HARD_CANDIDATES for name in HARD_TUNING_SEEDS}
+    rows[("t84", "spin2")] = [hrow(1, reason="keep-out monitor")]
+    report = rk.tuning_report(rows, HARD_CANDIDATES, HARD_TUNING_SEEDS)
+    assert report["false_aborts"] == {"7.8": 0, "8.0": 0, "8.4": 1}
+    assert report["chosen_r_trig_m"] == 8.0 and report["runs"] == 9
