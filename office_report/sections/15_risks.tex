@@ -46,7 +46,7 @@ R-09 & The far leg (100 to 30\,m) cannot be navigated by the same perception. & 
 R-10 & Latency exceeds the frame period on embedded hardware. & Medium & Medium & Measure on target hardware; reduce the input size or the rate. \\
 R-11 & Earth or other objects in the frame cause false detections. & Medium & High & Add such backgrounds to training and the sweep. \\
 R-12 & Target geometry differs from the model (deployed appendage, damage). & Low & Medium & Vary the geometry in training. \\
-R-13 & A wrong navigation estimate hides a true keep-out breach from the abort trigger. & Low & High & Partly mitigated: a monitor with its own range measurement is tested with a modelled sensor (F-13) and is off by default. \\
+R-13 & A wrong navigation estimate hides a true keep-out breach from the abort trigger. & Low & High & Partly mitigated: a monitor with its own range measurement, hardened to read the nearest surface, is tested with a modelled sensor (F-13) and is off by default. \\
 R-14 & The thruster monitor isolates a healthy thruster while another has failed, so the abort is flown on a wrong model. & Low & High & Ambiguity guard and long window (F-11), both in the default design. \\
 \bottomrule
 \end{tabularx}

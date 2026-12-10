@@ -209,7 +209,7 @@ The project stops here. These items are open, in the order the Phase 7 report pr
 4. Spin-rate convergence after an MEKF restart.
 5. Reaction wheels, for pointing.
 6. Real imagery: everything here is synthetic.
-7. The independent keep-out monitor exists (`gnc.fdir.keepout_monitor`, off by default) and passed its held-out test with a modelled rangefinder; it needs a real sensor model and a decision to make it part of the design.
+7. The independent keep-out monitor exists (`gnc.fdir.keepout_monitor`, off by default). A hardened version reads the nearest surface within a 10 deg field of view and aborts below 8.4 m; in a 3,600-run held-out test, position errors of 6 to 8 m at the hold or during the approach sent the unprotected design into the 7 m sphere in up to 200 of 200 runs and the monitor in none (closest 7.31 m), with no change in 600 other runs. The sensor is modelled; it needs real sensor data and a decision to make it part of the design.
 
 ## How to run
 

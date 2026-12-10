@@ -175,6 +175,11 @@ GUI-01's corridor in 5 of them. Each row's verdict is made on its own, not by an
    3 samples in a row) passed its held-out test: with the estimate forced 6 m too far for 60 s, the base design enters
    the 7 m sphere in 3 of 200 runs and the monitor in none (closest 7.42 m); no change in 600 fault and fault-free
    runs. See `docs/gnc_keepout_monitor_design.md`. The sensor is modelled, not measured.
+   Hardened 2026-12-08 (`docs/gnc_keepout_hardening_design.md`): the sensor reads the nearest surface (up to 2.99 m
+   nearer than the reference point) within a 10 deg field of view, trigger 8.4 m. Held-out, 1,800 runs per arm: with
+   the estimate forced 7 or 8 m too far for 60 s at the hold, or 6 to 8 m for 900 s from 20 m in the approach, the base
+   design enters the sphere in 187 to 200 of 200 runs per set and the monitor in none (closest 7.31 m); the 600 fault
+   and fault-free runs are identical. 16 of 1,200 monitor abort burns miss 5 mm/s against truth (GNC-FDIR-05, open).
 
 Each needs its own tuning seeds (or a diagnosis on read ones) and a new held-out campaign.
 

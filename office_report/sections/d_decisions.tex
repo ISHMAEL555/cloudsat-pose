@@ -49,5 +49,6 @@ D-28 & Both thruster monitors refuse an isolation unless the best fit leads by 1
 D-29 & An approach without HOLD after 1500\,s ends in the abort & A progress measure; no limit & One number and no new estimate. Cost: 9 held-out runs lose a late isolation, and 11 of 22 time-out burns stall. & F-11 \\
 D-30 & No disturbance estimate in the guidance & A 13-state side filter, as built & It removed all 7 stalls but aborted one fault-free run and failed the hold accuracy limit in 2 back-lit runs (limit 1). & F-11 \\
 D-31 & Keep-out monitor on a modelled rangefinder, built but off by default & Raw PnP range; apparent size & PnP range is no better than the filter and shares its camera; size is $-21$ to $+55$\,\% in range. Off because the sensor model has no data. & F-13 \\
+D-32 & Hardened monitor reads the nearest surface within a 10\degC{} field of view, trigger 8.4\,m; still off by default & Reference-point range at 8.8\,m & The surface is up to 2.99\,m nearer, so 8.8\,m on the reference point could fire late. Off for the same reason as D-31. & F-13 \\
 \end{longtable}
 }

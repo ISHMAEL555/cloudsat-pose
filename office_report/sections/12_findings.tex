@@ -180,5 +180,25 @@ Median delay of correct isolations, s & 244 & 216 \\
 \textbf{Remedy.} A second range measurement that reads nothing from navigation: a modelled laser rangefinder at 1\,Hz (noise $0.05\,\mathrm{m} + 0.5\,\%$ of range, a per-run bias of 0.05\,m, 5\,\% dropout, 0.5\,\% outliers). Three consecutive valid samples below 8.8\,m start the existing abort (\req{FDIR-10}). The radius was the largest of three candidates with no false abort in 900 fault-free tuning runs, by a rule fixed beforehand.\\
 \textbf{Evidence.} A held-out campaign flew both versions on the same new seeds (800 runs each) against criteria fixed beforehand, all of which are met. The 600 runs without the forced error are equal in both versions except wall-clock timings. With the estimate forced 6\,m too far for 60\,s from the start of the hold (200 runs), the design without the monitor enters the sphere in 3 runs (closest 6.87\,m) and violates the corridor in 37; with it, in none of either (closest 7.42\,m). All 200 aborts end their burn, worst 3.2\,mm/s from truth.\\
 \textbf{Strength of the evidence.} 3 against 0 entries in 200 paired runs is a small difference that could be chance (one-sided $p \approx 0.12$). The corridor and closest-approach figures are the stronger evidence.\\
-\textbf{Limits.} The sensor is a model with no data behind it. It measures to the target's reference point, while a real rangefinder reads the nearest surface, up to 2.8\,m nearer, which the 8.8\,m radius does not allow for. Loss of its pointing at the target is not modelled. The injected error is a clean position step at the hold. The monitor is off unless a scenario sets it and is not part of the design; the vehicle has no such sensor.
+\textbf{Limits.} The sensor is a model with no data behind it. It measures to the target's reference point, while a real rangefinder reads the nearest surface, up to 2.99\,m nearer, which the 8.8\,m radius does not allow for. Loss of its pointing at the target is not modelled. The injected error is a clean position step at the hold. The monitor is off unless a scenario sets it and is not part of the design; the vehicle has no such sensor.\\
+\textbf{Hardening.} A second version removes the first three limits. The sensor reports its nearest return from the target's surface, which is 1.06 to 2.99\,m nearer than the reference point depending on attitude, and loses the sample when the target is more than 10\degC{} off the camera axis. The radius, 8.4\,m, is again the largest of three candidates with no false abort in 900 fault-free tuning runs. A held-out campaign of 1,800 runs per version on new seeds met all criteria fixed beforehand (\cref{tab:koh-heldout}). The 600 runs without a forced error are identical in both versions, including the stuck-off runs. With the error forced, the monitor aborts every run and no run enters the sphere; its closest approach is 7.31\,m. 16 of its 1,200 abort burns miss 5\,mm/s against truth (worst 6.3\,mm/s; \req{FDIR-05}, OI-4). The 900\,s length of the approach error was set before any held-out run, on the version without the monitor, because 60\,s from 20\,m did not bring that version to the sphere; it shows the monitor against a long error, not how likely one is. The sensor is still a model with no data behind it, and the errors are clean outward offsets on the non-spinning target.
+
+\begin{table}[htbp]
+\centering
+\caption{Hardened keep-out monitor, held-out runs with a forced estimate error (200 runs per row).}
+\label{tab:koh-heldout}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Forced error & \multicolumn{2}{c}{Runs entering the 7\,m sphere} & \multicolumn{2}{c}{Closest approach (m)} \\
+ & without & with & without & with \\
+\midrule
+6\,m at the hold, 60\,s & 4 & 0 & 6.89 & 8.02 \\
+7\,m at the hold, 60\,s & 200 & 0 & 5.76 & 7.31 \\
+8\,m at the hold, 60\,s & 200 & 0 & 5.37 & 7.51 \\
+6\,m in the approach, 900\,s & 187 & 0 & 6.33 & 8.80 \\
+7\,m in the approach, 900\,s & 200 & 0 & 5.33 & 8.85 \\
+8\,m in the approach, 900\,s & 200 & 0 & 4.35 & 8.85 \\
+\bottomrule
+\end{tabular}
+\end{table}
 \FloatBarrier

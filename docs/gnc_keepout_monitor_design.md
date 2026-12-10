@@ -138,3 +138,5 @@ Reading and limits of the result:
   is that the closest approach stays at 7.42 m, 0.42 m outside the keep-out radius, and 37 corridor violations go.
 - Every run in the forced-error set aborts, which is the intended behaviour with a wrong estimate this large.
 - The sensor is modelled, not measured (section 8). The result holds for this error model.
+
+A hardened version (surface range, field of view, approach-phase errors) is in `docs/gnc_keepout_hardening_design.md`.

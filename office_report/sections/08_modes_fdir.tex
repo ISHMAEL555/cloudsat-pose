@@ -128,7 +128,7 @@ Thruster monitor & A 1\,s window of the wrench residual between the commanded an
 Long-window thruster monitor (added after the final campaign; in the default design) & A second monitor with the same rule on a 10\,s window ($6\sigma$; $\sigma_F = 0.0242$\,N, $\sigma_\tau = 0.00158$\,N\,m), fed outside ABORT. The first isolation by either monitor valves the thruster off and aborts, also in HOLD. & F-11 \\
 Abort attitude after isolation & Chosen by a linear program: the first of pointing, rolled, turned away, or turned away and rolled in which the burn force is feasible. The burn waits until the attitude is within 5\degC{} or 120\,s have elapsed. & F-06 \\
 Abort stall rule & A burn that gets less than 10\% of its commanded force for a set time ends, so that it does not hold the chaser in the corridor indefinitely. & F-06 \\
-Keep-out monitor (off unless a scenario sets it) & A modelled rangefinder, independent of navigation; three consecutive 1\,Hz samples below 8.8\,m abort. & F-13 \\
+Keep-out monitor (off unless a scenario sets it) & A modelled rangefinder, independent of navigation; three consecutive 1\,Hz samples below 8.8\,m abort. The hardened version reads the nearest surface within 10\degC{} of the camera axis and aborts below 8.4\,m. & F-13 \\
 \end{longtable}
 }
 \FloatBarrier
